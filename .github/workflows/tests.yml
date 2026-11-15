@@ -48,7 +48,7 @@ jobs:
       - name: Fetch pinned MinHook source
         shell: pwsh
         run: ./native/iron_bridge/setup-dependency.ps1
-      - name: Compile native bridge and military modules
+      - name: Compile native bridge, military and country management modules
         shell: pwsh
         run: |
           ./native/iron_bridge/build.ps1
@@ -56,8 +56,53 @@ jobs:
           ./native/iron_bridge/build-control.ps1
           ./native/iron_bridge/build-diplomacy.ps1
           ./native/iron_bridge/build-air-navy.ps1
+          ./native/iron_bridge/build-air-operations-v5.ps1 -OutputDirectory runs/native-ci-build/air-operations-v5
+          ./native/iron_bridge/build-air-operations-v6.ps1 -OutputDirectory runs/native-ci-build/air-operations-v6
+          ./native/iron_bridge/build-air-lifecycle-v2.ps1 -OutputDirectory runs/native-ci-build/air-lifecycle-v2
+          ./native/iron_bridge/build-navy-operations-v6b.ps1 -OutputDirectory runs/native-ci-build/navy-operations-v6b
+          ./native/iron_bridge/build-navy-home-v1.ps1 -OutputDirectory runs/native-ci-build/navy-home-v1
           ./native/iron_bridge/build-events.ps1
           ./native/iron_bridge/build-events-close.ps1
+          ./native/iron_bridge/build-research-focus.ps1 -InterfaceVersion 2
+          ./native/iron_bridge/build-production.ps1
+          ./native/iron_bridge/build-politics.ps1 -ValidatedV2
+          ./native/iron_bridge/build-construction-exp.ps1 -Variant queue_v2 -OutputDirectory runs/native-ci-build/construction
+          ./native/iron_bridge/build-event-choice-v4.ps1 -OutputDirectory runs/native-ci-build/events-v4
+          ./native/iron_bridge/build-decisions-v5.ps1 -OutputDirectory runs/native-ci-build/decisions-v5
+          ./native/iron_bridge/build-progression-exp.ps1 -Variant v4 -OutputDirectory runs/native-ci-build/progression-v4
+          ./native/iron_bridge/build-construction-add.ps1 -OutputDirectory runs/native-ci-build/construction-add-v5
+          ./native/iron_bridge/build-research-replace-exp.ps1 -InterfaceVersion 2 -OutputDirectory runs/native-ci-build/research-replace-v2
+          ./native/iron_bridge/build-army-organization-v4.ps1 -OutputDirectory runs/native-ci-build/army-organization-v4
+          ./native/iron_bridge/build-army-reassignment-v7.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/army-reassignment-v7
+          ./native/iron_bridge/build-army-hierarchy-exp-v8.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/army-hierarchy-exp-v8
+          ./native/iron_bridge/build-army-lifecycle-v11.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/army-lifecycle-v11
+          ./native/iron_bridge/build-army-tree-v14.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/army-tree-v14
+          ./native/iron_bridge/build-army-commanders-v21.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/army-commanders-v21
+          ./native/iron_bridge/build-army-tree-extension-v24.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/army-tree-extension-v24
+          ./native/iron_bridge/build-army-plan-execution-v33.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/army-plan-execution-v33
+          ./native/iron_bridge/build-army-plan-lifecycle-v35.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/army-plan-lifecycle-v35
+          ./native/iron_bridge/build-army-offensive-v38.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/army-offensive-v38
+          ./native/iron_bridge/build-army-plan-management-v40.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/army-plan-management-v40
+          ./native/iron_bridge/build-army-plan-chain-assignment-v42.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/army-plan-chain-assignment-v42
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./native/iron_bridge/build-division-template-v3.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/division-template-v3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./native/iron_bridge/build-division-template-edit-v5.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/division-template-edit-v5
+          ./native/iron_bridge/build-battle-information-v2.ps1 -OutputDirectory runs/native-ci-build/battle-information-v2
+          ./native/iron_bridge/build-battle-unit-modifiers-v1.ps1 -OutputDirectory runs/native-ci-build/battle-unit-modifiers-v1
+          ./native/iron_bridge/build-country-intelligence-v2.ps1 -OutputDirectory runs/native-ci-build/country-intelligence-v2
+          ./native/iron_bridge/build-diplomacy-requests-v5.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/diplomacy-requests-v5
+          ./native/iron_bridge/build-military-access-revoke-v2.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/military-access-revoke-v2
+          ./native/iron_bridge/build-production-lifecycle-v8.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/production-lifecycle-v8
+          ./native/iron_bridge/build-production-v17.ps1 -OfflineBuild -OutputDirectory runs/native-ci-build/production-v17
+          ./native/iron_bridge/build-resource-trade-exp.ps1 -InterfaceVersion 4 -OutputDirectory runs/native-ci-build/resource-trade-v4
+          ./native/iron_bridge/build-resource-trade-exp.ps1 -InterfaceVersion 5 -OutputDirectory runs/native-ci-build/resource-trade-v5
+          ./native/iron_bridge/build-resource-trade-exp.ps1 -InterfaceVersion 7 -OutputDirectory runs/native-ci-build/resource-trade-v7
+          ./native/iron_bridge/build-advisors-v9.ps1 -OutputDirectory runs/native-ci-build/advisors-v9
+      - name: Exercise advisor included-sidecar contract
+        shell: pwsh
+        run: ./runs/native-ci-build/advisors-v9/advisors_v9_fakehost.exe
+
       - name: Exercise native API in owned synthetic processes
         run: |
           python tools/test_native_rpc.py
@@ -65,3 +110,70 @@ jobs:
           python tools/test_native_clock.py
           python tools/test_native_control.py
 
+      - name: Exercise country management native contracts
+        shell: pwsh
+        env:
+          IRON_RESEARCH_FOCUS_TEST_HOST: ${{ github.workspace }}/runs/native-research-focus-v1-release-v2/research_focus_test_host.exe
+          IRON_PRODUCTION_TEST_HOST: ${{ github.workspace }}/runs/native-production-v1/production_synthetic_host.exe
+          IRON_POLITICS_TEST_HOST: ${{ github.workspace }}/runs/native-politics-v2/politics_synthetic_host.exe
+          IRON_POLITICS_TEST_VALIDATED_V2: "1"
+          IRON_CONSTRUCTION_TEST_HOST: ${{ github.workspace }}/runs/native-ci-build/construction/construction_synthetic_host.exe
+          IRON_PROGRESSION_TEST_VARIANT: v4
+          IRON_PROGRESSION_TEST_HOST: ${{ github.workspace }}/runs/native-ci-build/progression-v4/progression_v4_synthetic_host.exe
+          IRON_CONSTRUCTION_ADD_V5_TEST_HOST: ${{ github.workspace }}/runs/native-ci-build/construction-add-v5/construction_add_v5_test_host.exe
+          IRON_RESEARCH_REPLACE_TEST_HOST: ${{ github.workspace }}/runs/native-ci-build/research-replace-v2/research_replace_test_host.exe
+          IRON_RESOURCE_TRADE_TEST_HOST_V4: ${{ github.workspace }}/runs/native-ci-build/resource-trade-v4/resource_trade_test_host.exe
+          IRON_RESOURCE_TRADE_TEST_HOST_V5: ${{ github.workspace }}/runs/native-ci-build/resource-trade-v5/resource_trade_test_host.exe
+          IRON_RESOURCE_TRADE_TEST_HOST_V7: ${{ github.workspace }}/runs/native-ci-build/resource-trade-v7/resource_trade_test_host.exe
+          IRON_PRODUCTION_V17_HOST: ${{ github.workspace }}/runs/native-ci-build/production-v17/production_v17_host.exe
+          IRON_PRODUCTION_LIFECYCLE_TEST_HOST_V8: ${{ github.workspace }}/runs/native-ci-build/production-lifecycle-v8/production_lifecycle_sidecar_host_v8.exe
+        run: |
+          python tools/test_native_research_focus.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/test_native_production.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/test_native_politics.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/test_native_construction.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/test_native_progression.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/test_native_construction_add_v5.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/test_native_research_replace.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_native_production_lifecycle.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_native_production_v17*.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_production_extended_execution.py -v
+          python -m unittest discover -s tools -p test_production_active_naval_execution.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p "test_native_division_template*.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_division_template_execution.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_division_template_edit_execution.py -v
+          python -m unittest discover -s tools -p test_native_production_active_naval_v19.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_native_production_acceptance.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_native_resource_trade.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          python -m unittest discover -s tools -p test_native_trade_actions_v7.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_trade_all_resources_execution.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          python -m unittest discover -s tools -p "test_native_military_access_revoke*.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p "test_native_justification*.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p "test_justification_player_execution.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_military_access_revoke_player_execution.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          python -m unittest discover -s tools -p test_native_navy_home.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
