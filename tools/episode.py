@@ -175,6 +175,16 @@ def collect_episode(trial, turn):
                 _source(path, trial, "trial", f"/{index}/public_asides"), tag, to=aside["about"],
                 data={"public_ref": aside["ref"]})
 
+    for aside_path in sorted((trial / "audience_asides").glob("*.json")):
+        aside = read(aside_path)
+        if aside.get("visibility") != "audience_only" or aside.get("country") not in tags:
+            raise ValueError("Invalid audience aside archive")
+        for index, text in enumerate(aside.get("asides", [])):
+            add("audience_aside", "观众专属 · " + aside["country"], text,
+                _source(aside_path, trial, "trial", f"/asides/{index}"), aside["country"],
+                visibility="audience_only", data={"round": aside["round"], "source_call": aside["source_call"], "writeback": False},
+                recorded_at=call_time(Path(aside["source_call"]).stem))
+
     path = performance_path
     if performance:
         if second_round is None:
@@ -218,6 +228,64 @@ def collect_episode(trial, turn):
         add("private_reply" if reply else "private", f"私信{'回复' if reply else ''} · {tag} → {to}",
             value["message"], source, tag, to, "private", {"commitments": value.get("commitments", [])},
             recorded_at=call_time(("reply_" if reply else "private_") + tag))
+
+    # Agendas and request density are private production evidence, not achievements.
+    for tag in tags:
+        agenda_path = trial / "turn_agendas" / (tag + ".json")
+        if agenda_path.exists():
+            agenda = read(agenda_path)
+            if agenda.get("country") != tag:
+                raise ValueError("Turn agenda belongs to another country")
+            text = "\n".join(row["why"] + "\n建议：" + row["desired_action"]
+                             for row in agenda.get("priority_items", []))
+            add("turn_agenda", "本国议程与真实告警", text or "本轮阶段复核",
+                _source(agenda_path, trial, "trial"), tag, visibility="private", data=agenda,
+                recorded_at=call_time("intent_" + tag))
+        density_path = trial / "density_reports" / (tag + ".json")
+        if density_path.exists():
+            density = read(density_path)
+            if density.get("country") != tag:
+                raise ValueError("Density report belongs to another country")
+            text = (f"提交新令{density['action_count']}项，其中军事请求{density['military_order_count']}项；"
+                    "最终执行与收益另查原生回执。\n理由：" + (density.get("reason") or "未提供"))
+            add("decision_density", "提交操作密度（非执行结果）", text,
+                _source(density_path, trial, "trial"), tag, visibility="private", data=density,
+                recorded_at=call_time("decision_" + tag))
+
+    # Post-clock own-unit positions prove deployment progress, not intent or success claims.
+    for tag in tags:
+        path = trial / "deployment_outcomes" / (tag + ".json")
+        if path.exists():
+            progress = read(path)
+            if progress.get("country") != tag or any(row.get("country") != tag for row in progress["objectives"]):
+                raise ValueError("Deployment progress belongs to another country")
+            text = "\n".join(row["title"] + "：" + row["status"] + "（" + row["date"] + "）"
+                             for row in progress["objectives"])
+            add("deployment_progress", "部署进度（推进后实读）", text,
+                _source(path, trial, "trial"), tag, visibility="private", data=progress)
+
+    # Interface incidents and advice are production evidence, never public speech.
+    for issue_path in sorted((trial / "interface_issues").glob("*.json")):
+        issue = read(issue_path)
+        if issue.get("country") not in tags:
+            raise ValueError("Interface issue belongs to a nonparticipant")
+        title = "接口插曲 · " + issue["stage"] + "：" + issue["message"].replace("\n", " ").replace("|", "／")[:60]
+        add("interface_issue", title,
+            issue["message"] + "\n状态：" + issue["status"],
+            _source(issue_path, trial, "trial"), issue["country"], visibility="private",
+            data=issue, recorded_at=issue.get("recorded_at"))
+    for coach_path in sorted((trial / "model_calls").glob("coach_*.json")):
+        coach = read(coach_path)
+        if coach.get("phase") != "strategy_coach" or coach.get("country") not in tags:
+            raise ValueError("Invalid strategy coach source")
+        answer = coach["response"]
+        question = coach["messages"][1]["content"]
+        text = "玩家提问：" + question + "\n攻略建议：" + answer["answer"]
+        for item in answer.get("opportunities", []):
+            text += "\n可做：" + item["action"] + "；潜在收益：" + item["benefit"] + "；需确认：" + item["check"]
+        add("strategy_advice", "攻略顾问 · 私下咨询", text,
+            _source(coach_path, trial, "trial"), coach["country"], visibility="private",
+            data={"advice_only": True}, recorded_at=coach.get("recorded_at"))
 
     for tag in tags:
         path = trial / "private_decisions" / (tag + ".json")

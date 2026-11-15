@@ -8,3 +8,5 @@ namespace iron {
 // inspect PTR | build PTR HANDLE FROM TO | post PTR HANDLE FROM TO
 std::string command_move(std::uintptr_t module_base, std::string_view payload);
 }
+
+namespace iron { std::string command_army(std::uintptr_t module_base, std::string_view payload); }

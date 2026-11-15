@@ -1,0 +1,86 @@
+{
+  "ITA_ENG": {
+    "ok": true,
+    "schema": "iron.native-country-intelligence.v2",
+    "operation": "native_country_intelligence_v2",
+    "country": "ITA",
+    "target": "ENG",
+    "date_raw": 60793855,
+    "paused": true,
+    "observer_index": 16,
+    "target_index": 2,
+    "source": "normal_country_intel_ledger",
+    "fixed_point_scale": 100000,
+    "army_intel_raw": 21147,
+    "division_count": {
+      "availability": "known_range",
+      "lower": 53,
+      "upper": 173
+    },
+    "computed_date_raw": null,
+    "scope": "engine_permitted_country_aggregate_not_unit_contacts_or_truth"
+  },
+  "GER_ENG": {
+    "ok": true,
+    "schema": "iron.native-country-intelligence.v2",
+    "operation": "native_country_intelligence_v2",
+    "country": "GER",
+    "target": "ENG",
+    "date_raw": 60793855,
+    "paused": true,
+    "observer_index": 1,
+    "target_index": 2,
+    "source": "normal_country_intel_ledger",
+    "fixed_point_scale": 100000,
+    "army_intel_raw": 35088,
+    "division_count": {
+      "availability": "known_range",
+      "lower": 71,
+      "upper": 157
+    },
+    "computed_date_raw": null,
+    "scope": "engine_permitted_country_aggregate_not_unit_contacts_or_truth"
+  },
+  "ITA_ITA": {
+    "ok": true,
+    "schema": "iron.native-country-intelligence.v2",
+    "operation": "native_country_intelligence_v2",
+    "country": "ITA",
+    "target": "ITA",
+    "date_raw": 60793855,
+    "paused": true,
+    "observer_index": 16,
+    "target_index": 16,
+    "source": "normal_country_intel_ledger",
+    "fixed_point_scale": 100000,
+    "army_intel_raw": 100000,
+    "division_count": {
+      "availability": "known_range",
+      "lower": 73,
+      "upper": 73
+    },
+    "computed_date_raw": null,
+    "scope": "engine_permitted_country_aggregate_not_unit_contacts_or_truth"
+  },
+  "GER_GER": {
+    "ok": true,
+    "schema": "iron.native-country-intelligence.v2",
+    "operation": "native_country_intelligence_v2",
+    "country": "GER",
+    "target": "GER",
+    "date_raw": 60793855,
+    "paused": true,
+    "observer_index": 1,
+    "target_index": 1,
+    "source": "normal_country_intel_ledger",
+    "fixed_point_scale": 100000,
+    "army_intel_raw": 100000,
+    "division_count": {
+      "availability": "known_range",
+      "lower": 133,
+      "upper": 133
+    },
+    "computed_date_raw": null,
+    "scope": "engine_permitted_country_aggregate_not_unit_contacts_or_truth"
+  }
+}

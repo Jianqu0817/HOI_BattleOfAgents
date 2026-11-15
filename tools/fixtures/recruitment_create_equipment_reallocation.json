@@ -1,0 +1,3289 @@
+{
+  "source": "priority5_20261113/recruitment3_player/1_create_fixed/execution/audience_facts.jsonl:action_effect",
+  "date_raw": 60793967,
+  "new_conveyor_handle": "0xf100000040",
+  "existing_conveyors_before": {
+    "205:64": {
+      "id": {
+        "id": 205,
+        "type": 64
+      },
+      "division_template_id": {
+        "id": 580,
+        "type": 52
+      },
+      "name": "摩托化步兵师1938A型",
+      "amount": 1,
+      "location": 375,
+      "priority": 1,
+      "role": "motorized",
+      "closed": false,
+      "military_deployment_line": {
+        "id": {
+          "id": 3456,
+          "type": 63
+        },
+        "division_name": {
+          "type": 0,
+          "name_order": 933
+        },
+        "amount": 1,
+        "military_deployment": {
+          "training": 0.77711,
+          "max_training": 1,
+          "army_manpower_value": {
+            "value": {
+              "tag": "GER",
+              "value": 12080
+            }
+          },
+          "army_manpower_need": {
+            "value": {
+              "tag": "GER",
+              "value": 12080
+            }
+          },
+          "equipment": {
+            "equipment": [
+              {
+                "id": {
+                  "id": 4959,
+                  "type": 70
+                },
+                "amount": 16
+              },
+              {
+                "id": {
+                  "id": 1330,
+                  "type": 70
+                },
+                "amount": 12
+              },
+              {
+                "id": {
+                  "id": 1326,
+                  "type": 70
+                },
+                "amount": 256
+              },
+              {
+                "id": {
+                  "id": 5437,
+                  "type": 70
+                },
+                "amount": 414.6608
+              },
+              {
+                "id": {
+                  "id": 1600,
+                  "type": 70
+                },
+                "amount": 279.3392
+              },
+              {
+                "id": {
+                  "id": 1590,
+                  "type": 70
+                },
+                "amount": 40
+              },
+              {
+                "id": {
+                  "id": 1611,
+                  "type": 70
+                },
+                "amount": 174
+              },
+              {
+                "id": {
+                  "id": 1329,
+                  "type": 70
+                },
+                "amount": 161
+              }
+            ],
+            "allow_zero_entries": false
+          },
+          "max_manpower": 12080
+        }
+      }
+    },
+    "4:64": {
+      "id": {
+        "id": 4,
+        "type": 64
+      },
+      "division_template_id": {
+        "id": 528,
+        "type": 52
+      },
+      "name": "步兵师1938A型",
+      "amount": 1,
+      "location": 375,
+      "priority": 1,
+      "role": "infantry",
+      "closed": false,
+      "military_deployment_line": [
+        {
+          "id": {
+            "id": 3426,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 35
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.85541,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 5410,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 399.3
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 540.7
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3430,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 170
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.84784,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 5410,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 466
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 474
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3435,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 181
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.84027,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 34
+                },
+                {
+                  "id": {
+                    "id": 5410,
+                    "type": 70
+                  },
+                  "amount": 2
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 447.5624
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 492.4376
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3438,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 197
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.8327,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 457.3
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 482.7
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 27
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 8
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3455,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 198
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.77971,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 498.3
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 441.7
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 33
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 2
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3469,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 169
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.77214,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 217
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 380.1536
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 342.8464
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 8
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 27
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3477,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 161
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.76457,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 119
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 342.7
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 478.3
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3506,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 205
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.71158,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 101
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 249.8
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 589.2
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3518,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 290
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.65859,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 111
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 216.4
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 612.6
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3525,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 291
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.63588,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 32
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 210
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 698
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3531,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 292
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.61317,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 20
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 179.5
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 740.5
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3544,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 294
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.57532,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 114
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 155.4
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 670.6
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 19
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 16
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3553,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 296
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.52233,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 20
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 140
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 780
+                },
+                {
+                  "id": {
+                    "id": 1612,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3556,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 298
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.51476,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 707
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 132.816
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 100.184
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3559,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 293
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.50719,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 100
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 111.9672
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 728.0328
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 30
+                },
+                {
+                  "id": {
+                    "id": 1612,
+                    "type": 70
+                  },
+                  "amount": 5
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3561,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 299
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.49962,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1610,
+                    "type": 70
+                  },
+                  "amount": 161.4872
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 78.5128
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 700
+                },
+                {
+                  "id": {
+                    "id": 1612,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3579,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 35
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.40121,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1610,
+                    "type": 70
+                  },
+                  "amount": 484.9
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 53.1
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 402
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3585,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 35
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.37093,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 42
+                },
+                {
+                  "id": {
+                    "id": 1610,
+                    "type": 70
+                  },
+                  "amount": 594.7
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 13.3
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 290
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3603,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 35
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.31037,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 10
+                },
+                {
+                  "id": {
+                    "id": 1610,
+                    "type": 70
+                  },
+                  "amount": 581.9
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 1.1
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 347
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        }
+      ]
+    }
+  },
+  "existing_conveyors_after": {
+    "205:64": {
+      "id": {
+        "id": 205,
+        "type": 64
+      },
+      "division_template_id": {
+        "id": 580,
+        "type": 52
+      },
+      "name": "摩托化步兵师1938A型",
+      "amount": 1,
+      "location": 375,
+      "priority": 1,
+      "role": "motorized",
+      "closed": false,
+      "military_deployment_line": {
+        "id": {
+          "id": 3456,
+          "type": 63
+        },
+        "division_name": {
+          "type": 0,
+          "name_order": 933
+        },
+        "amount": 1,
+        "military_deployment": {
+          "training": 0.77711,
+          "max_training": 1,
+          "army_manpower_value": {
+            "value": {
+              "tag": "GER",
+              "value": 12080
+            }
+          },
+          "army_manpower_need": {
+            "value": {
+              "tag": "GER",
+              "value": 12080
+            }
+          },
+          "equipment": {
+            "equipment": [
+              {
+                "id": {
+                  "id": 4959,
+                  "type": 70
+                },
+                "amount": 16
+              },
+              {
+                "id": {
+                  "id": 1330,
+                  "type": 70
+                },
+                "amount": 12
+              },
+              {
+                "id": {
+                  "id": 1326,
+                  "type": 70
+                },
+                "amount": 256
+              },
+              {
+                "id": {
+                  "id": 5437,
+                  "type": 70
+                },
+                "amount": 414.6608
+              },
+              {
+                "id": {
+                  "id": 1600,
+                  "type": 70
+                },
+                "amount": 279.3392
+              },
+              {
+                "id": {
+                  "id": 1590,
+                  "type": 70
+                },
+                "amount": 40
+              },
+              {
+                "id": {
+                  "id": 1611,
+                  "type": 70
+                },
+                "amount": 165
+              },
+              {
+                "id": {
+                  "id": 1329,
+                  "type": 70
+                },
+                "amount": 170
+              }
+            ],
+            "allow_zero_entries": false
+          },
+          "max_manpower": 12080
+        }
+      }
+    },
+    "4:64": {
+      "id": {
+        "id": 4,
+        "type": 64
+      },
+      "division_template_id": {
+        "id": 528,
+        "type": 52
+      },
+      "name": "步兵师1938A型",
+      "amount": 1,
+      "location": 375,
+      "priority": 1,
+      "role": "infantry",
+      "closed": false,
+      "military_deployment_line": [
+        {
+          "id": {
+            "id": 3426,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 35
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.85541,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 5410,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 399.3
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 540.7
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3430,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 170
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.84784,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 5410,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 466
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 474
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3435,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 181
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.84027,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 34
+                },
+                {
+                  "id": {
+                    "id": 5410,
+                    "type": 70
+                  },
+                  "amount": 2
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 447.5624
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 492.4376
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3438,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 197
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.8327,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 457.3
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 482.7
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 27
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 8
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3455,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 198
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.77971,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 498.3
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 441.7
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 33
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 2
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3469,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 169
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.77214,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 217
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 380.1536
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 342.8464
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 8
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 27
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3477,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 161
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.76457,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 119
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 342.7
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 478.3
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3506,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 205
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.71158,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 101
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 249.8
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 589.2
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3518,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 290
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.65859,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 111
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 216.4
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 612.6
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3525,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 291
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.63588,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 32
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 210
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 698
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3531,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 292
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.61317,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 20
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 179.5
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 740.5
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3544,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 294
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.57532,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 114
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 155.4
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 670.6
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 19
+                },
+                {
+                  "id": {
+                    "id": 1590,
+                    "type": 70
+                  },
+                  "amount": 16
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3553,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 296
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.52233,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 20
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 140
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 780
+                },
+                {
+                  "id": {
+                    "id": 1612,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3556,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 298
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.51476,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 707
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 132.816
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 100.184
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3559,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 293
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.50719,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 100
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 111.9672
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 728.0328
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 30
+                },
+                {
+                  "id": {
+                    "id": 1612,
+                    "type": 70
+                  },
+                  "amount": 5
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3561,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 299
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.49962,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1610,
+                    "type": 70
+                  },
+                  "amount": 151.4872
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 78.5128
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 710
+                },
+                {
+                  "id": {
+                    "id": 1612,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3579,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 35
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.40121,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1610,
+                    "type": 70
+                  },
+                  "amount": 474.9
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 53.1
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 412
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3585,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 35
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.37093,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 42
+                },
+                {
+                  "id": {
+                    "id": 1610,
+                    "type": 70
+                  },
+                  "amount": 584.7
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 13.3
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 300
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        },
+        {
+          "id": {
+            "id": 3603,
+            "type": 63
+          },
+          "division_name": {
+            "type": 0,
+            "name_order": 35
+          },
+          "amount": 1,
+          "military_deployment": {
+            "training": 0.31037,
+            "max_training": 1,
+            "army_manpower_value": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "army_manpower_need": {
+              "value": {
+                "tag": "GER",
+                "value": 10340
+              }
+            },
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1330,
+                    "type": 70
+                  },
+                  "amount": 36
+                },
+                {
+                  "id": {
+                    "id": 1326,
+                    "type": 70
+                  },
+                  "amount": 10
+                },
+                {
+                  "id": {
+                    "id": 1610,
+                    "type": 70
+                  },
+                  "amount": 571.9
+                },
+                {
+                  "id": {
+                    "id": 5437,
+                    "type": 70
+                  },
+                  "amount": 1.1
+                },
+                {
+                  "id": {
+                    "id": 1600,
+                    "type": 70
+                  },
+                  "amount": 357
+                },
+                {
+                  "id": {
+                    "id": 1327,
+                    "type": 70
+                  },
+                  "amount": 35
+                },
+                {
+                  "id": {
+                    "id": 1329,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "max_manpower": 10340
+          }
+        }
+      ]
+    }
+  },
+  "equipment_totals_before": {
+    "30:70": "582",
+    "1326:70": "101835.5052",
+    "1610:70": "22605.8872",
+    "1624:70": "16364",
+    "1651:70": "13",
+    "4815:70": "241",
+    "1600:70": "11997.7632",
+    "1327:70": "4352.45",
+    "1590:70": "635.55",
+    "1612:70": "499",
+    "1625:70": "935",
+    "1330:70": "5051.35",
+    "1613:70": "154",
+    "1628:70": "751",
+    "5410:70": "692.65",
+    "1601:70": "1129",
+    "1332:70": "139",
+    "1596:70": "3E+1",
+    "1615:70": "9",
+    "1627:70": "17",
+    "1334:70": "579",
+    "1598:70": "1.6E+2",
+    "5228:70": "6E+1",
+    "5483:70": "18",
+    "5299:70": "484",
+    "5051:70": "72",
+    "1318:70": "106",
+    "1696:70": "41",
+    "1319:70": "76",
+    "5060:70": "1",
+    "4949:70": "4",
+    "5148:70": "4",
+    "1323:70": "123",
+    "1587:70": "12",
+    "4990:70": "2",
+    "5073:70": "1",
+    "5179:70": "2",
+    "5247:70": "2",
+    "5285:70": "2",
+    "1331:70": "1241",
+    "1614:70": "67",
+    "1603:70": "97",
+    "1324:70": "73",
+    "5118:70": "43",
+    "5045:70": "1",
+    "1602:70": "313",
+    "1322:70": "9",
+    "5315:70": "3",
+    "5403:70": "7",
+    "5516:70": "1",
+    "5577:70": "1",
+    "1325:70": "9",
+    "5297:70": "54",
+    "1611:70": "226",
+    "1329:70": "5166",
+    "5437:70": "21293.8444",
+    "1335:70": "123",
+    "1599:70": "43",
+    "4869:70": "128",
+    "4868:70": "53",
+    "4994:70": "428",
+    "4954:70": "17",
+    "4981:70": "26",
+    "4959:70": "183",
+    "2276:70": "1948",
+    "1604:70": "17",
+    "2277:70": "26",
+    "5497:70": "1",
+    "5349:70": "6"
+  },
+  "equipment_totals_after": {
+    "30:70": "582",
+    "1326:70": "101835.5052",
+    "1610:70": "22605.8872",
+    "1624:70": "16364",
+    "1651:70": "13",
+    "4815:70": "241",
+    "1600:70": "11997.7632",
+    "1327:70": "4352.45",
+    "1590:70": "635.55",
+    "1612:70": "499",
+    "1625:70": "935",
+    "1330:70": "5051.35",
+    "1613:70": "154",
+    "1628:70": "751",
+    "5410:70": "692.65",
+    "1601:70": "1129",
+    "1332:70": "139",
+    "1596:70": "3E+1",
+    "1615:70": "9",
+    "1627:70": "17",
+    "1334:70": "579",
+    "1598:70": "1.6E+2",
+    "5228:70": "6E+1",
+    "5483:70": "18",
+    "5299:70": "484",
+    "5051:70": "72",
+    "1318:70": "106",
+    "1696:70": "41",
+    "1319:70": "76",
+    "5060:70": "1",
+    "4949:70": "4",
+    "5148:70": "4",
+    "1323:70": "123",
+    "1587:70": "12",
+    "4990:70": "2",
+    "5073:70": "1",
+    "5179:70": "2",
+    "5247:70": "2",
+    "5285:70": "2",
+    "1331:70": "1241",
+    "1614:70": "67",
+    "1603:70": "97",
+    "1324:70": "73",
+    "5118:70": "43",
+    "5045:70": "1",
+    "1602:70": "313",
+    "1322:70": "9",
+    "5315:70": "3",
+    "5403:70": "7",
+    "5516:70": "1",
+    "5577:70": "1",
+    "1325:70": "9",
+    "5297:70": "54",
+    "1611:70": "226",
+    "1329:70": "5166",
+    "5437:70": "21293.8444",
+    "1335:70": "123",
+    "1599:70": "43",
+    "4869:70": "128",
+    "4868:70": "53",
+    "4994:70": "428",
+    "4954:70": "17",
+    "4981:70": "26",
+    "4959:70": "183",
+    "2276:70": "1948",
+    "1604:70": "17",
+    "2277:70": "26",
+    "5497:70": "1",
+    "5349:70": "6"
+  }
+}

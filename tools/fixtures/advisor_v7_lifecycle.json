@@ -1,0 +1,1133 @@
+{
+  "source": "actual sandbox v6 lifecycle; operation changed to v7 solely for metadata-only adapter fixtures",
+  "phases": [
+    {
+      "phase": "restore",
+      "quote": {
+        "operation": "native_advisors_v7",
+        "ok": true,
+        "constructed_verified": true,
+        "native_can_execute": true,
+        "affordable": true,
+        "posted": false,
+        "queue_accepted": false,
+        "effect_verified": false,
+        "readback_required": true,
+        "old": "ITA_emilio_de_bono",
+        "new": "ITA_ugo_cavallero",
+        "old_removal_pp_cost_raw": 0,
+        "new_pp_cost_raw": 5000000,
+        "total_pp_cost_raw": 5000000,
+        "command_power_cost_raw": 0,
+        "cp_context": "7200000,-8000000,0,0,-1000000,1,-1000000,14200000,-8000000",
+        "old_allocation_refund_raw": 0,
+        "new_allocation_debit_raw": 0,
+        "command_power_cap_clamp_loss_raw": 0,
+        "expected_command_power_after_raw": 14200000,
+        "expected_command_power_allocated_after_raw": -8000000,
+        "before": {
+          "country_index": 16,
+          "date_raw": 60793804,
+          "played": true,
+          "paused": true,
+          "political_power_raw": 29045348,
+          "command_power_raw": 14200000,
+          "command_power_allocated_raw": -8000000,
+          "command_power_cap_raw": 7200000,
+          "command_power_available_cap_raw": 15200000,
+          "allocation_no_pay": false,
+          "allocation_no_refund": false,
+          "role": "army_chief",
+          "active_set": "ITA_emilio_de_bono",
+          "fixed_point_scale": 100000,
+          "candidates": [
+            {
+              "id": "ITA_alberto_pariani",
+              "handle": "0x98b00000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_maneuver_2"
+              ]
+            },
+            {
+              "id": "ITA_emilio_de_bono",
+              "handle": "0x96400000049",
+              "available_in_own_pool": true,
+              "selected": true,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": true,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_defensive_1"
+              ]
+            },
+            {
+              "id": "ITA_giovanni_duca",
+              "handle": "0x9a800000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_drill_2"
+              ]
+            },
+            {
+              "id": "ITA_pietro_badoglio",
+              "handle": "0x96300000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_morale_2"
+              ]
+            },
+            {
+              "id": "ITA_ugo_cavallero",
+              "handle": "0x96700000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_organizational_1"
+              ]
+            }
+          ]
+        }
+      },
+      "post": {
+        "operation": "native_advisors_v7",
+        "ok": true,
+        "constructed_verified": true,
+        "native_can_execute": true,
+        "affordable": true,
+        "posted": true,
+        "queue_accepted": true,
+        "effect_verified": false,
+        "readback_required": true,
+        "old": "ITA_emilio_de_bono",
+        "new": "ITA_ugo_cavallero",
+        "old_removal_pp_cost_raw": 0,
+        "new_pp_cost_raw": 5000000,
+        "total_pp_cost_raw": 5000000,
+        "command_power_cost_raw": 0,
+        "cp_context": "7200000,-8000000,0,0,-1000000,1,-1000000,14200000,-8000000",
+        "old_allocation_refund_raw": 0,
+        "new_allocation_debit_raw": 0,
+        "command_power_cap_clamp_loss_raw": 0,
+        "expected_command_power_after_raw": 14200000,
+        "expected_command_power_allocated_after_raw": -8000000,
+        "before": {
+          "country_index": 16,
+          "date_raw": 60793804,
+          "played": true,
+          "paused": true,
+          "political_power_raw": 29045348,
+          "command_power_raw": 14200000,
+          "command_power_allocated_raw": -8000000,
+          "command_power_cap_raw": 7200000,
+          "command_power_available_cap_raw": 15200000,
+          "allocation_no_pay": false,
+          "allocation_no_refund": false,
+          "role": "army_chief",
+          "active_set": "ITA_emilio_de_bono",
+          "fixed_point_scale": 100000,
+          "candidates": [
+            {
+              "id": "ITA_alberto_pariani",
+              "handle": "0x98b00000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_maneuver_2"
+              ]
+            },
+            {
+              "id": "ITA_emilio_de_bono",
+              "handle": "0x96400000049",
+              "available_in_own_pool": true,
+              "selected": true,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": true,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_defensive_1"
+              ]
+            },
+            {
+              "id": "ITA_giovanni_duca",
+              "handle": "0x9a800000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_drill_2"
+              ]
+            },
+            {
+              "id": "ITA_pietro_badoglio",
+              "handle": "0x96300000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_morale_2"
+              ]
+            },
+            {
+              "id": "ITA_ugo_cavallero",
+              "handle": "0x96700000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_organizational_1"
+              ]
+            }
+          ]
+        }
+      },
+      "after": {
+        "ok": true,
+        "snapshot": {
+          "country_index": 16,
+          "date_raw": 60793804,
+          "played": true,
+          "paused": true,
+          "political_power_raw": 24045348,
+          "command_power_raw": 14200000,
+          "command_power_allocated_raw": -8000000,
+          "command_power_cap_raw": 7200000,
+          "command_power_available_cap_raw": 15200000,
+          "allocation_no_pay": false,
+          "allocation_no_refund": false,
+          "role": "army_chief",
+          "active_set": "ITA_ugo_cavallero",
+          "fixed_point_scale": 100000,
+          "candidates": [
+            {
+              "id": "ITA_alberto_pariani",
+              "handle": "0x98b00000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_maneuver_2"
+              ]
+            },
+            {
+              "id": "ITA_emilio_de_bono",
+              "handle": "0x96400000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_defensive_1"
+              ]
+            },
+            {
+              "id": "ITA_giovanni_duca",
+              "handle": "0x9a800000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_drill_2"
+              ]
+            },
+            {
+              "id": "ITA_pietro_badoglio",
+              "handle": "0x96300000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_morale_2"
+              ]
+            },
+            {
+              "id": "ITA_ugo_cavallero",
+              "handle": "0x96700000049",
+              "available_in_own_pool": true,
+              "selected": true,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": true,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_organizational_1"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "phase": "remove",
+      "quote": {
+        "operation": "native_advisors_v7",
+        "ok": true,
+        "constructed_verified": true,
+        "native_can_execute": true,
+        "affordable": true,
+        "posted": false,
+        "queue_accepted": false,
+        "effect_verified": false,
+        "readback_required": true,
+        "old": "ITA_ugo_cavallero",
+        "new": "-",
+        "old_removal_pp_cost_raw": 0,
+        "new_pp_cost_raw": 0,
+        "total_pp_cost_raw": 0,
+        "command_power_cost_raw": 0,
+        "cp_context": "7200000,-8000000,0,0,-1000000,1,0,14200000,-7000000",
+        "old_allocation_refund_raw": 0,
+        "new_allocation_debit_raw": 0,
+        "command_power_cap_clamp_loss_raw": 0,
+        "expected_command_power_after_raw": 14200000,
+        "expected_command_power_allocated_after_raw": -7000000,
+        "before": {
+          "country_index": 16,
+          "date_raw": 60793804,
+          "played": true,
+          "paused": true,
+          "political_power_raw": 24045348,
+          "command_power_raw": 14200000,
+          "command_power_allocated_raw": -8000000,
+          "command_power_cap_raw": 7200000,
+          "command_power_available_cap_raw": 15200000,
+          "allocation_no_pay": false,
+          "allocation_no_refund": false,
+          "role": "army_chief",
+          "active_set": "ITA_ugo_cavallero",
+          "fixed_point_scale": 100000,
+          "candidates": [
+            {
+              "id": "ITA_alberto_pariani",
+              "handle": "0x98b00000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_maneuver_2"
+              ]
+            },
+            {
+              "id": "ITA_emilio_de_bono",
+              "handle": "0x96400000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_defensive_1"
+              ]
+            },
+            {
+              "id": "ITA_giovanni_duca",
+              "handle": "0x9a800000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_drill_2"
+              ]
+            },
+            {
+              "id": "ITA_pietro_badoglio",
+              "handle": "0x96300000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_morale_2"
+              ]
+            },
+            {
+              "id": "ITA_ugo_cavallero",
+              "handle": "0x96700000049",
+              "available_in_own_pool": true,
+              "selected": true,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": true,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_organizational_1"
+              ]
+            }
+          ]
+        }
+      },
+      "post": {
+        "operation": "native_advisors_v7",
+        "ok": true,
+        "constructed_verified": true,
+        "native_can_execute": true,
+        "affordable": true,
+        "posted": true,
+        "queue_accepted": true,
+        "effect_verified": false,
+        "readback_required": true,
+        "old": "ITA_ugo_cavallero",
+        "new": "-",
+        "old_removal_pp_cost_raw": 0,
+        "new_pp_cost_raw": 0,
+        "total_pp_cost_raw": 0,
+        "command_power_cost_raw": 0,
+        "cp_context": "7200000,-8000000,0,0,-1000000,1,0,14200000,-7000000",
+        "old_allocation_refund_raw": 0,
+        "new_allocation_debit_raw": 0,
+        "command_power_cap_clamp_loss_raw": 0,
+        "expected_command_power_after_raw": 14200000,
+        "expected_command_power_allocated_after_raw": -7000000,
+        "before": {
+          "country_index": 16,
+          "date_raw": 60793804,
+          "played": true,
+          "paused": true,
+          "political_power_raw": 24045348,
+          "command_power_raw": 14200000,
+          "command_power_allocated_raw": -8000000,
+          "command_power_cap_raw": 7200000,
+          "command_power_available_cap_raw": 15200000,
+          "allocation_no_pay": false,
+          "allocation_no_refund": false,
+          "role": "army_chief",
+          "active_set": "ITA_ugo_cavallero",
+          "fixed_point_scale": 100000,
+          "candidates": [
+            {
+              "id": "ITA_alberto_pariani",
+              "handle": "0x98b00000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_maneuver_2"
+              ]
+            },
+            {
+              "id": "ITA_emilio_de_bono",
+              "handle": "0x96400000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_defensive_1"
+              ]
+            },
+            {
+              "id": "ITA_giovanni_duca",
+              "handle": "0x9a800000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_drill_2"
+              ]
+            },
+            {
+              "id": "ITA_pietro_badoglio",
+              "handle": "0x96300000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_morale_2"
+              ]
+            },
+            {
+              "id": "ITA_ugo_cavallero",
+              "handle": "0x96700000049",
+              "available_in_own_pool": true,
+              "selected": true,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": true,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_organizational_1"
+              ]
+            }
+          ]
+        }
+      },
+      "after": {
+        "ok": true,
+        "snapshot": {
+          "country_index": 16,
+          "date_raw": 60793804,
+          "played": true,
+          "paused": true,
+          "political_power_raw": 24045348,
+          "command_power_raw": 14200000,
+          "command_power_allocated_raw": -7000000,
+          "command_power_cap_raw": 7200000,
+          "command_power_available_cap_raw": 14200000,
+          "allocation_no_pay": false,
+          "allocation_no_refund": false,
+          "role": "army_chief",
+          "active_set": "-",
+          "fixed_point_scale": 100000,
+          "candidates": [
+            {
+              "id": "ITA_alberto_pariani",
+              "handle": "0x98b00000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_maneuver_2"
+              ]
+            },
+            {
+              "id": "ITA_emilio_de_bono",
+              "handle": "0x96400000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_defensive_1"
+              ]
+            },
+            {
+              "id": "ITA_giovanni_duca",
+              "handle": "0x9a800000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_drill_2"
+              ]
+            },
+            {
+              "id": "ITA_pietro_badoglio",
+              "handle": "0x96300000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_morale_2"
+              ]
+            },
+            {
+              "id": "ITA_ugo_cavallero",
+              "handle": "0x96700000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_organizational_1"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "phase": "add",
+      "quote": {
+        "operation": "native_advisors_v7",
+        "ok": true,
+        "constructed_verified": true,
+        "native_can_execute": true,
+        "affordable": true,
+        "posted": false,
+        "queue_accepted": false,
+        "effect_verified": false,
+        "readback_required": true,
+        "old": "-",
+        "new": "ITA_ugo_cavallero",
+        "old_removal_pp_cost_raw": 0,
+        "new_pp_cost_raw": 5000000,
+        "total_pp_cost_raw": 5000000,
+        "command_power_cost_raw": 0,
+        "cp_context": "7200000,-7000000,0,0,0,0,-1000000,14200000,-8000000",
+        "old_allocation_refund_raw": 0,
+        "new_allocation_debit_raw": 0,
+        "command_power_cap_clamp_loss_raw": 0,
+        "expected_command_power_after_raw": 14200000,
+        "expected_command_power_allocated_after_raw": -8000000,
+        "before": {
+          "country_index": 16,
+          "date_raw": 60793804,
+          "played": true,
+          "paused": true,
+          "political_power_raw": 24045348,
+          "command_power_raw": 14200000,
+          "command_power_allocated_raw": -7000000,
+          "command_power_cap_raw": 7200000,
+          "command_power_available_cap_raw": 14200000,
+          "allocation_no_pay": false,
+          "allocation_no_refund": false,
+          "role": "army_chief",
+          "active_set": "-",
+          "fixed_point_scale": 100000,
+          "candidates": [
+            {
+              "id": "ITA_alberto_pariani",
+              "handle": "0x98b00000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_maneuver_2"
+              ]
+            },
+            {
+              "id": "ITA_emilio_de_bono",
+              "handle": "0x96400000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_defensive_1"
+              ]
+            },
+            {
+              "id": "ITA_giovanni_duca",
+              "handle": "0x9a800000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_drill_2"
+              ]
+            },
+            {
+              "id": "ITA_pietro_badoglio",
+              "handle": "0x96300000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_morale_2"
+              ]
+            },
+            {
+              "id": "ITA_ugo_cavallero",
+              "handle": "0x96700000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_organizational_1"
+              ]
+            }
+          ]
+        }
+      },
+      "post": {
+        "operation": "native_advisors_v7",
+        "ok": true,
+        "constructed_verified": true,
+        "native_can_execute": true,
+        "affordable": true,
+        "posted": true,
+        "queue_accepted": true,
+        "effect_verified": false,
+        "readback_required": true,
+        "old": "-",
+        "new": "ITA_ugo_cavallero",
+        "old_removal_pp_cost_raw": 0,
+        "new_pp_cost_raw": 5000000,
+        "total_pp_cost_raw": 5000000,
+        "command_power_cost_raw": 0,
+        "cp_context": "7200000,-7000000,0,0,0,0,-1000000,14200000,-8000000",
+        "old_allocation_refund_raw": 0,
+        "new_allocation_debit_raw": 0,
+        "command_power_cap_clamp_loss_raw": 0,
+        "expected_command_power_after_raw": 14200000,
+        "expected_command_power_allocated_after_raw": -8000000,
+        "before": {
+          "country_index": 16,
+          "date_raw": 60793804,
+          "played": true,
+          "paused": true,
+          "political_power_raw": 24045348,
+          "command_power_raw": 14200000,
+          "command_power_allocated_raw": -7000000,
+          "command_power_cap_raw": 7200000,
+          "command_power_available_cap_raw": 14200000,
+          "allocation_no_pay": false,
+          "allocation_no_refund": false,
+          "role": "army_chief",
+          "active_set": "-",
+          "fixed_point_scale": 100000,
+          "candidates": [
+            {
+              "id": "ITA_alberto_pariani",
+              "handle": "0x98b00000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_maneuver_2"
+              ]
+            },
+            {
+              "id": "ITA_emilio_de_bono",
+              "handle": "0x96400000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_defensive_1"
+              ]
+            },
+            {
+              "id": "ITA_giovanni_duca",
+              "handle": "0x9a800000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_drill_2"
+              ]
+            },
+            {
+              "id": "ITA_pietro_badoglio",
+              "handle": "0x96300000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_morale_2"
+              ]
+            },
+            {
+              "id": "ITA_ugo_cavallero",
+              "handle": "0x96700000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_organizational_1"
+              ]
+            }
+          ]
+        }
+      },
+      "after": {
+        "ok": true,
+        "snapshot": {
+          "country_index": 16,
+          "date_raw": 60793804,
+          "played": true,
+          "paused": true,
+          "political_power_raw": 19045348,
+          "command_power_raw": 14200000,
+          "command_power_allocated_raw": -8000000,
+          "command_power_cap_raw": 7200000,
+          "command_power_available_cap_raw": 15200000,
+          "allocation_no_pay": false,
+          "allocation_no_refund": false,
+          "role": "army_chief",
+          "active_set": "ITA_ugo_cavallero",
+          "fixed_point_scale": 100000,
+          "candidates": [
+            {
+              "id": "ITA_alberto_pariani",
+              "handle": "0x98b00000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_maneuver_2"
+              ]
+            },
+            {
+              "id": "ITA_emilio_de_bono",
+              "handle": "0x96400000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_defensive_1"
+              ]
+            },
+            {
+              "id": "ITA_giovanni_duca",
+              "handle": "0x9a800000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_drill_2"
+              ]
+            },
+            {
+              "id": "ITA_pietro_badoglio",
+              "handle": "0x96300000049",
+              "available_in_own_pool": true,
+              "selected": false,
+              "pp_cost_raw": 10000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -2000000,
+              "allocation_bound": false,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_morale_2"
+              ]
+            },
+            {
+              "id": "ITA_ugo_cavallero",
+              "handle": "0x96700000049",
+              "available_in_own_pool": true,
+              "selected": true,
+              "pp_cost_raw": 5000000,
+              "command_power_cost_raw": 0,
+              "removal_pp_cost_raw": 0,
+              "allocation_raw": -1000000,
+              "allocation_bound": true,
+              "scripted_effect_container": true,
+              "on_add_empty": true,
+              "on_remove_empty": true,
+              "plain_trait_modifiers": true,
+              "traits": [
+                "army_chief_organizational_1"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

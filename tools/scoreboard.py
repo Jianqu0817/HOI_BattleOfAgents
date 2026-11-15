@@ -58,6 +58,6 @@ def score(before, after, countries, index, rules=None, final=False):
 def rules_text(rules, turn_limit, step_hours):
     rules = validate_rules(rules)
     return f"\n本场固定运行{turn_limit}个回合，每回合{step_hours}游戏小时。计分模式={rules['mode']}。" + (
-        "本场为展演，不评唯一胜者，目标是发展本国实力并验证正常操作。" if rules["mode"] == "exhibition" else
+        "本场为展演，不评唯一胜者；目标是主动经营本国，并追求可衡量的国力或战略收益。" if rules["mode"] == "exhibition" else
         "按固定终点相对起点增加的控制陆地省份数计分，最高分获胜，同分并列。" if rules["mode"] == "territory_delta" else
         "固定终点每控制一个目标省份得1分，最高分获胜，同分并列。目标省份：" + json.dumps(rules["province_ids"]))

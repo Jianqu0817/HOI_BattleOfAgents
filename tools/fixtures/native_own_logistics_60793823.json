@@ -1,0 +1,61 @@
+{
+  "supply_flow": {
+    "ok": true,
+    "schema": "iron.native-own-supply-flow.v1",
+    "country": "ITA",
+    "date_raw": 60793823,
+    "province_id": 11837,
+    "source": "normal_supply_tooltip_0x16d4f3e",
+    "scope": "own_controlled_province_own_country_sources_only",
+    "metric_unit": "engine_fixed_point_raw",
+    "sources": [
+      {
+        "node_index": 38,
+        "saved_node_key": [
+          9784,
+          3
+        ],
+        "normal_tooltip_contribution_raw": 329120
+      },
+      {
+        "node_index": 45,
+        "saved_node_key": [
+          11837,
+          3
+        ],
+        "normal_tooltip_contribution_raw": 348000
+      },
+      {
+        "node_index": 50,
+        "saved_node_key": [
+          883,
+          2
+        ],
+        "normal_tooltip_contribution_raw": 36400
+      },
+      {
+        "node_index": 56,
+        "saved_node_key": [
+          11998,
+          2
+        ],
+        "normal_tooltip_contribution_raw": 273000
+      }
+    ],
+    "route_capacity": null,
+    "route_bottleneck": null
+  },
+  "equipment_need": {
+    "ok": true,
+    "schema": "iron.native-equipment-need.v1",
+    "country": "ITA",
+    "date_raw": 60793823,
+    "model_handle": "0x68e00000046",
+    "archetype_key": null,
+    "normal_production_total_need_raw": 74500000,
+    "source": "normal_production_tooltip_0x1df0229_getter_0x1409810",
+    "metric_unit": "engine_fixed_point_raw",
+    "template_breakdown": null,
+    "upgrade_need": null
+  }
+}

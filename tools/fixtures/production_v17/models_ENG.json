@@ -1,0 +1,547 @@
+{
+  "evidence": "native_reads/production12_models_ENG.json",
+  "data": {
+    "ok": true,
+    "ready": false,
+    "country": "ENG",
+    "date_raw": 60793823,
+    "paused": true,
+    "complete_for_native_pool": true,
+    "production_queue_required": false,
+    "models": [
+      {
+        "handle": "0x400000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": "convoy"
+      },
+      {
+        "handle": "0x600000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x55200000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "light_plane"
+      },
+      {
+        "handle": "0x55300000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "light_plane"
+      },
+      {
+        "handle": "0x55400000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "light_plane"
+      },
+      {
+        "handle": "0x55500000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "light_plane"
+      },
+      {
+        "handle": "0x55600000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "medium_plane"
+      },
+      {
+        "handle": "0x55700000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "light_plane"
+      },
+      {
+        "handle": "0x55800000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "medium_plane"
+      },
+      {
+        "handle": "0x55900000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x55a00000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x55b00000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x55c00000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x55d00000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x55e00000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x55f00000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "train"
+      },
+      {
+        "handle": "0x56000000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x56100000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x56d00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x56e00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x56f00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57000000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57100000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57200000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57300000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57400000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57500000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57600000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57700000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57800000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57900000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57a00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57b00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57c00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57d00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57e00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x57f00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x58000000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x58100000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x58200000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x58300000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": "carrier"
+      },
+      {
+        "handle": "0x58400000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": "carrier"
+      },
+      {
+        "handle": "0x58500000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": "carrier"
+      },
+      {
+        "handle": "0x58600000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": "carrier"
+      },
+      {
+        "handle": "0x12b100000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "light_plane"
+      },
+      {
+        "handle": "0x12b600000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x132a00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x133b00000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x135900000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x136b00000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x138b00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x139e00000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "heavy_plane"
+      },
+      {
+        "handle": "0x13a500000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "light_plane"
+      },
+      {
+        "handle": "0x13e700000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "light_plane"
+      },
+      {
+        "handle": "0x13e800000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "light_plane"
+      },
+      {
+        "handle": "0x142a00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x144600000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x14cf00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x14d800000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "light_plane"
+      },
+      {
+        "handle": "0x14e100000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x14ed00000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x14ee00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x14f800000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x153f00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x154900000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": "carrier"
+      },
+      {
+        "handle": "0x156500000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x158100000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x159200000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x159300000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": "carrier"
+      },
+      {
+        "handle": "0x15aa00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x15c600000046",
+        "native_type": 70,
+        "factory_category": "military",
+        "factory_category_known": true,
+        "equipment_type_key": "heavy_plane"
+      },
+      {
+        "handle": "0x15cb00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x15ce00000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x15d000000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x15d500000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      },
+      {
+        "handle": "0x15e400000046",
+        "native_type": 70,
+        "factory_category": "naval",
+        "factory_category_known": true,
+        "equipment_type_key": null
+      }
+    ],
+    "posted": false
+  }
+}

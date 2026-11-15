@@ -1,4 +1,5 @@
-"""Bounded 3–5-country control probe using engine log receipts and text saves."""
+"""Bounded 2–5-country control probe using engine log receipts and text saves."""
+from datetime import datetime
 import json
 from pathlib import Path
 import re
@@ -17,8 +18,8 @@ def ai_receipt_state(lines, country):
 
 def countries_from(config):
     tags = config["countries"]
-    if not isinstance(tags, list) or not 3 <= len(tags) <= 5:
-        raise ValueError("Configure 3–5 countries")
+    if not isinstance(tags, list) or not 2 <= len(tags) <= 5:
+        raise ValueError("Configure 2–5 countries")
     if len(set(tags)) != len(tags) or any(not re.fullmatch(r"[A-Z][A-Z0-9]{2}", t) for t in tags):
         raise ValueError("Country tags must be unique three-character IDs")
     return tags
@@ -36,6 +37,34 @@ def game_hours(value):
     if not 1 <= month <= 12 or not 1 <= day <= month_days[month - 1] or not 0 <= hour < 24:
         raise ValueError("Invalid HOI4 date")
     return ((year * 365 + sum(month_days[:month - 1]) + day - 1) * 24) + hour
+
+
+def save_game_hours(value):
+    """No-leap hours for text-save dates, whose hours are 1..24.
+
+    Save hour 1 is the start of its day; hour 24 precedes next-day hour 1.
+    Clock/engine receipt dates retain game_hours' separate 0..23 contract.
+    """
+    year, month, day, hour = map(int, value.split("."))
+    if not 1 <= hour <= 24:
+        raise ValueError("Invalid HOI4 save date")
+    return game_hours(f"{year}.{month}.{day}.{hour - 1}")
+
+
+def game_datetime(hours):
+    """Inverse of game_hours: no-leap game hours → naive datetime (hour 0..23)."""
+    if type(hours) is not int or hours < 0:
+        raise ValueError("Invalid HOI4 game hours")
+    day_count, hour = divmod(hours, 24)
+    year, day_of_year = divmod(day_count, 365)
+    month_days = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+    month = 1
+    for days in month_days:
+        if day_of_year < days:
+            break
+        day_of_year -= days
+        month += 1
+    return datetime(year, month, day_of_year + 1, hour)
 
 
 def write_json(path, value):

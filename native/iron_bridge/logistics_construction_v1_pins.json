@@ -1,0 +1,83 @@
+{
+  "source": "native\\iron_bridge\\logistics_construction_sidecar.cpp",
+  "literal_pins_only": true,
+  "pins": [
+    {
+      "line": 408,
+      "rva": "0x145b650",
+      "expected": "40534883ec30c74108ffffffff488d05cc305901",
+      "actual": "40534883ec30c74108ffffffff488d05cc305901",
+      "matched": true
+    },
+    {
+      "line": 409,
+      "rva": "0x11632b0",
+      "expected": "40534883ec204c8b81e0010000488bda488b89d8010000e8",
+      "actual": "40534883ec204c8b81e0010000488bda488b89d8010000e8",
+      "matched": true
+    },
+    {
+      "line": 410,
+      "rva": "0x11cc8c0",
+      "expected": "c6410800488d05bd428401",
+      "actual": "c6410800488d05bd428401",
+      "matched": true
+    },
+    {
+      "line": 411,
+      "rva": "0x11ecdb0",
+      "expected": "48895c241048896c2418",
+      "actual": "48895c241048896c2418",
+      "matched": true
+    },
+    {
+      "line": 412,
+      "rva": "0x145b7b0",
+      "expected": "488d05792f5901c74108ffffffff",
+      "actual": "488d05792f5901c74108ffffffff",
+      "matched": true
+    },
+    {
+      "line": 413,
+      "rva": "0x145b700",
+      "expected": "40534883ec30c74108ffffffff488d051c30590148c7410c174c",
+      "actual": "40534883ec30c74108ffffffff488d051c30590148c7410c174c",
+      "matched": true
+    },
+    {
+      "line": 414,
+      "rva": "0x2284870",
+      "expected": "4883ec288b013d681200007624",
+      "actual": "4883ec288b013d681200007624",
+      "matched": true
+    },
+    {
+      "line": 415,
+      "rva": "0x22c4250",
+      "expected": "48895c2408555657488dac2470ffffff4881ec9001000048",
+      "actual": "48895c2408555657488dac2470ffffff4881ec9001000048",
+      "matched": true
+    },
+    {
+      "line": 416,
+      "rva": "0xb8e400",
+      "expected": "488b8930050000488b0148ffa088000000",
+      "actual": "488b8930050000488b0148ffa088000000",
+      "matched": true
+    },
+    {
+      "line": 417,
+      "rva": "0x25a01dc",
+      "expected": "40534883ec20488bd9eb0f",
+      "actual": "40534883ec20488bd9eb0f",
+      "matched": true
+    },
+    {
+      "line": 418,
+      "rva": "0xe22120",
+      "expected": "40534883ec20488d0573d397",
+      "actual": "40534883ec20488d0573d397",
+      "matched": true
+    }
+  ]
+}

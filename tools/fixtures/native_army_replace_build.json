@@ -1,0 +1,38 @@
+{
+  "source": "runs/campaigns/axis_muster_20261114_validation/trials/turn_001/interface_issues/ITA.round4.candidate1.json",
+  "candidate": {
+    "id": "1-ITA-proposal-1",
+    "type": "division.replace",
+    "args": {
+      "unit_id": 1642,
+      "source": 770,
+      "target": 611,
+      "expected_path": [],
+      "expected_date": 60791051
+    }
+  },
+  "receipt": {
+    "ok": true,
+    "kind": "native_army_replace",
+    "constructed_verified": true,
+    "posted": false,
+    "queue_accepted": false,
+    "effect_verified": false,
+    "date_raw": 60791051,
+    "before": [
+      {
+        "handle": "0x66a00000033",
+        "province": 770,
+        "path": []
+      }
+    ]
+  },
+  "native_units": [
+    {
+      "unit_id": 1642,
+      "handle": "0x66a00000033",
+      "province": 770,
+      "path": []
+    }
+  ]
+}

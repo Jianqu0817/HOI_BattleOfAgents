@@ -1,0 +1,69 @@
+{
+  "source": "native\\iron_bridge\\logistics_construction_railway_sidecar.cpp",
+  "literal_pins_only": true,
+  "pins": [
+    {
+      "line": 88,
+      "rva": "0x11cd870",
+      "expected": "48895c241048896c2418488974242048894c240857415641574883ec30",
+      "actual": "48895c241048896c2418488974242048894c240857415641574883ec30",
+      "matched": true
+    },
+    {
+      "line": 89,
+      "rva": "0x11ee2e0",
+      "expected": "837928007f0332c0c3488d51304883c128e9",
+      "actual": "837928007f0332c0c3488d51304883c128e9",
+      "matched": true
+    },
+    {
+      "line": 90,
+      "rva": "0x11d3200",
+      "expected": "48895c2408574883ec208bfa488bd9488b5130",
+      "actual": "48895c2408574883ec208bfa488bd9488b5130",
+      "matched": true
+    },
+    {
+      "line": 91,
+      "rva": "0x157b2d7",
+      "expected": "4c8b72080f1f4400004d631a",
+      "actual": "4c8b72080f1f4400004d631a",
+      "matched": true
+    },
+    {
+      "line": 92,
+      "rva": "0x1a96145",
+      "expected": "44897e78896e7c",
+      "actual": "44897e78896e7c",
+      "matched": true
+    },
+    {
+      "line": 93,
+      "rva": "0x2284870",
+      "expected": "4883ec288b013d681200007624",
+      "actual": "4883ec288b013d681200007624",
+      "matched": true
+    },
+    {
+      "line": 94,
+      "rva": "0x11632b0",
+      "expected": "40534883ec204c8b81e0010000488bda488b89d8010000e8",
+      "actual": "40534883ec204c8b81e0010000488bda488b89d8010000e8",
+      "matched": true
+    },
+    {
+      "line": 95,
+      "rva": "0xb8e400",
+      "expected": "488b8930050000488b0148ffa088000000",
+      "actual": "488b8930050000488b0148ffa088000000",
+      "matched": true
+    },
+    {
+      "line": 96,
+      "rva": "0x22c4250",
+      "expected": "48895c2408555657488dac2470ffffff4881ec9001000048",
+      "actual": "48895c2408555657488dac2470ffffff4881ec9001000048",
+      "matched": true
+    }
+  ]
+}

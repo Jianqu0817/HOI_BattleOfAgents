@@ -28,20 +28,143 @@ def settings(value, tags):
         raise ValueError("step_hours must be an integer from 1 to 720")
     if any(type(result[key]) is not bool for key in ("intents", "private_replies")):
         raise ValueError("intents and private_replies must be boolean")
-    for key in ("strict_public_context", "performance", "game_time_commitments"):
+    for key in ("strict_public_context", "performance", "game_time_commitments", "micro_diplomacy", "optional_public_speech", "audience_asides", "cooperation_agenda", "deal_gavel", "backstage_gm", "march_support", "priced_deals", "topic_refusals"):
         if key in result and type(result[key]) is not bool:
             raise ValueError(key + " must be boolean")
+    if "meeting_prompt_version" in result:
+        if result["meeting_prompt_version"] not in ("legacy_v1", "interest_v1"):
+            raise ValueError("meeting_prompt_version must be legacy_v1 or interest_v1")
+        if result["meeting_prompt_version"] == "interest_v1" and result.get("optional_public_speech") is not True:
+            raise ValueError("interest_v1 requires optional_public_speech=true")
+    if result.get("cooperation_agenda") and result.get("micro_diplomacy") is not True:
+        raise ValueError("cooperation_agenda requires micro_diplomacy=true")
+    if result.get("deal_gavel") and result.get("micro_diplomacy") is not True:
+        raise ValueError("deal_gavel requires micro_diplomacy=true")
+    if result.get("priced_deals") and result.get("deal_gavel") is not True:
+        raise ValueError("priced_deals requires deal_gavel=true")
+    if result.get("topic_refusals") and result.get("deal_gavel") is not True:
+        raise ValueError("topic_refusals requires deal_gavel=true")
+    from deployment_objectives import validate_deployment_objectives
+    validate_deployment_objectives(result.get("deployment_objectives"), tags)
+    if result.get("deployment_objectives") and (result.get("turn_agenda") is not True
+                                               or result.get("active_player_tools") is not True):
+        raise ValueError("deployment_objectives requires turn_agenda=true and active_player_tools=true")
     if any(not isinstance(result[key], str) for key in ("common_rules", "guide")):
         raise ValueError("common_rules and guide must be text")
     for key in ("profiles", "models"):
         if not isinstance(result[key], dict) or set(result[key]) - set(tags):
             raise ValueError(key + " may contain only participating countries")
     for profile in result["profiles"].values():
-        if not isinstance(profile, dict) or any(not isinstance(profile.get(key, ""), str) for key in ("name", "persona", "experience")):
-            raise ValueError("Profile name, persona and experience must be text")
+        if not isinstance(profile, dict) or any(not isinstance(profile.get(key, ""), str) for key in ("name", "persona", "experience", "public_goal")):
+            raise ValueError("Profile name, persona, experience and public_goal must be text")
     if any(not isinstance(model, dict) for model in result["models"].values()) or not isinstance(result.get("referee_model", {}), dict):
         raise ValueError("Model overrides must be objects")
+    if "turn_agendas" in result:
+        if not isinstance(result["turn_agendas"], dict) or set(result["turn_agendas"]) - set(tags):
+            raise ValueError("turn_agendas may contain only participating countries")
+        if any(not isinstance(row, dict) for row in result["turn_agendas"].values()):
+            raise ValueError("turn_agendas entries must be objects")
     return result
+
+
+def optional_public_task(country, round_id, show):
+    tactical = show.get("review_mode") == "tactical"
+    if show.get("meeting_prompt_version") == "interest_v1":
+        if tactical:
+            stage = ("战况同步短报：有什么愿意让盟友知道的新变化？只说一件本国新进展也可以，"
+                     "不必附请求，也不必等前线出现重大事件。想接此前的话也可以。")
+        else:
+            stage = {
+                1: "第1轮公开协商：有什么局势进展想让盟友知道，或有什么事想找她商量？有想聊的话就开口。",
+                2: "第2轮公开协商：刚才有没有值得接的话？可以答复、改条件，前话已清就让它过去。",
+                3: "第3轮公开协商：还有哪件事要敲定？只补没说清的条件或新话头，不用替全桌收尾。",
+            }[round_id]
+        return (stage + f'无新事或无意公开，直接返回 {{"country":"{country}","pass":true}}。'
+                "跳过不会发到桌上，不代表同意、拒绝或战术变更。已谈清的事等具体条件变化再提。"
+                "同轮彼此不可见，只回应已经看到的发言。你可自主披露、隐瞒或虚张声势；"
+                "本国私有观察和计划不会自动公开，私信原文不进入公开频道。不提交游戏命令。"
+                "军令理由留给密封决定，不用在桌上交代。"
+                "选择发言时按public_speech_format作答，格式参考不要求你发起交易。")
+    if tactical:
+        stage = "这是战役窗口内的一轮同步公开作战通报。已有部署照旧，不用为此发通报。"
+    else:
+        focus = {1: "有需要别人回应的事就提出来。", 2: "有值得接的话，可以答复或改条件。",
+                 3: "还有没说清的承诺或分歧才补一句，别替全桌做总结。"}
+        stage = f"第{round_id}轮公开协商。" + focus[round_id]
+    invitation = (stage + f'没有想让对方知道或回应的事，只返回 {{"country":"{country}","pass":true}}。'
+                  "跳过不会发到桌上，也不代表同意或拒绝。已谈过的事等条件改变再提，不用报平安或总结没谈成的交易。"
+                  "要开口，可以说一项新进展、请求、出价、答复，也可以接一句真正想接的话。"
+                  "同轮彼此不可见；只回应已经看到的发言。不提交游戏命令。")
+    if not tactical and show.get("deal_gavel"):
+        from negotiation_agenda import deal_guidance
+        return invitation + " 以下字段只用于选择发言时：" + deal_guidance(show.get("priced_deals"), show.get("topic_refusals"))
+    return invitation + " 选择发言时输出{country,message}，只说你愿意公开的内容。"
+
+
+def player_profile(show, country, phase):
+    """Use a separate meeting goal without changing sealed/action objectives."""
+    profile = copy.deepcopy(show.get("profiles", {}).get(country, {}))
+    if show.get("meeting_prompt_version") == "interest_v1":
+        public_goal = profile.pop("public_goal", "")
+        if phase == "diplomacy":
+            # Never fall back to the long action objective in the meeting.
+            profile.pop("scenario_goal", None)
+            if public_goal:
+                profile["scenario_goal"] = public_goal
+    return profile
+
+
+def public_speech_format(show):
+    """Always available, including a player's first formal offer."""
+    reference = ("仅选择发言时使用此参考；pass:true只输出country和pass，不附其他字段。"
+                 "交易和承诺均非必需，不发起交易也可正常发言。")
+    if show.get("deal_gavel") and show.get("review_mode") != "tactical":
+        from negotiation_agenda import deal_guidance
+        reference += deal_guidance(show.get("priced_deals"), show.get("topic_refusals"))
+    else:
+        reference += "发言输出{country,message}。"
+    if show.get("audience_asides"):
+        reference += AUDIENCE_ASIDE_GUIDANCE
+    if show.get("performance"):
+        reference += PUBLIC_ASIDE_GUIDANCE
+    return reference + commitment_guidance(show)
+
+
+AUDIENCE_ASIDE_GUIDANCE = (" 可选audience_asides为最多一条、不超过120字的字符串数组，仅供观众。"
+                            "只表达你自己的桌边感受或立场，不虚构对手微表情、动作或秘密。"
+                            "它不会交给对手或主持，公开要说的话仍写message。")
+PUBLIC_ASIDE_GUIDANCE = (" 可选public_asides最多两条{about:参赛国家代码,stance:简短态度,ref:所见公开事件或发言的真实id,text:自然短评}。"
+                        "没有合适对象时留空；不要求笑话，不必强行评价。")
+
+
+def commitment_guidance(show):
+    text = ("可选 commitments 数组每条为 {text:消息中逐字出现的承诺原文,to:对象国家或null,"
+            "due_turn:兑现截止回合整数,condition:条件文本}，没有明确承诺时为[]。"
+            "期限为本回合至之后12回合。承诺不自动执行游戏操作。")
+    if show.get("game_time_commitments"):
+        text += (" 可额外提供due_date_raw游戏时钟整数作为真实期限；due_turn仍保留兼容台账。"
+                 "可选predicate或condition_predicate仅支持{kind:province_control,province_id:整数,controller:参赛国}"
+                 "或{kind:war_relation,countries:[参赛国,参赛国],at_war:布尔}。无法准确表达时不提供，不能把私密动作当公开核实证据。")
+    return text
+
+
+def micro_diplomacy_task(round_id, show=None):
+    if (show or {}).get("deal_gavel") is True:
+        from negotiation_agenda import deal_round_task
+        return deal_round_task(round_id, (show or {}).get("cooperation_agenda") is True,
+                               priced_deals=(show or {}).get("priced_deals") is True,
+                               topic_refusals=(show or {}).get("topic_refusals") is True)
+    if (show or {}).get("cooperation_agenda") is True:
+        from negotiation_agenda import round_task
+        return round_task(round_id)
+    stages = {
+        1: "提出具体条件：说明愿意做什么、希望谁回应及交换条件；没有交易需要可说明立场。",
+        2: "回应修改或分歧：针对上一轮的具体条件，提出接受范围、修改条件或分歧。",
+        3: "收束谈判：根据前两轮明确接受、拒绝或未达成，并说清仍适用的条件；不要把未回应视为同意。",
+    }
+    return (f"这是第{round_id}轮公开沟通。" + stages[round_id]
+            + "同轮发言并行，不能假装看过对手本轮尚不可见的回复；只回应已提供的前轮发言。"
+              "无需一定谈成，也没有固定的国家先后顺序。不要提交执行动作。输出{country,message}。")
 
 
 def model_settings(config):
@@ -146,9 +269,13 @@ def check_commitments(value, tags, turn_id, recipient=None, private=False):
     return promises
 
 
-def check_message(value, country, tags, turn_id, private=False, public_sources=None):
+def check_message(value, country, tags, turn_id, private=False, public_sources=None, deal_gavel=False, priced_deals=False, topic_refusals=False):
     required = {"country", "message", "to"} if private else {"country", "message"}
     optional = {"commitments", "commitments_note"} | ({"public_asides"} if not private else set())
+    if deal_gavel and not private:
+        required |= {"deals"}
+        if topic_refusals:
+            required |= {"topic_refusals"}
     if not isinstance(value, dict) or not required <= set(value) <= required | optional or value["country"] != country:
         raise ValueError("Invalid diplomacy identity or schema")
     if "commitments_note" in value and (not isinstance(value["commitments_note"], str) or len(value["commitments_note"]) > 600):
@@ -164,6 +291,12 @@ def check_message(value, country, tags, turn_id, private=False, public_sources=N
             raise ValueError("A sent private message must have content")
     elif not value["message"]:
         raise ValueError("Public message must have content")
+    if deal_gavel and not private:
+        from negotiation_state import check_deals
+        check_deals(value, tags, priced_deals=priced_deals)
+        if topic_refusals:
+            from negotiation_state import check_topic_refusals
+            check_topic_refusals(value, tags)
     check_commitments(value, tags, turn_id, value.get("to"), private)
     if "public_asides" in value:
         from story_channels import check_public_asides
@@ -208,7 +341,9 @@ def extend_prompt(messages, observed, phase, show, tags, intent=None, private=No
     payload["game_guide"] = show["guide"]
     if phase in ("diplomacy", "private", "reply") and "dialogue_guide" in show:
         payload["game_guide"] = show["dialogue_guide"]
-    payload["own_profile"] = copy.deepcopy(show["profiles"].get(tag, {}))
+    payload["own_profile"] = player_profile(show, tag, phase)
+    if phase == "diplomacy" and show.get("meeting_prompt_version") == "interest_v1":
+        payload["public_speech_format"] = public_speech_format(show)
     payload["participants"] = tags
     if show.get("public_cast"):
         payload["public_cast"] = public_cast(show)
@@ -224,13 +359,8 @@ def extend_prompt(messages, observed, phase, show, tags, intent=None, private=No
     if intent is not None:
         check_intent(intent, tag)
         payload["own_pre_diplomacy_intent"] = intent
-    commitment_schema = ("可选 commitments 数组每条为 {text:消息中逐字出现的承诺原文,to:对象国家或null,"
-                         "due_turn:兑现截止回合整数,condition:条件文本}，没有明确承诺时为[]。"
-                         "期限为本回合至之后12回合。承诺不自动执行游戏操作。")
-    if show.get("game_time_commitments"):
-        commitment_schema += (" 可额外提供due_date_raw游戏时钟整数作为真实期限；due_turn仍保留兼容台账。"
-                              "可选predicate或condition_predicate仅支持{kind:province_control,province_id:整数,controller:参赛国}"
-                              "或{kind:war_relation,countries:[参赛国,参赛国],at_war:布尔}。无法准确表达时不提供，不能把私密动作当公开核实证据。")
+    commitment_schema = commitment_guidance(show)
+    interest_public = phase == "diplomacy" and show.get("meeting_prompt_version") == "interest_v1"
     if phase == "intent":
         payload["task"] = ("在看到本轮其他国家发言前，记录一份简短私密决策摘要，供你自己与赛后观众使用。"
                            "只描述当前目标、计划、准备保密的意图和最多三条可检验预测；不用展开内部推理过程。"
@@ -245,10 +375,10 @@ def extend_prompt(messages, observed, phase, show, tags, intent=None, private=No
     elif phase in ("diplomacy", "private"):
         if phase == "diplomacy":
             payload["task"] = payload["task"].replace("其他四国", "其他参赛国")
-            if show.get("table_host") and payload.get("public_diplomacy"):
+            if show.get("table_host") and payload.get("public_diplomacy") and not interest_public:
                 payload["task"] += " 大狐狸刚才的插话在public_host_messages中。你可以回嘴、接梗、质疑她的解读，也可以继续谈自己的事。"
             new_events = any(row.get("kind") != "scenario_map" for row in observed.get("public_board", []))
-            if show.get("quiet_interludes") and payload.get("public_diplomacy") and not new_events:
+            if show.get("quiet_interludes") and not show.get("optional_public_speech") and payload.get("public_diplomacy") and not new_events:
                 payload["task"] += (" 本轮暂无新增公开局势事件，但这不代表没有战斗。第二轮先接住值得回应的具体提议；"
                                     "若没有新议题，可用一两句自然的闺蜜式闲聊、调侃、关心或回怼接话，展现角色关系，避免重复战报。"
                                     "以公开发言与可观察结果接话，不自动公开私信或密封命令；主动转述本人参与的私信仍只是你的新主张。"
@@ -259,10 +389,12 @@ def extend_prompt(messages, observed, phase, show, tags, intent=None, private=No
                     payload["task"] += (" 挑对方刚才一句最有意思的原话接梗：可以顺着她的比喻说下去、"
                                         "拿自己的旧话自嘲，或把先前的吹嘘还给她。一个包袱说完就收。")
             if show.get("strict_public_context"):
-                payload["task"] += " 不明白时可以质问或要求澄清；只根据公开材料表态。"
-            if show.get("performance"):
-                payload["task"] += (" 可选public_asides最多两条{about:参赛国家代码,stance:简短态度,ref:所见公开事件或发言的真实id,text:自然短评}。"
-                                    "没有合适对象时留空；不要求笑话，不必强行评价。")
+                payload["task"] += (" 你可选择披露本国情况；对手说法与已核实事实分开，不明白可以追问。" if interest_public
+                                   else " 不明白时可以质问或要求澄清；只根据公开材料表态。")
+            if show.get("audience_asides") and not interest_public:
+                payload["task"] += AUDIENCE_ASIDE_GUIDANCE
+            if show.get("performance") and not interest_public:
+                payload["task"] += PUBLIC_ASIDE_GUIDANCE
         else:
             payload["task"] = ("公开讨论已结束。可主动私下联系另一参赛国一次，也可不发。输出 {country,to,message,commitments}。"
                                "to为participants中的其他国家或null；不发时message为空且commitments=[]。"
@@ -270,7 +402,8 @@ def extend_prompt(messages, observed, phase, show, tags, intent=None, private=No
             if show.get("strict_public_context"):
                 payload["task"] += (" 可自行在新私信中转述收到的私信，也可说谎；这是你的新主张，"
                                     "原信不会自动转送，系统不替转述背书。看不懂可以追问。")
-        payload["task"] += commitment_schema
+        if not interest_public:
+            payload["task"] += commitment_schema
     elif phase == "decision":
         payload["task"] = (f"全部外交已结束。为接下来{show['step_hours']}游戏小时递交密封决定。"
                            f"最多{show['action_limit']}个动作，也可actions=[]保持命令。其他国家看不到决定和理由。"
@@ -288,6 +421,11 @@ def extend_prompt(messages, observed, phase, show, tags, intent=None, private=No
                            "请求包含identity的五个原值、actions、简短中文reason；每个动作恰有id、type、args。"
                            f"id依次使用{observed['turn_id']}-{tag}-1、{observed['turn_id']}-{tag}-2等。"
                            "如果改变事前计划，在reason中简短说明发生了什么新信息；不用展开内部推理。")
+    if show.get("deal_gavel"):
+        if "public_deals" in show:
+            payload["public_deals"] = copy.deepcopy(show["public_deals"])
+        if phase == "private":
+            payload["task"] += " 可以在本次私信和随后定向回复中暗谈条件或递小纸条，也可不发；不必策划阴谋。私下条件不进入公开报价表，承诺不会自动执行。"
     if private is not None:
         payload["own_private_diplomacy"] = private
     if phase in ("diplomacy", "private", "reply") and show.get("spoken_style"):
@@ -320,6 +458,9 @@ def check_history(history, country):
             raise ValueError("History contains another country's private decision")
         if item.get("private_intent", {}).get("country", country) != country:
             raise ValueError("History contains another country's private intent")
+        if any(row.get("country") != country or row.get("visibility") != "player_private"
+               for row in item.get("own_event_choices", [])):
+            raise ValueError("History contains another country's event choice")
         inbox = item.get("private_diplomacy", {})
         if any(row.get("country") != country for row in inbox.get("sent", [])) or any(row.get("to") != country for row in inbox.get("received", [])):
             raise ValueError("History contains unaddressed private diplomacy")

@@ -11,10 +11,206 @@ from showrunner import check_history
 from story_channels import interview_messages, public_context
 from verify_campaign import Audit
 from verify_native_campaign import (audit_annotation, audit_clock, audit_commentary_normalization,
-                                    audit_performance, audit_public_prompt, audit_sealed, projected_history, response_ids_status)
+                                    audit_performance, audit_public_prompt, audit_sealed, projected_history,
+                                    response_ids_status, verify_native_campaign, native_projection_schedule,
+                                    native_projection_version, versioned_native_brief, NATIVE_BRIEF_V1,
+                                    NATIVE_BRIEF_V2, audit_export_sources)
 
 
 class NativeCampaignAuditTests(unittest.TestCase):
+    def test_full_stop_audit_rebuilds_only_explicit_opt_in_from_frozen_snapshot(self):
+        from test_native_observation import active_order_snapshot, observe
+        from verify_native_campaign import audit_full_stop_candidates
+        data = active_order_snapshot()
+        full = observe(snapshots=data, full_stop_candidates=True)
+        audit = Audit(self.path)
+        audit_full_stop_candidates(audit, full, data, {'full_stop_candidates': True}, 'full')
+        self.assertEqual(audit.checks[-1]['status'], 'passed')
+        # A self-consistent observation hash alone cannot prove a complete menu.
+        for change in ('truncate', 'path', 'date', 'empty', 'no_capability'):
+            tampered, frozen = copy.deepcopy(full), copy.deepcopy(data)
+            if change == 'truncate':
+                tampered['action_options']['division.stop'] = tampered['action_options']['division.stop'][:2]
+            elif change in ('path', 'date'):
+                key, value = ('expected_path', [12]) if change == 'path' else ('expected_date', 101)
+                tampered['action_options']['division.stop'][-1]['args'][key] = value
+            elif change == 'empty':
+                frozen['divisions']['units'][-2]['path'] = []
+            else:
+                frozen.pop('native_order_capabilities')
+            audit = Audit(self.path)
+            audit_full_stop_candidates(audit, tampered, frozen, {'full_stop_candidates': True}, 'bad')
+            self.assertEqual(audit.checks[-1]['status'], 'failed', change)
+        for show in ({}, {'full_stop_candidates': False}):
+            audit = Audit(self.path)
+            audit_full_stop_candidates(audit, {}, {}, show, 'legacy')
+            self.assertFalse(audit.checks)
+
+    def test_management_audit_binds_new_fields_candidates_and_native_flag(self):
+        from test_native_observation import snapshot, observe
+        from verify_native_campaign import audit_management
+        frozen=snapshot()
+        action={'id':'research','type':'research.select','args':{'slot_id':2,'expected_technology':'-',
+                'technology':'construction2','expected_date':100},
+                'evidence':{'country':'AUS','date_raw':100,'guard_verified':True,'can_execute':True}}
+        frozen['management_native']={'research_focus':{
+            'capabilities':{'operation':'native_research_focus_v2','ready':True,'abi_ready':True,
+                            'live_validated':True,'normal_command_queue':True,'research_select':True},
+            'state':{'country':'AUS','date_raw':100,'paused':True,'slots':[{'slot_id':2,'technology':'-'}]},
+            'coverage':{'mode':'explicit_proposal_subset','exhaustive':False,'accepted':1},'candidates':[action]}}
+        observed=observe(snapshots=frozen,enable_management_actions=True)
+        plan={'enable_management_actions':True,'countries':[{'tag':'AUS','actions':[
+            {'id':action['id'],'kind':action['type'],**action['args']}]}]}
+        audit=Audit(self.path)
+        audit_management(audit,observed,frozen,{'enable_management_actions':True},'good',plan=plan)
+        self.assertTrue(audit.checks)
+        self.assertTrue(all(row['status']=='passed' for row in audit.checks))
+        for change in ('candidate','native_guard','native_caps','coverage','order','flag',
+                       'frozen_guard','frozen_caps','frozen_country','frozen_date'):
+            changed, snap, sealed = copy.deepcopy(observed), copy.deepcopy(frozen), copy.deepcopy(plan)
+            if change=='candidate': changed['action_options']['research.select'][0]['args']['technology']='construction3'
+            elif change=='native_guard': changed['management_native']['research_focus']['candidates'][0]['evidence']['guard_verified']=False
+            elif change=='native_caps': changed['management_native']['research_focus']['capabilities']['ready']=False
+            elif change=='coverage': changed['management_candidate_coverage']['research_focus']['accepted']=0
+            elif change=='order': changed['management_order_constraints']=[]
+            elif change=='flag': sealed.pop('enable_management_actions')
+            elif change=='frozen_guard': snap['management_native']['research_focus']['candidates'][0]['evidence']['guard_verified']=False
+            elif change=='frozen_caps': snap['management_native']['research_focus']['capabilities']['ready']=False
+            elif change=='frozen_country': snap['management_native']['research_focus']['state']['country']='GER'
+            elif change=='frozen_date': snap['management_native']['research_focus']['state']['date_raw']=101
+            audit=Audit(self.path)
+            audit_management(audit,changed,snap,{'enable_management_actions':True},'bad',plan=sealed)
+            self.assertTrue(any(row['status']=='failed' for row in audit.checks),change)
+        for config in ({},{'enable_management_actions':False}):
+            audit=Audit(self.path)
+            audit_management(audit,{}, {},config,'legacy',plan={})
+            self.assertFalse(audit.checks)
+        plan['countries'][0]['actions']=[]; plan.pop('enable_management_actions')
+        audit=Audit(self.path)
+        audit_management(audit,observed,frozen,{'enable_management_actions':True},'empty',plan=plan)
+        self.assertTrue(all(row['status']=='passed' for row in audit.checks))
+
+    def test_native_post_count_includes_guarded_moves_and_group_members(self):
+        from native_turn import action_commands
+        from verify_native_campaign import NATIVE_POST_PREFIXES
+        group={'id':'g','kind':'army.redeploy','expected_date':100,'target':11,
+               'units':[{'unit_id':7,'source':10,'expected_path':[]},{'unit_id':8,'source':10,'expected_path':[]}]}
+        commands=action_commands('AUS',group)
+        commands+=action_commands('AUS',{'id':'s','kind':'division.stop','unit_id':9,'source':10,'expected_path':[11],'expected_date':100})
+        self.assertEqual(len(commands),3)
+        self.assertTrue(all(payload.startswith(NATIVE_POST_PREFIXES) for _,payload in commands))
+
+    def test_group_posts_are_per_member_not_per_high_level_action(self):
+        from native_turn import action_commands
+        from verify_native_campaign import audit_native_posts
+        action = {'id': 'group', 'kind': 'army.redeploy', 'expected_date': 100, 'target': 11,
+                  'units': [{'unit_id': 7, 'source': 10, 'expected_path': []},
+                            {'unit_id': 8, 'source': 10, 'expected_path': []}]}
+        intents, receipts, facts = [], {}, []
+        for i, (op, payload) in enumerate(action_commands('AUS', action)):
+            rid = str(i)
+            intents.append({'operation': op, 'payload': payload, 'request_id': rid})
+            receipts[rid] = {'result': {'posted': True, 'queue_accepted': True}}
+            facts.append({'event': 'group_member_effect', 'country': 'AUS', 'action_id': 'group',
+                          'unit_id': 7+i, 'member_index': i, 'effect_verified': True,
+                          'observed': {'province': 10, 'path': [11]}})
+        audit = Audit(self.path)
+        audit_native_posts(audit, intents, receipts, [('AUS', action)], facts, 'group')
+        self.assertTrue(all(row['status'] == 'passed' for row in audit.checks))
+        for bad_intents, bad_facts in ((intents + [intents[0]], facts), (intents, facts[:1])):
+            audit = Audit(self.path)
+            audit_native_posts(audit, bad_intents, receipts, [('AUS', action)], bad_facts, 'group')
+            self.assertTrue(any(row['status'] == 'failed' for row in audit.checks))
+
+    def test_declared_projection_cutover_and_strict_version_contents(self):
+        from test_native_observation import observe
+        from model_trial import native_brief
+        manifest = {"config": {"turn_limit": 12}, "native_projection_versions": [
+            {"from_turn": 1, "version": NATIVE_BRIEF_V1}, {"from_turn": 6, "version": NATIVE_BRIEF_V2}]}
+        schedule = native_projection_schedule(manifest)
+        self.assertEqual([native_projection_version(schedule, turn) for turn in (1, 5, 6, 12)],
+                         [NATIVE_BRIEF_V1, NATIVE_BRIEF_V1, NATIVE_BRIEF_V2, NATIVE_BRIEF_V2])
+        observed = observe()
+        current = versioned_native_brief(observed, NATIVE_BRIEF_V2)
+        self.assertEqual(current, native_brief(observed))
+        self.assertEqual(current["divisions"][1], {"id": 8, "location": 10, "path": [11]})
+        old = versioned_native_brief(observed, NATIVE_BRIEF_V1)
+        self.assertEqual(set(current) - set(old), {"divisions", "division_notice"})
+        self.assertEqual(old, {key: value for key, value in current.items()
+                               if key not in ("divisions", "division_notice")})
+        self.assertEqual(native_projection_version(native_projection_schedule({"config": {"turn_limit": 12}}), 1),
+                         NATIVE_BRIEF_V1)
+        with self.assertRaises(ValueError):
+            versioned_native_brief(observed, "infer-from-missing-fields")
+
+    def test_projection_schedule_rejects_unknown_unsorted_and_uncovered_versions(self):
+        valid = {"from_turn": 1, "version": NATIVE_BRIEF_V1}
+        for rows in ([], [{"from_turn": 6, "version": NATIVE_BRIEF_V2}],
+                     [{**valid, "version": "unknown"}], [{**valid, "from_turn": True}],
+                     [valid, valid], [valid, {"from_turn": 13, "version": NATIVE_BRIEF_V2}],
+                     [{**valid, "inferred": True}]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                native_projection_schedule({"config": {"turn_limit": 12}, "native_projection_versions": rows})
+
+    def test_director_persona_is_exact_frozen_input_not_unchecked_extra_payload(self):
+        trial, output, turn = self.path / "trial", self.path / "output", self.path / "turn"
+        content = {"title": "Summary", "facts": [], "analysis": [], "jokes": [], "highlights": []}
+        commentary = {"audience": "audience_full", "content": content, "evidence_sha256": digest([])}
+        self.write("output/episode.json", {"turn_id": 1, "events": []})
+        self.write("trial/audience_commentary/commentary.json", commentary)
+        show = {"table_host": True, "host_table_brief": True, "host_profile": {"persona": "frozen persona"}}
+        original = {"turn_id": 1, "events": [], "task": "Explain", "主持人设": "frozen persona"}
+        for change, passed in (({}, True), ({"主持人设": "tampered"}, False),
+                               ({"admin": "extra"}, False), ({"events": [{"id": "forged"}]}, False)):
+            payload = {**original, **change}
+            self.write("trial/audience_commentary/model_call.json", {"audience": "audience_full", "response": content,
+                       "messages": [{}, {"content": json.dumps(payload)}]})
+            audit = Audit(self.path)
+            audit_export_sources(audit, output, trial, turn, "director", show=show)
+            check = next(row for row in audit.checks if row["check"].endswith("director_exact_audience_evidence"))
+            self.assertEqual(check["status"], "passed" if passed else "failed")
+        audit = Audit(self.path)
+        self.write("trial/audience_commentary/model_call.json", {"audience": "audience_full", "response": content,
+                   "messages": [{}, {"content": json.dumps({key: value for key, value in original.items()
+                                                            if key != "主持人设"})}]})
+        audit_export_sources(audit, output, trial, turn, "missing", show=show)
+        self.assertTrue(any(row["status"] == "failed" for row in audit.checks))
+        legacy = Audit(self.path)
+        audit_export_sources(legacy, output, trial, turn, "legacy")
+        self.assertTrue(all(row["status"] == "passed" for row in legacy.checks))
+
+    def test_zero_interviews_are_empty_not_pending_and_reject_unrequested_calls(self):
+        self.write("performance.json", {"schema": "iron.performance.v1", "host": [], "interviews": [], "writeback": False})
+        self.write("public_diplomacy.json", [])
+        config = {"countries": ["AUS"], "audience_timing": "postmatch",
+                  "performance": {"enabled": True, "public_host": False, "interviews_per_turn": 0}}
+        audit = Audit(self.path)
+        audit_performance(audit, self.path, config, self.observations, {}, "done")
+        self.assertTrue(all(row["status"] == "passed" for row in audit.checks))
+        self.assertFalse(any(row["check"].endswith("audience_interviews_pending") for row in audit.checks))
+        for interviews, calls in (([], {"audience_interview_AUS": {}}), ([{"country": "AUS"}], {})):
+            self.write("performance.json", {"schema": "iron.performance.v1", "host": [], "interviews": interviews, "writeback": False})
+            audit = Audit(self.path)
+            audit_performance(audit, self.path, config, self.observations, calls, "unexpected")
+            self.assertTrue(any(row["status"] == "failed" for row in audit.checks))
+
+    def test_manifest_contract_accepts_two_to_five_and_rejects_single_or_duplicate_players(self):
+        from campaign import config_digest
+        tags = ["GER", "ITA", "FRA", "ENG", "SOV", "JAP"]
+        for players in [tags[:size] for size in range(1, 7)] + [["GER", "GER"]]:
+            with self.subTest(players=players):
+                config = {"countries": players, "turn_limit": 1, "step_hours": 24,
+                          "execution_backend": "native"}
+                manifest = {"name": "case", "schema": "iron.native-campaign.v1", "status": "running",
+                            "config": config, "config_sha256": config_digest(config), "turns": [],
+                            "game_identity": {}, "initial_date_raw": 100, "usage": {}}
+                self.write("runs/campaigns/case/manifest.json", manifest)
+                report = verify_native_campaign("case", self.path, write=False)
+                contract = next(row for row in report["checks"]
+                                if row["check"] == "native_five_country_bounded_campaign_contract")
+                expected = "passed" if 2 <= len(set(players)) == len(players) <= 5 else "failed"
+                self.assertEqual(contract["status"], expected)
+
     def test_placeholder_ids_remain_unknown_and_real_duplicates_fail(self):
         self.assertIsNone(response_ids_status(["real-1", "chatcmpl-0", "chatcmpl-0"]))
         self.assertIsNone(response_ids_status([None, "real-1"]))
@@ -152,6 +348,42 @@ class NativeCampaignAuditTests(unittest.TestCase):
         messages[1]["content"] = json.dumps(payload)
         audit_public_prompt(audit, messages, observation, "leak")
         self.assertTrue(any(row["status"] == "failed" and "final_public_allowlist" in row["check"] for row in audit.checks))
+
+    def test_host_projection_receipt_audits_lossless_array_envelope_and_legacy_dict(self):
+        import hashlib
+        from story_channels import public_commentary_messages, project_public_commentary, public_commentary_projection_receipt
+        from test_native_observation import observe
+        own = observe("AUS")
+        public = [{"id":"public1", "country":"AUS", "round":1, "message":"继续准备。"}]
+        self.write("public_diplomacy.json", public)
+        config = {"countries":["AUS"], "show":{},
+                  "performance":{"enabled":True,"public_host":True,"interviews_per_turn":0}}
+        row = {"ref":"public1", "text":"先把准备办完。"}
+        for raw in ({"commentary":[row]}, [row], [row,{"ref":"private-secret","text":"不应发布"}]):
+            projected, dropped = project_public_commentary(raw, {"public1"})
+            expected = public_commentary_projection_receipt(raw, dropped)
+            call = {"messages":public_commentary_messages(own,public,show={}), "response":copy.deepcopy(raw)}
+            if expected is not None:
+                call["host_projection"] = expected
+            host=[]
+            for i, item in enumerate(projected["commentary"]):
+                identity=hashlib.sha256(json.dumps(item,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+                host.append({"id":"host-"+identity,"visibility":"public","source_kind":"host_commentary",
+                             "message":item["text"],"refs":[item["ref"]],"index":i})
+            self.write("performance.json",{"schema":"iron.performance.v1","host":host,"interviews":[],"writeback":False})
+            audit=Audit(self.path)
+            audit_performance(audit,self.path,config,{"AUS":own},{"public_host":call},"good")
+            self.assertTrue(all(r["status"]=="passed"for r in audit.checks),audit.checks)
+            self.assertEqual(call["response"],raw)
+            bad=copy.deepcopy(call);bad["host_projection"]={"method":"sourced_public_commentary.v1","dropped":[]}
+            audit=Audit(self.path)
+            audit_performance(audit,self.path,config,{"AUS":own},{"public_host":bad},"bad")
+            self.assertTrue(any(r["check"].endswith(":host_projection_receipt")and r["status"]=="failed"for r in audit.checks))
+            if isinstance(raw,list):
+                bad=copy.deepcopy(call);bad.pop("host_projection",None)
+                audit=Audit(self.path)
+                audit_performance(audit,self.path,config,{"AUS":own},{"public_host":bad},"missing")
+                self.assertTrue(any(r["check"].endswith(":host_projection_receipt")and r["status"]=="failed"for r in audit.checks))
 
     def test_public_host_cannot_cite_a_sealed_decision(self):
         messages = self.public_messages()
@@ -388,6 +620,41 @@ class NativeCampaignAuditTests(unittest.TestCase):
             audit = Audit(self.path)
             audit_annotation(audit, record, {}, "tampered")
             self.assertTrue(any(row["status"] == "failed" for row in audit.checks))
+
+
+
+
+class MilitaryProjectionAuditTests(unittest.TestCase):
+    def test_v3_explicit_and_legacy_briefs_are_frozen(self):
+        from model_trial import NATIVE_BRIEF_V3
+        from test_native_observation import MilitaryObservationTests, observe
+        old = observe()
+        enriched = observe(snapshots=MilitaryObservationTests().supplemental())
+        # Compare only field-level historical projections; identity/fingerprint
+        # naturally changes when the frozen underlying observation is enriched.
+        for version in (NATIVE_BRIEF_V1, NATIVE_BRIEF_V2):
+            current = versioned_native_brief(enriched, version)
+            self.assertNotIn('combat', current)
+            self.assertTrue(all(set(row) == {'id', 'location', 'path'}
+                                for row in current['divisions_with_available_orders']))
+        v3 = versioned_native_brief(enriched, NATIVE_BRIEF_V3)
+        self.assertEqual(v3['divisions'][1]['combat_status'], 'attacking')
+        self.assertTrue(v3['divisions'][0]['battle_ended_since_previous'])
+        unknown = versioned_native_brief(old, NATIVE_BRIEF_V3)
+        self.assertIsNone(unknown['combat']['active_battles'])
+        self.assertFalse(unknown['combat']['combat_observation_available'])
+        schedule = native_projection_schedule({'config': {'turn_limit': 12}, 'native_projection_versions': [
+            {'from_turn': 1, 'version': NATIVE_BRIEF_V1}, {'from_turn': 6, 'version': NATIVE_BRIEF_V2},
+            {'from_turn': 12, 'version': NATIVE_BRIEF_V3}]})
+        self.assertEqual(native_projection_version(schedule, 12), NATIVE_BRIEF_V3)
+
+    def test_frozen_inventory_rebuild_handles_legacy_and_new_supplements(self):
+        from verify_native_campaign import frozen_divisions
+        from test_native_observation import MilitaryObservationTests, snapshot, observe
+        old = snapshot()
+        self.assertEqual(frozen_divisions('AUS', old), observe()['divisions'])
+        new = MilitaryObservationTests().supplemental()
+        self.assertEqual(frozen_divisions('AUS', new), observe(snapshots=new)['divisions'])
 
 
 if __name__ == "__main__":

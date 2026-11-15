@@ -1,0 +1,300 @@
+{
+  "execution_backend": "native",
+  "countries": [
+    "GER",
+    "ITA"
+  ],
+  "step_hours": 72,
+  "turn_limit": 6,
+  "action_limit": 6,
+  "communication_rounds": 3,
+  "model_config": "configs/model.cast.glm.json",
+  "player_model_configs": {
+    "GER": "configs/model.cast.gpt.json",
+    "ITA": "configs/model.cast.claude.json"
+  },
+  "model_commentary": false,
+  "scoring": {
+    "mode": "exhibition"
+  },
+  "show": {
+    "enabled": true,
+    "intents": true,
+    "private_replies": true,
+    "compact_native_context": true,
+    "phase_max_tokens": {
+      "intent": 900,
+      "diplomacy": 1500,
+      "private": 700,
+      "reply": 900,
+      "decision": 4096
+    },
+    "common_rules_file": "configs/prompts/common_rules.md",
+    "spoken_style": "把口播写成当面说的话。对方刚把时间说清，直接说你能不能等、还缺什么，用不着先谢她澄清，再把时间念一遍。谈判时条件说准，熟人聊天可以省掉彼此知道的半句。意思到了就停；真有疑问再问。称呼、玩笑和口头禅随当时的心情。",
+    "guide_file": "configs/prompts/native_guide.md",
+    "knowledge_file": "configs/prompts/hoi4_basics.md",
+    "profiles": {
+      "GER": {
+        "scenario_goal": "按own_turn_agenda将指定师在期限前集结到德波边境。无现有路径可提议division.move；已有路径偏离目标用division.replace改道，方向正确则不重发。工业与科研和战备并行，检查前线空军与补给。9月1日1时对波兰宣战是本场预设节点，由正常引擎检查；实际开战后，查明邻接敌省，有合法候选时至少令一支到位部队进攻或提供空中支援。战术与是否寻求盟友协助由你决定。直接转账燃油尚未验证，不能当作可兑现的付款。",
+        "public_goal": "你管德国，最牵挂的是德波前线。哪些事你自己能办，哪些值得让克莱德知道或需要她点头，由你判断。"
+      },
+      "ITA": {
+        "scenario_goal": "按own_turn_agenda将四个指定师在期限前部署到阿尔卑斯防区。无现有路径可提议division.move；走错方向用division.replace，方向正确则维持。部署、到达分别核实。本国经营不等德国表态：并行处理工业与科研，防务就绪后查本国补给、前线机场和海空任务的实际缺口，选择正常资格允许、值得做的保障令。德国宣战不等于意大利自动参战；出不出兵由你决定。直接转账燃油尚未验证，不计作已能交付的资源。",
+        "public_goal": "你统筹意大利，阿尔卑斯防区和本国军工都要顾。是否参战、什么事值得和白龙酱商量，由你拿主意。"
+      }
+    },
+    "strict_public_context": true,
+    "performance": true,
+    "game_time_commitments": true,
+    "common_rules": "本桌只有德国/GPT与意大利/Claude两位玩家。其余国家由原版AI控制，不编造它们的谈判台词。公开发言各方可见；私信仅交发送者和接收者；私有观察、意图和密令不自动交给盟友或主持。承诺不是自动执行的军令，先区分提出、接受、发令、生效与实际结果。以本国利益自主决定，不强制背叛或搞笑。未知事实不补数值，接口或寻路失败不能当作故意背约。意图只写简短高层策略摘要，不展开隐藏推理。",
+    "use_character_cards": true,
+    "character_rules_file": "configs/characters/common_rules.txt",
+    "quiet_interludes": false,
+    "public_callbacks": true,
+    "table_host": true,
+    "host_table_brief": "你是桌边的智谱娘，听得出谁在试探谁。真有一句话会让当事人重新掂量，可以点她的名问一句；别人只是报个进展，就把麦留在桌上。",
+    "host_skills": [
+      "reality-tv-narrative-analyzer",
+      "director-agent"
+    ],
+    "player_prompt_bytes": 1100000,
+    "player_prompt_limits": {
+      "gpt-6.1-terra": {
+        "max_bytes": 1480000
+      },
+      "claude-haiku-5-5": {
+        "max_bytes": 1130000
+      },
+      "gemini-3.8-flash": {
+        "max_bytes": 1420000
+      },
+      "deepseek-v4.1-flash": {
+        "max_bytes": 1600000
+      },
+      "qwen3.8-27b": {
+        "trim_bytes": 600000,
+        "max_bytes": 735000
+      }
+    },
+    "move_candidate_limit": 24,
+    "default_war_review_hours": 12,
+    "public_self_knowledge": true,
+    "operation_window_hours": 72,
+    "tactical_briefings": true,
+    "optional_public_speech": true,
+    "meeting_prompt_version": "interest_v1",
+    "native_projection_version": "iron.native-brief.v6",
+    "full_stop_candidates": true,
+    "public_opening": "德意双人展演，原局从1939年8月14日开始，共六个游戏回合。9月1日1时德国对波兰宣战是本桌预设，经正常游戏检查执行；是否已开战看公开战况。怎么打由德国决定，意大利独立决定是否参战。战略会最多三轮，战术短报一次；玩家可以提议、接话或跳过。只有明说才算表态。",
+    "active_player_tools": true,
+    "player_tool_rounds": 4,
+    "strategy_coach": {
+      "enabled": true,
+      "model_config": "configs/model.strategy_coach.json",
+      "knowledge_file": "configs/knowledge/hoi4_strategy.md",
+      "max_questions_per_turn": 2
+    },
+    "micro_diplomacy": true,
+    "audience_asides": true,
+    "turn_agenda": true,
+    "publish_activity_counts": true,
+    "cooperation_agenda": true,
+    "deployment_objectives": {
+      "GER": [
+        {
+          "id": "polish_border",
+          "title": "德波边境部署准备",
+          "deadline": "1939.9.1.1",
+          "assignments": [
+            {
+              "division_id": 4,
+              "target_provinces": [
+                9252,
+                11260,
+                11288,
+                11316,
+                11343
+              ]
+            },
+            {
+              "division_id": 6,
+              "target_provinces": [
+                479,
+                9457,
+                9511,
+                11467
+              ]
+            },
+            {
+              "division_id": 7,
+              "target_provinces": [
+                479,
+                9457,
+                9511,
+                11467
+              ]
+            },
+            {
+              "division_id": 8,
+              "target_provinces": [
+                479,
+                9457,
+                9511,
+                11467
+              ]
+            }
+          ]
+        }
+      ],
+      "ITA": [
+        {
+          "id": "alpine_defense",
+          "title": "法意阿尔卑斯防御部署",
+          "deadline": "1939.8.20.12",
+          "assignments": [
+            {
+              "division_id": 1642,
+              "target_provinces": [
+                611
+              ]
+            },
+            {
+              "division_id": 1643,
+              "target_provinces": [
+                6780
+              ]
+            },
+            {
+              "division_id": 1645,
+              "target_provinces": [
+                9738
+              ]
+            },
+            {
+              "division_id": 1646,
+              "target_provinces": [
+                11891
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "deal_gavel": true,
+    "backstage_gm": true,
+    "march_support": true,
+    "war_milestone": {
+      "actor": "GER",
+      "target": "POL",
+      "date": "1939.9.1.1"
+    },
+    "deal_capabilities": {
+      "air_support": {
+        "status": "confirmed",
+        "evidence": "本场已注册空军任务与转场接口，具体对象/航程/资格仍正常检查"
+      },
+      "naval_support": {
+        "status": "confirmed",
+        "evidence": "本场已注册海军任务与活动海域接口，具体资格仍正常检查"
+      },
+      "land_deployment": {
+        "status": "confirmed",
+        "evidence": "本场已注册本国师级正常调防/改令接口，实际路径与到达另读回"
+      },
+      "fuel_transfer": {
+        "status": "unconfirmed",
+        "evidence": "本场未开放已验燃油直接转账入口，不能当作已能兑现的付款"
+      }
+    },
+    "public_host_cues": {
+      "1": "开桌时若需要交代形势，把本桌约定与玩家自己的决定说清：德国对波兰的宣战节点是预设，意大利是否参战由她自己决定。",
+      "6": "若桌上首次得到德波已开战的公开确认，可以用一句话交代眼下的变化。具体哪里交火，看对应的公开战况。"
+    },
+    "priced_deals": true,
+    "topic_refusals": true
+  },
+  "clock_policy": {
+    "peace_hours": 72,
+    "war_hours": 24,
+    "critical_hours": 12,
+    "maximum_hours": 720,
+    "chunk_hours": 1,
+    "province_change_interrupt": false,
+    "combat_start_interrupt": true
+  },
+  "performance": {
+    "enabled": true,
+    "public_host": true,
+    "interviews_per_turn": 0
+  },
+  "production": {
+    "registry": "configs/characters.authored.json",
+    "assignments": {
+      "GER": "gpt",
+      "ITA": "claude",
+      "host": "glm"
+    },
+    "target_seconds": 2400,
+    "tts_config": "configs/tts.minimax.cast.example.json"
+  },
+  "audience_timing": "postmatch",
+  "referee_model_config": "configs/model.cast.glm.json",
+  "commentary_model_config": "configs/model.cast.glm.json",
+  "observer_countries": [
+    "FRA",
+    "ENG",
+    "POL",
+    "BEL",
+    "HOL",
+    "LUX",
+    "SWI",
+    "YUG",
+    "GRE",
+    "SOV",
+    "DEN",
+    "NOR",
+    "USA",
+    "AST",
+    "CAN",
+    "RAJ",
+    "JAP",
+    "ETH",
+    "POR",
+    "ROM",
+    "HUN"
+  ],
+  "initial_military_save": "D:/DS_workspace/IRON-recording/runs/axis_fresh1939_20261113/IRON_fresh1939_axis_20261113_start.hoi4",
+  "native_army_orders": true,
+  "prepare_players": true,
+  "native_force_orders": true,
+  "native_army_groups": true,
+  "native_country_systems": true,
+  "native_army_plan_chain_assignment": true,
+  "native_air_transfer": true,
+  "native_navy_home": true,
+  "native_supply_motorization": true,
+  "native_logistics_construction": true,
+  "native_division_template_in_use": true,
+  "native_recruitment": true,
+  "native_country_management": true,
+  "enable_management_actions": true,
+  "native_construction": true,
+  "native_construction_enqueue": true,
+  "native_decisions": true,
+  "native_progression": true,
+  "native_research_replace": true,
+  "native_army_organization": true,
+  "native_event_review": true,
+  "prepare_players_expected_date": "1939.8.14.12",
+  "native_war_targets": [
+    "POL"
+  ],
+  "turn_calendar": [
+    "1939.8.17.12",
+    "1939.8.20.12",
+    "1939.8.23.12",
+    "1939.8.26.12",
+    "1939.9.1.1",
+    "1939.9.1.13"
+  ]
+}

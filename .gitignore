@@ -16,12 +16,24 @@ assets/voices/*/models/
 *.log
 
 # Local credentials and account-bound configuration
+/account/
 *.pem
 *.key
 credentials/
 secrets/
 /configs/tts.minimax.cast.json
 /configs/characters/*.zip
+
+# Game-run artifacts from hosting the HOI4 user directory in the repo root
+/settings.txt
+/pdx_settings.txt
+/dlc_signature
+/naval_dist*.cache
+/*.pr
+/shadercache/
+/scratch/
+/session_persistence/
+/keybind_profiles/
 
 # Private planning, production workflows and handoffs stay on the production machine
 /AGENTS.md
@@ -44,4 +56,15 @@ secrets/
 !/docs/OBSERVER.md
 !/docs/QUICKSTART.md
 !/docs/SCENARIOS.md
+!/docs/README.md
 !/docs/archive/
+
+# Player strategy adviser sources and operating contract
+!/docs/攻略顾问知识来源.md
+!/docs/玩家主动性提示词审阅.md
+!/docs/玩家主动性与攻略顾问.md
+
+# Pacing and evidence-based agenda notes
+!/docs/阶段议程与真实告警.md
+!/docs/节奏时钟与中断边界.md
+!/docs/节奏密度重构与验收.md

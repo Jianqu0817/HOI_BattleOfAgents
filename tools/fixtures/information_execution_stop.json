@@ -1,0 +1,27 @@
+{
+  "source": "runs\\campaigns\\axis_radio_pilot_20261112\\trials\\turn_006\\observations\\GER.json",
+  "execution": {
+    "action": {
+      "id": "5-GER-division_stop-1",
+      "type": "division.stop",
+      "args": {
+        "unit_id": 8,
+        "source": 11640,
+        "expected_path": [
+          678
+        ],
+        "expected_date": 60793405
+      }
+    },
+    "status": "applied",
+    "effect_status": "full",
+    "dispatch": {
+      "ok": true,
+      "kind": "move_snapshot",
+      "division": "0x24296d5cb70",
+      "handle": "0x800000033",
+      "province": 11640,
+      "path": []
+    }
+  }
+}

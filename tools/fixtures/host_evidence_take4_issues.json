@@ -1,0 +1,200 @@
+{
+  "source": "axis_muster1939_20261114_take4/trials/*/interface_issues/*.json",
+  "projection": "Only country, status, stage, generic rejection reason and nonposted receipt; all targets removed.",
+  "issues": [
+    {
+      "country": "GER",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "engine CanExecute rejected target",
+      "details": {
+        "status": "rejected",
+        "reason": "engine CanExecute rejected target",
+        "build_receipt": {
+          "ok": false,
+          "posted": false,
+          "error": "engine CanExecute rejected target"
+        }
+      }
+    },
+    {
+      "country": "GER",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "engine CanExecute rejected target",
+      "details": {
+        "status": "rejected",
+        "reason": "engine CanExecute rejected target",
+        "build_receipt": {
+          "ok": false,
+          "posted": false,
+          "error": "engine CanExecute rejected target"
+        }
+      }
+    },
+    {
+      "country": "GER",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "engine CanExecute rejected target",
+      "details": {
+        "status": "rejected",
+        "reason": "engine CanExecute rejected target",
+        "build_receipt": {
+          "ok": false,
+          "posted": false,
+          "error": "engine CanExecute rejected target"
+        }
+      }
+    },
+    {
+      "country": "GER",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "engine CanExecute rejected target",
+      "details": {
+        "status": "rejected",
+        "reason": "engine CanExecute rejected target",
+        "build_receipt": {
+          "ok": false,
+          "posted": false,
+          "error": "engine CanExecute rejected target"
+        }
+      }
+    },
+    {
+      "country": "GER",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "engine CanExecute rejected target",
+      "details": {
+        "status": "rejected",
+        "reason": "engine CanExecute rejected target",
+        "build_receipt": {
+          "ok": false,
+          "posted": false,
+          "error": "engine CanExecute rejected target"
+        }
+      }
+    },
+    {
+      "country": "ITA",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "engine CanExecute rejected target",
+      "details": {
+        "status": "rejected",
+        "reason": "engine CanExecute rejected target",
+        "build_receipt": {
+          "ok": false,
+          "posted": false,
+          "error": "engine CanExecute rejected target"
+        }
+      }
+    },
+    {
+      "country": "ITA",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "engine CanExecute rejected target",
+      "details": {
+        "status": "rejected",
+        "reason": "engine CanExecute rejected target",
+        "build_receipt": {
+          "ok": false,
+          "posted": false,
+          "error": "engine CanExecute rejected target"
+        }
+      }
+    },
+    {
+      "country": "ITA",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "engine CanExecute rejected target",
+      "details": {
+        "status": "rejected",
+        "reason": "engine CanExecute rejected target",
+        "build_receipt": {
+          "ok": false,
+          "posted": false,
+          "error": "engine CanExecute rejected target"
+        }
+      }
+    },
+    {
+      "country": "ITA",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "engine CanExecute rejected target",
+      "details": {
+        "status": "rejected",
+        "reason": "engine CanExecute rejected target",
+        "build_receipt": {
+          "ok": false,
+          "posted": false,
+          "error": "engine CanExecute rejected target"
+        }
+      }
+    },
+    {
+      "country": "ITA",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "engine CanExecute rejected target",
+      "details": {
+        "status": "rejected",
+        "reason": "engine CanExecute rejected target",
+        "build_receipt": {
+          "ok": false,
+          "posted": false,
+          "error": "engine CanExecute rejected target"
+        }
+      }
+    },
+    {
+      "country": "ITA",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "proposal conflicts with an earlier proposal for the same guarded object",
+      "details": {
+        "status": "rejected",
+        "reason": "proposal conflicts with an earlier proposal for the same guarded object",
+        "build_receipt": null
+      }
+    },
+    {
+      "country": "ITA",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "proposal conflicts with an earlier proposal for the same guarded object",
+      "details": {
+        "status": "rejected",
+        "reason": "proposal conflicts with an earlier proposal for the same guarded object",
+        "build_receipt": null
+      }
+    },
+    {
+      "country": "ITA",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "state enqueue cannot share a batch with another construction action",
+      "details": {
+        "status": "rejected",
+        "reason": "state enqueue cannot share a batch with another construction action",
+        "build_receipt": null
+      }
+    },
+    {
+      "country": "ITA",
+      "stage": "proposal_legality",
+      "status": "rejected",
+      "message": "state enqueue cannot share a batch with another construction action",
+      "details": {
+        "status": "rejected",
+        "reason": "state enqueue cannot share a batch with another construction action",
+        "build_receipt": null
+      }
+    }
+  ]
+}

@@ -241,6 +241,19 @@ class StoryChannelTests(unittest.TestCase):
 class AudienceProjectionTests(unittest.TestCase):
     SOURCES = {"T22-P1", "T22-P2"}
 
+    def test_bare_host_array_is_wrapped_without_rewriting_lines(self):
+        from story_channels import public_commentary_projection_receipt
+        raw = [{"ref": "T22-P1", "text": "原话不改。"}]
+        original = copy.deepcopy(raw)
+        value, dropped = project_public_commentary(raw, self.SOURCES)
+        self.assertEqual(check_public_commentary(value, self.SOURCES), {"commentary": original})
+        self.assertEqual(raw, original)
+        self.assertEqual(public_commentary_projection_receipt(raw, dropped), {
+            "method": "sourced_public_commentary.v2", "envelope": "bare_array_to_commentary", "dropped": []})
+        too_many, _ = project_public_commentary(raw * 5, self.SOURCES)
+        with self.assertRaises(ValueError):
+            check_public_commentary(too_many, self.SOURCES)
+
     def test_host_lines_without_a_supplied_source_are_dropped_with_a_receipt(self):
         value = {"commentary": [
             {"ref": "T22-P1", "text": "有据可依的评论"},

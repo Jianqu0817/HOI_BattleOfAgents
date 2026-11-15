@@ -321,15 +321,19 @@ def parse_top_states(st):
     return out
 
 
-def load_save(path, wanted_tags):
+def load_save(path, wanted_tags, *, country_systems=False, logistics=False):
+    if type(country_systems) is not bool:
+        raise ValueError('country_systems must be boolean')
+    if type(logistics) is not bool:
+        raise ValueError('logistics must be boolean')
     tokens = tokenize_file(path)
     try:
-        return _load_save_stream(TokStream(tokens), wanted_tags)
+        return _load_save_stream(TokStream(tokens), wanted_tags, country_systems=country_systems, logistics=logistics)
     finally:
         tokens.close()
 
 
-def _load_save_stream(stream, wanted_tags):
+def _load_save_stream(stream, wanted_tags, *, country_systems=False, logistics=False):
     _skip_header(stream)
     save = {}
     public_wars = []
@@ -345,6 +349,31 @@ def _load_save_stream(stream, wanted_tags):
                     save["countries"] = parse_top_countries(stream, wanted_tags, public_wars)
                 elif key == "states":
                     save["states"] = parse_top_states(stream)
+                elif key == "faction":
+                    save[key] = parse_block(stream, SKIP_KEYS)
+                    save.setdefault("public_factions", []).append(save[key])
+                elif key == 'doctrine' and country_systems:
+                    raw = parse_block(stream, SKIP_KEYS)
+                    # Current doctrines are stored globally, outside countries.
+                    # Do not return foreign progression or the anonymous default row.
+                    save[key] = {'countries': {'__items__': [row for row in as_list(raw.get('countries'))
+                        if isinstance(row, dict) and row.get('country') in wanted_tags]}}
+                elif key == 'division_templates' and country_systems:
+                    raw = parse_block(stream, SKIP_KEYS).get('division_template', [])
+                    rows = raw if isinstance(raw, list) else [raw]
+                    save[key] = {'division_template': [row for row in rows
+                        if isinstance(row, dict) and row.get('country') in wanted_tags]}
+                elif key == 'supply_system_2' and logistics:
+                    raw = parse_block(stream, SKIP_KEYS)
+                    save[key] = {'countries': {tag: row for tag, row in raw.get('countries', {}).items() if tag in wanted_tags}}
+                elif key in ('rail_way', 'naval_combat_result', 'combat_log') and logistics:
+                    raw = parse_block(stream, SKIP_KEYS)
+                    if key == 'combat_log' and raw.get('tag') not in wanted_tags:
+                        continue
+                    if key == 'rail_way':
+                        save[key] = raw
+                    else:
+                        save.setdefault(key, []).append(raw)
                 elif key in TOP_KEEP:
                     save[key] = parse_block(stream, SKIP_KEYS)
                 else:
@@ -361,6 +390,8 @@ def _load_save_stream(stream, wanted_tags):
             raise ValueError("Conflicting public war records for " + " / ".join(pair))
         pairs[pair] = war
     save["public_wars"] = [pairs[pair] for pair in sorted(pairs)]
+    if logistics:
+        save["logistics_requested"] = True
     return save
 
 

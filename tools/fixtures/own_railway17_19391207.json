@@ -1,0 +1,53 @@
+{
+  "parsed": {
+    "date": "1939.12.7.19",
+    "countries": {
+      "GER": {}
+    },
+    "provinces": {
+      "17": {
+        "controller": "GER",
+        "buildings": {
+          "rail_way": {
+            "level": 3,
+            "partial_health": 0,
+            "healthy_levels": 3
+          }
+        }
+      }
+    },
+    "rail_way": {
+      "rail_way": {
+        "17": {
+          "rail_way": {
+            "__items__": [
+              0,
+              0,
+              3,
+              3,
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "native_neighbors": {
+    "ok": true,
+    "schema": "iron.native-province-neighbors.v1",
+    "date_raw": 60793818,
+    "province_id": 17,
+    "scope": "public_static_geometry_no_country_or_force_data",
+    "neighbor_ids": [
+      3460,
+      9532,
+      6558,
+      11515,
+      3381,
+      388,
+      11232
+    ]
+  }
+}

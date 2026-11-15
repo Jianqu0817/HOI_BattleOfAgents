@@ -1,0 +1,1192 @@
+{
+  "date": "1939.11.18.14",
+  "countries": {
+    "ITA": {
+      "units": {
+        "division": [
+          {
+            "id": [
+              {
+                "id": 1090,
+                "type": 51
+              },
+              {
+                "id": 1090,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1091,
+                "type": 51
+              },
+              {
+                "id": 1091,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1092,
+                "type": 51
+              },
+              {
+                "id": 1092,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1093,
+                "type": 51
+              },
+              {
+                "id": 1093,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1094,
+                "type": 51
+              },
+              {
+                "id": 1094,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1095,
+                "type": 51
+              },
+              {
+                "id": 1095,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1096,
+                "type": 51
+              },
+              {
+                "id": 1096,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1097,
+                "type": 51
+              },
+              {
+                "id": 1097,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1098,
+                "type": 51
+              },
+              {
+                "id": 1098,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1099,
+                "type": 51
+              },
+              {
+                "id": 1099,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1100,
+                "type": 51
+              },
+              {
+                "id": 1100,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1101,
+                "type": 51
+              },
+              {
+                "id": 1101,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1102,
+                "type": 51
+              },
+              {
+                "id": 1102,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1103,
+                "type": 51
+              },
+              {
+                "id": 1103,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1104,
+                "type": 51
+              },
+              {
+                "id": 1104,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1105,
+                "type": 51
+              },
+              {
+                "id": 1105,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1106,
+                "type": 51
+              },
+              {
+                "id": 1106,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1107,
+                "type": 51
+              },
+              {
+                "id": 1107,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1108,
+                "type": 51
+              },
+              {
+                "id": 1108,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1109,
+                "type": 51
+              },
+              {
+                "id": 1109,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1110,
+                "type": 51
+              },
+              {
+                "id": 1110,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1111,
+                "type": 51
+              },
+              {
+                "id": 1111,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1112,
+                "type": 51
+              },
+              {
+                "id": 1112,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1113,
+                "type": 51
+              },
+              {
+                "id": 1113,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1114,
+                "type": 51
+              },
+              {
+                "id": 1114,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1115,
+                "type": 51
+              },
+              {
+                "id": 1115,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1116,
+                "type": 51
+              },
+              {
+                "id": 1116,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1117,
+                "type": 51
+              },
+              {
+                "id": 1117,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1118,
+                "type": 51
+              },
+              {
+                "id": 1118,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1119,
+                "type": 51
+              },
+              {
+                "id": 1119,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1120,
+                "type": 51
+              },
+              {
+                "id": 1120,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1121,
+                "type": 51
+              },
+              {
+                "id": 1121,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1122,
+                "type": 51
+              },
+              {
+                "id": 1122,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1123,
+                "type": 51
+              },
+              {
+                "id": 1123,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1124,
+                "type": 51
+              },
+              {
+                "id": 1124,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1125,
+                "type": 51
+              },
+              {
+                "id": 1125,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1126,
+                "type": 51
+              },
+              {
+                "id": 1126,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1127,
+                "type": 51
+              },
+              {
+                "id": 1127,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 1128,
+                "type": 51
+              },
+              {
+                "id": 1128,
+                "type": 51
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 9172,
+                "type": 4713
+              },
+              {
+                "id": 9172,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 9598,
+                "type": 4713
+              },
+              {
+                "id": 9598,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 9098,
+                "type": 4713
+              },
+              {
+                "id": 9098,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 8944,
+                "type": 4713
+              },
+              {
+                "id": 8944,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 9497,
+                "type": 4713
+              },
+              {
+                "id": 9497,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 8858,
+                "type": 4713
+              },
+              {
+                "id": 8858,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 8499,
+                "type": 4713
+              },
+              {
+                "id": 8499,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 9857,
+                "type": 4713
+              },
+              {
+                "id": 9857,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 9792,
+                "type": 4713
+              },
+              {
+                "id": 9792,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 3939,
+                "type": 4713
+              },
+              {
+                "id": 3939,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 3943,
+                "type": 4713
+              },
+              {
+                "id": 3943,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 4635,
+                "type": 4713
+              },
+              {
+                "id": 4635,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 4780,
+                "type": 4713
+              },
+              {
+                "id": 4780,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 4840,
+                "type": 4713
+              },
+              {
+                "id": 4840,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 5610,
+                "type": 4713
+              },
+              {
+                "id": 5610,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 5633,
+                "type": 4713
+              },
+              {
+                "id": 5633,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 5640,
+                "type": 4713
+              },
+              {
+                "id": 5640,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 6200,
+                "type": 4713
+              },
+              {
+                "id": 6200,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 6259,
+                "type": 4713
+              },
+              {
+                "id": 6259,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 6491,
+                "type": 4713
+              },
+              {
+                "id": 6491,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 6720,
+                "type": 4713
+              },
+              {
+                "id": 6720,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 6794,
+                "type": 4713
+              },
+              {
+                "id": 6794,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 7644,
+                "type": 4713
+              },
+              {
+                "id": 7644,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 8106,
+                "type": 4713
+              },
+              {
+                "id": 8106,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 8296,
+                "type": 4713
+              },
+              {
+                "id": 8296,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 10231,
+                "type": 4713
+              },
+              {
+                "id": 10231,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 10708,
+                "type": 4713
+              },
+              {
+                "id": 10708,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 10472,
+                "type": 4713
+              },
+              {
+                "id": 10472,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 10316,
+                "type": 4713
+              },
+              {
+                "id": 10316,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 10899,
+                "type": 4713
+              },
+              {
+                "id": 10899,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 11013,
+                "type": 4713
+              },
+              {
+                "id": 11013,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 11315,
+                "type": 4713
+              },
+              {
+                "id": 11315,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 11453,
+                "type": 4713
+              },
+              {
+                "id": 11453,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 12591,
+                "type": 4713
+              },
+              {
+                "id": 12591,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          },
+          {
+            "id": [
+              {
+                "id": 13748,
+                "type": 4713
+              },
+              {
+                "id": 13748,
+                "type": 4713
+              }
+            ],
+            "logical_country": "ITA"
+          }
+        ]
+      }
+    }
+  },
+  "combat": {
+    "land_combat": {
+      "id": {
+        "id": 3436,
+        "type": 62
+      },
+      "location": 778,
+      "duration": 210,
+      "terrain": "mountain",
+      "attacker": {
+        "unit": [
+          {
+            "id": 1099,
+            "type": 51
+          },
+          {
+            "id": 1101,
+            "type": 51
+          },
+          {
+            "id": 1102,
+            "type": 51
+          },
+          {
+            "id": 1103,
+            "type": 51
+          },
+          {
+            "id": 1104,
+            "type": 51
+          },
+          {
+            "id": 1105,
+            "type": 51
+          },
+          {
+            "id": 1106,
+            "type": 51
+          },
+          {
+            "id": 9172,
+            "type": 4713
+          },
+          {
+            "id": 9598,
+            "type": 4713
+          },
+          {
+            "id": 9098,
+            "type": 4713
+          },
+          {
+            "id": 8944,
+            "type": 4713
+          },
+          {
+            "id": 9497,
+            "type": 4713
+          },
+          {
+            "id": 8858,
+            "type": 4713
+          },
+          {
+            "id": 8499,
+            "type": 4713
+          },
+          {
+            "id": 11315,
+            "type": 4713
+          },
+          {
+            "id": 11453,
+            "type": 4713
+          },
+          {
+            "id": 12591,
+            "type": 4713
+          },
+          {
+            "id": 13748,
+            "type": 4713
+          }
+        ],
+        "front": [
+          {
+            "id": 1104,
+            "type": 51
+          },
+          {
+            "id": 9497,
+            "type": 4713
+          },
+          {
+            "id": 8858,
+            "type": 4713
+          }
+        ],
+        "reserves": [
+          {
+            "id": 1099,
+            "type": 51
+          },
+          {
+            "id": 1101,
+            "type": 51
+          },
+          {
+            "id": 1102,
+            "type": 51
+          },
+          {
+            "id": 1103,
+            "type": 51
+          },
+          {
+            "id": 1105,
+            "type": 51
+          },
+          {
+            "id": 1106,
+            "type": 51
+          },
+          {
+            "id": 9172,
+            "type": 4713
+          },
+          {
+            "id": 9598,
+            "type": 4713
+          },
+          {
+            "id": 9098,
+            "type": 4713
+          },
+          {
+            "id": 8944,
+            "type": 4713
+          },
+          {
+            "id": 8499,
+            "type": 4713
+          },
+          {
+            "id": 11315,
+            "type": 4713
+          },
+          {
+            "id": 11453,
+            "type": 4713
+          },
+          {
+            "id": 12591,
+            "type": 4713
+          },
+          {
+            "id": 13748,
+            "type": 4713
+          }
+        ],
+        "tactic": 9,
+        "log": {
+          "combat_side_data": {
+            "manpower_lost": 808,
+            "equipment_lost": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1678,
+                    "type": 70
+                  },
+                  "amount": 232
+                },
+                {
+                  "id": {
+                    "id": 1679,
+                    "type": 70
+                  },
+                  "amount": 11
+                },
+                {
+                  "id": {
+                    "id": 1686,
+                    "type": 70
+                  },
+                  "amount": 2
+                },
+                {
+                  "id": {
+                    "id": 1681,
+                    "type": 70
+                  },
+                  "amount": 5
+                },
+                {
+                  "id": {
+                    "id": 1682,
+                    "type": 70
+                  },
+                  "amount": 5
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "tags": {
+              "__items__": [
+                "ITA"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "evidence": {
+    "source_save": "C:\\Users\\23668.JIANQU\\Documents\\Paradox Interactive\\Hearts of Iron IV\\save games\\iron_axis_operation_pilot_20261112_t3_bce831e5442e435e.hoi4",
+    "source_result": "runs/campaigns/axis_operation_pilot_20261112/turns/turn_003/result.json",
+    "projection": "Only own ITA attacker side and own identity references retained"
+  }
+}

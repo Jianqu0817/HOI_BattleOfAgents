@@ -24,6 +24,14 @@ def load_host_readings(names):
 
 
 def host_guidance(show):
+    if (show or {}).get("meeting_prompt_version") == "interest_v1":
+        perspectives = {
+            "reality-tv-narrative-analyzer": "关系视角：从公开言行看谁在回应谁，以及关系或利益立场发生了什么变化。",
+            "director-agent": "对话视角：看一句公开发言想向对方争取什么，以及对方实际怎样回应。",
+        }
+        selected = [f"{name}：{perspectives[name]}" for name in (show or {}).get("host_skills", [])
+                    if name in perspectives]
+        return "\n主持备课视角（不念讲义）：\n" + "\n".join(selected) if selected else ""
     readings = (show or {}).get("host_readings")
     if not readings:
         return ""

@@ -1,5 +1,5 @@
 {
-  "base_url": "https://4router.net/v1",
+  "base_url": "https://hk.4router.net/v1",
   "model": "qwen3.8-27b",
   "api_key_env": "IRON_QWEN_API_KEY",
   "temperature": 0.3,

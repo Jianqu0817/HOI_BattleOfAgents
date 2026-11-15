@@ -1,5 +1,5 @@
 {
-  "base_url": "https://4router.net/v1",
+  "base_url": "https://hk.4router.net/v1",
   "model": "deepseek-v4.1-flash",
   "api_key_env": "IRON_DEEPSEEK_API_KEY",
   "temperature": 0.3,

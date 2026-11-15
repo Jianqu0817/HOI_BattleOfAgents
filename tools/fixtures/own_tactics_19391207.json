@@ -1,0 +1,317 @@
+{
+  "date_raw": 60793818,
+  "catalog": {
+    "ok": true,
+    "schema": "iron.native-tactics.v1",
+    "date_raw": 60793818,
+    "scope": "public_engine_definitions_not_country_unlocked_choices",
+    "rows": [
+      {
+        "id": 0,
+        "key": "nullCombatTactic",
+        "is_null": true
+      },
+      {
+        "id": 1,
+        "key": "tactic_basic_attack",
+        "is_null": false
+      },
+      {
+        "id": 2,
+        "key": "tactic_basic_defend",
+        "is_null": false
+      },
+      {
+        "id": 3,
+        "key": "tactic_counterattack",
+        "is_null": false
+      },
+      {
+        "id": 4,
+        "key": "tactic_assault",
+        "is_null": false
+      },
+      {
+        "id": 5,
+        "key": "tactic_cc_attack",
+        "is_null": false
+      },
+      {
+        "id": 6,
+        "key": "tactic_cc_defend",
+        "is_null": false
+      },
+      {
+        "id": 7,
+        "key": "tactic_cc_storm",
+        "is_null": false
+      },
+      {
+        "id": 8,
+        "key": "tactic_cc_local_strong_point",
+        "is_null": false
+      },
+      {
+        "id": 9,
+        "key": "tactic_cc_withdraw",
+        "is_null": false
+      },
+      {
+        "id": 10,
+        "key": "tactic_encirclement",
+        "is_null": false
+      },
+      {
+        "id": 11,
+        "key": "tactic_delay",
+        "is_null": false
+      },
+      {
+        "id": 12,
+        "key": "tactic_shock",
+        "is_null": false
+      },
+      {
+        "id": 13,
+        "key": "tactic_tactical_withdrawal",
+        "is_null": false
+      },
+      {
+        "id": 14,
+        "key": "tactic_tw_attack",
+        "is_null": false
+      },
+      {
+        "id": 15,
+        "key": "tactic_tw_defend",
+        "is_null": false
+      },
+      {
+        "id": 16,
+        "key": "tactic_tw_chase",
+        "is_null": false
+      },
+      {
+        "id": 17,
+        "key": "tactic_tw_evade",
+        "is_null": false
+      },
+      {
+        "id": 18,
+        "key": "tactic_tw_intercept",
+        "is_null": false
+      },
+      {
+        "id": 19,
+        "key": "tactic_breakthrough",
+        "is_null": false
+      },
+      {
+        "id": 20,
+        "key": "tactic_ambush",
+        "is_null": false
+      },
+      {
+        "id": 21,
+        "key": "tactic_blitz",
+        "is_null": false
+      },
+      {
+        "id": 22,
+        "key": "tactic_elastic_defense",
+        "is_null": false
+      },
+      {
+        "id": 23,
+        "key": "tactic_backhand_blow",
+        "is_null": false
+      },
+      {
+        "id": 24,
+        "key": "tactic_seize_bridge",
+        "is_null": false
+      },
+      {
+        "id": 25,
+        "key": "tactic_attacker_sb_hold",
+        "is_null": false
+      },
+      {
+        "id": 26,
+        "key": "tactic_attacker_sb_skillful_defence",
+        "is_null": false
+      },
+      {
+        "id": 27,
+        "key": "tactic_defender_sb_assault",
+        "is_null": false
+      },
+      {
+        "id": 28,
+        "key": "tactic_defender_sb_reckless_assault",
+        "is_null": false
+      },
+      {
+        "id": 29,
+        "key": "tactic_defender_sb_retake_bridge",
+        "is_null": false
+      },
+      {
+        "id": 30,
+        "key": "tactic_hold_bridge",
+        "is_null": false
+      },
+      {
+        "id": 31,
+        "key": "tactic_attacker_hb_attack",
+        "is_null": false
+      },
+      {
+        "id": 32,
+        "key": "tactic_attacker_hb_rush",
+        "is_null": false
+      },
+      {
+        "id": 33,
+        "key": "tactic_attacker_hb_storm",
+        "is_null": false
+      },
+      {
+        "id": 34,
+        "key": "tactic_defender_hb_hold",
+        "is_null": false
+      },
+      {
+        "id": 35,
+        "key": "tactic_defender_hb_skillful_defence",
+        "is_null": false
+      },
+      {
+        "id": 36,
+        "key": "tactic_guerrilla_tactics",
+        "is_null": false
+      },
+      {
+        "id": 37,
+        "key": "tactic_human_wave_tactics",
+        "is_null": false
+      },
+      {
+        "id": 38,
+        "key": "tactic_banzai_charge",
+        "is_null": false
+      },
+      {
+        "id": 39,
+        "key": "tactic_grand_banzai_charge",
+        "is_null": false
+      },
+      {
+        "id": 40,
+        "key": "tactic_infantry_charge",
+        "is_null": false
+      },
+      {
+        "id": 41,
+        "key": "tactic_planned_attack",
+        "is_null": false
+      },
+      {
+        "id": 42,
+        "key": "tactic_relentless_assault",
+        "is_null": false
+      },
+      {
+        "id": 43,
+        "key": "tactic_unexpected_thrust",
+        "is_null": false
+      },
+      {
+        "id": 44,
+        "key": "tactic_overwhelming_fire",
+        "is_null": false
+      },
+      {
+        "id": 45,
+        "key": "tactic_barrage",
+        "is_null": false
+      },
+      {
+        "id": 46,
+        "key": "tactic_masterful_blitz",
+        "is_null": false
+      },
+      {
+        "id": 47,
+        "key": "tactic_masterful_delay",
+        "is_null": false
+      },
+      {
+        "id": 48,
+        "key": "tactic_urban_defense",
+        "is_null": false
+      },
+      {
+        "id": 49,
+        "key": "tactic_sf_storm",
+        "is_null": false
+      },
+      {
+        "id": 50,
+        "key": "tactic_sf_barrage",
+        "is_null": false
+      },
+      {
+        "id": 51,
+        "key": "tactic_sf_armor_supported_assault",
+        "is_null": false
+      },
+      {
+        "id": 52,
+        "key": "tactic_sf_mouse_holing",
+        "is_null": false
+      },
+      {
+        "id": 53,
+        "key": "tactic_sf_defense",
+        "is_null": false
+      },
+      {
+        "id": 54,
+        "key": "tactic_sf_fortify",
+        "is_null": false
+      },
+      {
+        "id": 55,
+        "key": "tactic_sf_ambush",
+        "is_null": false
+      }
+    ]
+  },
+  "own_battles": [
+    {
+      "battle_id": 3551,
+      "tactic_id_raw": 2
+    },
+    {
+      "battle_id": 3569,
+      "tactic_id_raw": 2
+    },
+    {
+      "battle_id": 3541,
+      "tactic_id_raw": 2
+    },
+    {
+      "battle_id": 3564,
+      "tactic_id_raw": 48
+    },
+    {
+      "battle_id": 3436,
+      "tactic_id_raw": 1
+    },
+    {
+      "battle_id": 3562,
+      "tactic_id_raw": 2
+    }
+  ]
+}

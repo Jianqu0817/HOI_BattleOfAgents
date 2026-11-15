@@ -1,5 +1,16 @@
 {
   "execution_backend": "native",
+  "native_military_access_revoke": false,
+  "native_justification": false,
+  "native_navy_home": false,
+  "native_army_plan_chain_assignment": false,
+  "native_air_transfer": false,
+  "native_supply_motorization": false,
+  "native_logistics_construction": false,
+  "native_division_template_in_use": false,
+  "native_recruitment": false,
+  "native_event_review": false,
+  "native_resource_trade_all_resources": false,
   "countries": [
     "GER",
     "FRA",
@@ -46,7 +57,16 @@
     "common_rules": "综艺展示允许质问、调侃、支持与挑衅；行为以本国目标和已知局势为准。密封命令执行后仍然保密，对手只获得公开可观察结果和自愿说辞。对私信的回复或转述只进入新的私信。导演不能提供策略、引导战局或泄露信息。回合时长随已知事件调整，turn_hours是本轮预算，事件可能提前暂停。",
     "use_character_cards": true,
     "character_rules_file": "configs/characters/common_rules.txt",
-    "quiet_interludes": true
+    "quiet_interludes": true,
+    "active_player_tools": true,
+    "player_tool_rounds": 4,
+    "strategy_coach": {
+      "enabled": true,
+      "model_config": "configs/model.strategy_coach.json",
+      "knowledge_file": "configs/knowledge/hoi4_strategy.md",
+      "max_questions_per_turn": 2
+    },
+    "native_projection_version": "iron.native-brief.v6"
   },
   "clock_policy": {
     "peace_hours": 720,
@@ -72,5 +92,9 @@
     },
     "target_seconds": 180,
     "tts_config": "configs/tts.cast.json"
-  }
+  },
+  "native_production_extended": false,
+  "native_division_templates": false,
+  "native_division_template_edit": false,
+  "native_production_active_naval": false
 }

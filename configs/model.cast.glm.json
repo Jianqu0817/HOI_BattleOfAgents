@@ -8,6 +8,6 @@
   "timeout_seconds": 90,
   "json_mode": false,
   "request_parameters": {
-    "thinking_budget": 1024
+    "thinking_budget": 256
   }
 }

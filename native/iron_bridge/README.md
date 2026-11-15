@@ -220,3 +220,72 @@ request IDs after reading the current state. As with other sidecars, do not
 unload or overwrite an already-loaded DLL.
 
 Use `tools/native_campaign.py` for campaign execution. The legacy desktop executor has been removed.
+
+## Native advisor lifecycle
+
+Build `build-advisors-v9.ps1` and load the new `iron_advisors_v9.dll` without replacing an already-loaded DLL. `native_advisors_v9` exposes runtime-role list/quote and guarded normal Add/Replace/Remove. Campaign use requires explicit `native_advisors=true`; the pure shared adapter is `tools/native_advisor_actions.py`. Complete PP and signed CP allocation/cap-clamp semantics, the empty-effect/resource-neutral-trait scope, GER non-role token fix and separate effect evidence are documented in [ADVISORS_V9.md](ADVISORS_V9.md).
+
+## Formal sea/air policy and wing lifecycle slices
+
+`build-air-operations-v5.ps1`, `build-air-lifecycle-v2.ps1` and `build-navy-operations-v4.ps1` register separate formal operations. Explicit campaign flags `native_air_operations`, `native_air_lifecycle`, `native_navy_operations` enable only period changes, same-pool/equal-experience split/consolidation, and non-immediate reinforcement/repair policies. Home-port, move, intensity and transfer remain separate unvalidated features. The pure shared adapter is `tools/native_air_navy_actions.py`; [AIR_NAVY_OPERATIONS.md](AIR_NAVY_OPERATIONS.md) contains ABI and effect contracts. Wing lifecycle requires a same-date private save baseline and one normal post-action save before clock advance to prove equipment and whole-stock conservation. Native member/count readback alone is insufficient.
+
+正式7资源贸易独立操作 `native_resource_trade_v7`，保留4/5原合同；跨资源正常tab选择、全候选目录及单一本国合同取消详[RESOURCE_TRADE_V7.md](RESOURCE_TRADE_V7.md)。共享入口显式 `native_resource_trade_all_resources`，构建CI使用 `build-resource-trade-exp.ps1 -InterfaceVersion 7`。
+
+## Formal production17 player scope
+
+`build-production-v17.ps1` builds `native_production_v17`, retaining legacy8. Native scope/ABI: [PRODUCTION_V17.md](PRODUCTION_V17.md); independent `native_production_extended` player flag, frozen queries, proposal/seal/turn/two-journal audits and explicit no-model acceptance: [PRODUCTION17_PLAYER.md](PRODUCTION17_PLAYER.md). Naval Set/Remove bind actual requested count (tested1), require active0 and no MIO; refit is read-only.
+
+
+## Observer-bound country intelligence (read-only)
+
+`native_country_intelligence_v2` uses the normal army-intelligence ledger and its disclosure flag, with expanded current TAG lookups. `read OBSERVER TARGET DATE` requires the paused played observer. It returns permitted division-count ranges, not foreign unit data or a fabricated estimate from save truth. Explicit capture targets, v1 correction, host checks and actual two-observer results: [I4](../../docs/I4_本国视角情报估计接续.md).
+
+## 契约文档索引
+
+各模块合同按版本链归档：加粗且标"正式"者为当前接入软件玩家的版本；历史版本保留作接续溯源，链内互引不改链接。开关与接线说明见 [tools/README.md](../../tools/README.md)。
+
+### 军队命令、编成与改编
+
+- 正式：**[ARMY_ORDERS.md](ARMY_ORDERS.md)**（正常停令/改令/跨盟友陆路调防/港到港海运）；实机验收入口：**[ARMY_EF_PLAYER.md](ARMY_EF_PLAYER.md)**
+- 编成链：[ARMY_ORGANIZATION_EXPERIMENT.md](ARMY_ORGANIZATION_EXPERIMENT.md) → [ARMY_ORGANIZATION_EXP_V3.md](ARMY_ORGANIZATION_EXP_V3.md) → [ARMY_ORGANIZATION_EXP_V5.md](ARMY_ORGANIZATION_EXP_V5.md) → [ARMY_ORGANIZATION_EXP_V6.md](ARMY_ORGANIZATION_EXP_V6.md) → [ARMY_ORGANIZATION_READBACK_V2.md](ARMY_ORGANIZATION_READBACK_V2.md) → **[ARMY_ORGANIZATION_V4.md](ARMY_ORGANIZATION_V4.md)**（正式4）
+- 改编：**[ARMY_REASSIGNMENT_V7.md](ARMY_REASSIGNMENT_V7.md)**（正式7）；层级只读：**[ARMY_HIERARCHY_EXP_V8.md](ARMY_HIERARCHY_EXP_V8.md)**（只读8）
+- 生命周期链：[ARMY_LIFECYCLE_EXP_V9.md](ARMY_LIFECYCLE_EXP_V9.md) → [ARMY_LIFECYCLE_EXP_V10.md](ARMY_LIFECYCLE_EXP_V10.md) → **[ARMY_LIFECYCLE_V11.md](ARMY_LIFECYCLE_V11.md)**（正式11）
+- 集团军树链：[ARMY_TREE_12_13.md](ARMY_TREE_12_13.md) → **[ARMY_TREE_V14.md](ARMY_TREE_V14.md)**（正式树14）；树扩展：**[ARMY_TREE_EXTENSION_V24.md](ARMY_TREE_EXTENSION_V24.md)**（正式24）
+- 指挥官链：[ARMY_COMMANDERS_16_17.md](ARMY_COMMANDERS_16_17.md) → **[ARMY_COMMANDERS_V21.md](ARMY_COMMANDERS_V21.md)**（正式21）
+- 计划：**[ARMY_PLANS_23_26.md](ARMY_PLANS_23_26.md)**；分配链：[ARMY_PLAN_MANAGEMENT_EXP_V39.md](ARMY_PLAN_MANAGEMENT_EXP_V39.md) → **[ARMY_PLAN_MANAGEMENT_V40.md](ARMY_PLAN_MANAGEMENT_V40.md)**（正式40）；进攻链分配：[ARMY_PLAN_CHAIN_ASSIGNMENT_EXP_V41.md](ARMY_PLAN_CHAIN_ASSIGNMENT_EXP_V41.md) → **[ARMY_PLAN_CHAIN_ASSIGNMENT_V42.md](ARMY_PLAN_CHAIN_ASSIGNMENT_V42.md)**（正式42）；前线生命周期：**[ARMY_PLAN_LIFECYCLE_V35.md](ARMY_PLAN_LIFECYCLE_V35.md)**（正式35）
+- 进攻子图链：[ARMY_OFFENSIVE_EXP_V36.md](ARMY_OFFENSIVE_EXP_V36.md) → [ARMY_OFFENSIVE_EXP_V37.md](ARMY_OFFENSIVE_EXP_V37.md) → **[ARMY_OFFENSIVE_V38.md](ARMY_OFFENSIVE_V38.md)**（正式38）
+
+### 生产、建设与征募
+
+- 建设队列：**[CONSTRUCTION_EXPERIMENT.md](CONSTRUCTION_EXPERIMENT.md)**（queue_v2）；州建筑入队：**[CONSTRUCTION_ADD_EXPERIMENT.md](CONSTRUCTION_ADD_EXPERIMENT.md)**（正式5）
+- 生产生命周期链：[PRODUCTION_LIFECYCLE_EXPERIMENT.md](PRODUCTION_LIFECYCLE_EXPERIMENT.md) → [PRODUCTION_LIFECYCLE_V2_REGISTRATION.md](PRODUCTION_LIFECYCLE_V2_REGISTRATION.md) → **[NEWPRODUCTION_LIFECYCLE_V8.md](NEWPRODUCTION_LIFECYCLE_V8.md)**（正式8）；扩展生产：**[PRODUCTION_V17.md](PRODUCTION_V17.md)** 与 **[PRODUCTION17_PLAYER.md](PRODUCTION17_PLAYER.md)**（正式17）
+- 生产探索：**[PRODUCTION_DISCOVERY_V12.md](PRODUCTION_DISCOVERY_V12.md)**、**[PRODUCTION_EFFICIENCY_V13.md](PRODUCTION_EFFICIENCY_V13.md)**
+- 舰线链：[PRODUCTION_NAVAL_V9.md](PRODUCTION_NAVAL_V9.md) → [PRODUCTION_NAVAL_V14.md](PRODUCTION_NAVAL_V14.md) → **[PRODUCTION_ACTIVE_NAVAL_V19.md](PRODUCTION_ACTIVE_NAVAL_V19.md)**（正式19）与 **[PRODUCTION19_PLAYER.md](PRODUCTION19_PLAYER.md)**
+- 港口铁路：**[logistics_construction_v3.md](logistics_construction_v3.md)**（正式3）、[logistics_construction_route.md](logistics_construction_route.md)
+- 征募链：[recruitment_v1.md](recruitment_v1.md) → [recruitment_v2.md](recruitment_v2.md) → **[recruitment_v3.md](recruitment_v3.md)**（正式3）
+
+### 科研、国策、决议与国家经营
+
+- 科研焦点：**[research_focus_README.md](research_focus_README.md)**；替换占用槽：**[RESEARCH_REPLACE.md](RESEARCH_REPLACE.md)**（正式2）
+- 连续国策：**[CONTINUOUS_FOCUS_EXPERIMENT.md](CONTINUOUS_FOCUS_EXPERIMENT.md)**（v4契约）；经营总纲：**[COUNTRY_MANAGEMENT.md](COUNTRY_MANAGEMENT.md)**；决议：**[DECISIONS.md](DECISIONS.md)**（正式5）；本国系统：**[COUNTRY_SYSTEMS.md](COUNTRY_SYSTEMS.md)**
+
+### 政治、外交与玩家提议
+
+- 顾问链：[ADVISORS_EXPERIMENT.md](ADVISORS_EXPERIMENT.md) → [ADVISORS_V3.md](ADVISORS_V3.md) → [ADVISORS_V5.md](ADVISORS_V5.md) → [ADVISORS_V6.md](ADVISORS_V6.md) → **[ADVISORS_V9.md](ADVISORS_V9.md)**（正式9）
+- 通行请求：**[DIPLOMACY_REQUESTS_EXPERIMENT.md](DIPLOMACY_REQUESTS_EXPERIMENT.md)**（正式v5收件方冻结查询）
+- 玩家提议总协议：**[PLAYER_PROPOSALS.md](PLAYER_PROPOSALS.md)**（含显式发送/回复 v5 backend）
+- 宣战链：[JUSTIFICATION_EXP_V1.md](JUSTIFICATION_EXP_V1.md) → [JUSTIFICATION_SHARED_PLAN.md](JUSTIFICATION_SHARED_PLAN.md) → [JUSTIFICATION_V2.md](JUSTIFICATION_V2.md) → [JUSTIFICATION_V3.md](JUSTIFICATION_V3.md) → **[JUSTIFICATION_V4.md](JUSTIFICATION_V4.md)**（正式4）
+- 通行放弃链：[MILITARY_ACCESS_REVOKE_SHARED_PLAN.md](MILITARY_ACCESS_REVOKE_SHARED_PLAN.md) → [MILITARY_ACCESS_REVOKE_V1.md](MILITARY_ACCESS_REVOKE_V1.md) → **[MILITARY_ACCESS_REVOKE_V2.md](MILITARY_ACCESS_REVOKE_V2.md)**（正式2）
+
+### 贸易
+
+- 链：[RESOURCE_TRADE_EXPERIMENT.md](RESOURCE_TRADE_EXPERIMENT.md) → **[RESOURCE_TRADE_V4.md](RESOURCE_TRADE_V4.md)**（正量调整4）→ **[RESOURCE_TRADE_V5.md](RESOURCE_TRADE_V5.md)**（新建/取消5）→ [RESOURCE_TRADE_V6.md](RESOURCE_TRADE_V6.md) → **[RESOURCE_TRADE_V7.md](RESOURCE_TRADE_V7.md)**（全资源正式7）
+
+### 海空与供给
+
+- **[AIR_NAVY_OPERATIONS.md](AIR_NAVY_OPERATIONS.md)**（air5/airlife2/navy4）、**[AIR_TRANSFER_V6.md](AIR_TRANSFER_V6.md)**（空军6）、**[NAVY_HOME_V1.md](NAVY_HOME_V1.md)**（正式1）、**[supply_motorization_v2.md](supply_motorization_v2.md)**（v2）、[supply_motorization_route.md](supply_motorization_route.md)
+
+### 师模板
+
+- 复制/删除链：[DIVISION_TEMPLATE_V2.md](DIVISION_TEMPLATE_V2.md) → **[DIVISION_TEMPLATE_V3.md](DIVISION_TEMPLATE_V3.md)**（正式3）
+- 编辑链：[DIVISION_TEMPLATE_EDIT_V4.md](DIVISION_TEMPLATE_EDIT_V4.md) → **[DIVISION_TEMPLATE_EDIT_V5.md](DIVISION_TEMPLATE_EDIT_V5.md)**（正式5，unused 支援连）→ [DIVISION_TEMPLATE_EDIT_V6.md](DIVISION_TEMPLATE_EDIT_V6.md) → [DIVISION_TEMPLATE_EDIT_V7.md](DIVISION_TEMPLATE_EDIT_V7.md) → [DIVISION_TEMPLATE_EDIT_V8.md](DIVISION_TEMPLATE_EDIT_V8.md) → [DIVISION_TEMPLATE_EDIT_V9.md](DIVISION_TEMPLATE_EDIT_V9.md) → **[DIVISION_TEMPLATE_EDIT_V10.md](DIVISION_TEMPLATE_EDIT_V10.md)**（正式10，含在用营/支援编辑）

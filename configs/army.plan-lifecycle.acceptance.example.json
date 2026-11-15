@@ -1,0 +1,9 @@
+{
+  "country": "ITA",
+  "type": "army.plan.front.create",
+  "args": {
+    "group_handle": "0x67e00000035",
+    "front_handle": "0xb300000042",
+    "section_id": 2
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "evidence": "production_v14/save_acceptance.json",
+  "data": [
+    {
+      "phase": "changed",
+      "verified": true,
+      "checks": {
+        "same_date": true,
+        "all_military_lines_unchanged": true,
+        "all_old_naval_lines_unchanged": true,
+        "stock_unchanged": true,
+        "all_XP_unchanged": true,
+        "politics_unchanged": true,
+        "one_new_naval_target_model": true
+      }
+    },
+    {
+      "phase": "restored",
+      "verified": true,
+      "checks": {
+        "same_date": true,
+        "all_military_lines_unchanged": true,
+        "all_old_naval_lines_unchanged": true,
+        "stock_unchanged": true,
+        "all_XP_unchanged": true,
+        "politics_unchanged": true,
+        "naval_queue_exactly_restored": true
+      }
+    }
+  ]
+}

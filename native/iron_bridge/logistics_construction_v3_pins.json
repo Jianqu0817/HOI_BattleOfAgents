@@ -1,0 +1,132 @@
+{
+  "source": "native\\iron_bridge\\logistics_construction_v3_sidecar.cpp",
+  "literal_pins_only": true,
+  "pins": [
+    {
+      "line": 108,
+      "rva": "0x11cdba0",
+      "expected": "48895c241048894c2408574883ec30418bf8",
+      "actual": "48895c241048894c2408574883ec30418bf8",
+      "matched": true
+    },
+    {
+      "line": 109,
+      "rva": "0x11ee6e0",
+      "expected": "4883c128e917e4ffff",
+      "actual": "4883c128e917e4ffff",
+      "matched": true
+    },
+    {
+      "line": 110,
+      "rva": "0x11df815",
+      "expected": "488bc8e8c3448b00837b4800",
+      "actual": "488bc8e8c3448b00837b4800",
+      "matched": true
+    },
+    {
+      "line": 111,
+      "rva": "0x1a93ce0",
+      "expected": "448b417c4403c28b51784489417c",
+      "actual": "448b417c4403c28b51784489417c",
+      "matched": true
+    },
+    {
+      "line": 112,
+      "rva": "0x11cd870",
+      "expected": "48895c241048896c2418488974242048894c240857415641574883ec30",
+      "actual": "48895c241048896c2418488974242048894c240857415641574883ec30",
+      "matched": true
+    },
+    {
+      "line": 113,
+      "rva": "0x11ee2e0",
+      "expected": "837928007f0332c0c3488d51304883c128e9",
+      "actual": "837928007f0332c0c3488d51304883c128e9",
+      "matched": true
+    },
+    {
+      "line": 114,
+      "rva": "0x11d3200",
+      "expected": "48895c2408574883ec208bfa488bd9488b5130",
+      "actual": "48895c2408574883ec208bfa488bd9488b5130",
+      "matched": true
+    },
+    {
+      "line": 115,
+      "rva": "0x157b2d7",
+      "expected": "4c8b72080f1f4400004d631a",
+      "actual": "4c8b72080f1f4400004d631a",
+      "matched": true
+    },
+    {
+      "line": 116,
+      "rva": "0x1a96145",
+      "expected": "44897e78896e7c",
+      "actual": "44897e78896e7c",
+      "matched": true
+    },
+    {
+      "line": 117,
+      "rva": "0x2284870",
+      "expected": "4883ec288b013d681200007624",
+      "actual": "4883ec288b013d681200007624",
+      "matched": true
+    },
+    {
+      "line": 118,
+      "rva": "0x11632b0",
+      "expected": "40534883ec204c8b81e0010000488bda488b89d8010000e8",
+      "actual": "40534883ec204c8b81e0010000488bda488b89d8010000e8",
+      "matched": true
+    },
+    {
+      "line": 119,
+      "rva": "0xb8e400",
+      "expected": "488b8930050000488b0148ffa088000000",
+      "actual": "488b8930050000488b0148ffa088000000",
+      "matched": true
+    },
+    {
+      "line": 120,
+      "rva": "0x22c4250",
+      "expected": "48895c2408555657488dac2470ffffff4881ec9001000048",
+      "actual": "48895c2408555657488dac2470ffffff4881ec9001000048",
+      "matched": true
+    },
+    {
+      "line": 169,
+      "rva": "0x11d00f0",
+      "expected": "48895c241048894c2408574883ec30418bf8",
+      "actual": "48895c241048894c2408574883ec30418bf8",
+      "matched": true
+    },
+    {
+      "line": 169,
+      "rva": "0x11f17c0",
+      "expected": "4883ec284883c128e863b0ffff84c00f95c0",
+      "actual": "4883ec284883c128e863b0ffff84c00f95c0",
+      "matched": true
+    },
+    {
+      "line": 169,
+      "rva": "0x145b650",
+      "expected": "40534883ec30c74108ffffffff488d05cc305901",
+      "actual": "40534883ec30c74108ffffffff488d05cc305901",
+      "matched": true
+    },
+    {
+      "line": 169,
+      "rva": "0x11cd870",
+      "expected": "48895c241048896c2418488974242048894c240857415641574883ec30",
+      "actual": "48895c241048896c2418488974242048894c240857415641574883ec30",
+      "matched": true
+    },
+    {
+      "line": 169,
+      "rva": "0x11cdba0",
+      "expected": "48895c241048894c2408574883ec30418bf8",
+      "actual": "48895c241048894c2408574883ec30418bf8",
+      "matched": true
+    }
+  ]
+}

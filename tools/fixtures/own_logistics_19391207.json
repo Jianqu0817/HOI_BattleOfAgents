@@ -1,0 +1,1383 @@
+{
+  "date": "1939.12.7.19",
+  "countries": {
+    "ITA": {
+      "units": {
+        "division": [
+          {
+            "id": [
+              {
+                "id": 1090,
+                "type": 51
+              },
+              {
+                "id": 1090,
+                "type": 51
+              }
+            ],
+            "last_combat_date": "1939.11.25.2",
+            "movement_progress": 0.03726,
+            "location": 770,
+            "logical_country": "ITA",
+            "seed": 1032017496,
+            "motorization_level": 0,
+            "officer": {
+              "seed": 745730758,
+              "portraits": {},
+              "male": true
+            },
+            "held_officer": {
+              "experience": 16.95788
+            },
+            "division_template_id": {
+              "id": 60,
+              "type": 52
+            },
+            "division_name": {
+              "type": 0,
+              "name_order": 4
+            },
+            "max_supply": 120,
+            "organisation": 42.97595,
+            "strength": 152.074,
+            "equipment": {
+              "equipment": [
+                {
+                  "id": {
+                    "id": 1678,
+                    "type": 70
+                  },
+                  "amount": 610
+                },
+                {
+                  "id": {
+                    "id": 1679,
+                    "type": 70
+                  },
+                  "amount": 30
+                },
+                {
+                  "id": {
+                    "id": 1682,
+                    "type": 70
+                  },
+                  "amount": 12
+                }
+              ],
+              "allow_zero_entries": false
+            },
+            "script_id": -1,
+            "army_manpower": {
+              "army_manpower_value": {
+                "value": {
+                  "tag": "ITA",
+                  "value": 6600
+                }
+              },
+              "army_manpower_need": {
+                "value": {
+                  "tag": "ITA",
+                  "value": 6600
+                }
+              }
+            },
+            "experience": 2015.32815,
+            "dig_in": 9.35,
+            "dig_in_cap": 9.35,
+            "str_damage": 0.126,
+            "org_damage": 0.16695,
+            "acclimatization": {
+              "cold_climate": 6600,
+              "max_acclimatization": 6600
+            },
+            "army_current_supply_ratio": 120,
+            "supply_gain": 0.15,
+            "killed": 1146,
+            "killer_definition": false
+          }
+        ]
+      }
+    }
+  },
+  "supply_system_2": {
+    "countries": {
+      "ITA": {
+        "truck": {
+          "__items__": [
+            {
+              "id": {
+                "id": 1681,
+                "type": 70
+              },
+              "count": 0
+            }
+          ]
+        },
+        "buffer": 1,
+        "wanted_supply_trucks": 0,
+        "last_supply_capital_move": 0,
+        "daily_losses_index": 26,
+        "last_lost_train_province": 0,
+        "lost_railways": {
+          "__items__": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "lost_trains": {
+          "__items__": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "lost_trucks_attrition": {
+          "__items__": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "lost_trucks_killed": {
+          "__items__": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  },
+  "division_templates": {
+    "division_template": [
+      {
+        "id": {
+          "id": 60,
+          "type": 52
+        },
+        "name": "步兵师",
+        "division_names_group": "ITA_INF_01",
+        "country": "ITA",
+        "original_tag": "ITA",
+        "foreign_template_tag": "---",
+        "priority": 1,
+        "allow_new_equipment": true,
+        "allow_foreign_equipment": true,
+        "support": {
+          "engineer": {
+            "x": 0,
+            "y": 0
+          },
+          "artillery": {
+            "x": 0,
+            "y": 1
+          }
+        },
+        "regiments": {
+          "infantry": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 0,
+              "y": 2
+            },
+            {
+              "x": 1,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 2
+            }
+          ]
+        },
+        "template_counter": -1,
+        "ingame_set_template_counter": false,
+        "origin_type": "master_host"
+      }
+    ]
+  },
+  "naval_combat_result": [
+    {
+      "id": {
+        "id": 14979,
+        "type": 4713
+      },
+      "location": 8965,
+      "date": "1939.11.10.8",
+      "attacker": {
+        "ship": [
+          {
+            "unique_id": {
+              "id": 1182,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "heavy_cruiser",
+              "index": 73,
+              "type": 64,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 1800,
+              "equipment_variant": "早期巡洋舰",
+              "highest_eq_variant": {
+                "id": 1706,
+                "type": 70
+              },
+              "ship": "RI 波拉"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1185,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "heavy_cruiser",
+              "index": 73,
+              "type": 64,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 1900,
+              "equipment_variant": "基础型巡洋舰",
+              "highest_eq_variant": {
+                "id": 1707,
+                "type": 70
+              },
+              "ship": "RI 博尔扎诺"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1186,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "heavy_cruiser",
+              "index": 73,
+              "type": 64,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 1800,
+              "equipment_variant": "早期巡洋舰",
+              "highest_eq_variant": {
+                "id": 1705,
+                "type": 70
+              },
+              "ship": "RI 特伦托"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1187,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "heavy_cruiser",
+              "index": 73,
+              "type": 64,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 1800,
+              "equipment_variant": "早期巡洋舰",
+              "highest_eq_variant": {
+                "id": 1705,
+                "type": 70
+              },
+              "ship": "RI 的里雅斯特"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1183,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "light_cruiser",
+              "index": 107,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.59182,
+              "build_cost_ic": 1800,
+              "equipment_variant": "早期巡洋舰",
+              "highest_eq_variant": {
+                "id": 1709,
+                "type": 70
+              },
+              "ship": "RI 洛德维科.迪.美第奇"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1184,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "light_cruiser",
+              "index": 107,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 1800,
+              "equipment_variant": "早期巡洋舰",
+              "highest_eq_variant": {
+                "id": 1709,
+                "type": 70
+              },
+              "ship": "RI 巴托洛梅奥·科莱奥尼"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1188,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "light_cruiser",
+              "index": 107,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.98991,
+              "build_cost_ic": 1900,
+              "equipment_variant": "基础型巡洋舰",
+              "highest_eq_variant": {
+                "id": 1710,
+                "type": 70
+              },
+              "ship": "RI 埃曼努莱·菲利贝尔特·杜卡·达奥斯塔"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1189,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "light_cruiser",
+              "index": 107,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.99294,
+              "build_cost_ic": 1900,
+              "equipment_variant": "基础型巡洋舰",
+              "highest_eq_variant": {
+                "id": 1710,
+                "type": 70
+              },
+              "ship": "RI 穆齐奥·阿滕多洛"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1190,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "light_cruiser",
+              "index": 107,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 1900,
+              "equipment_variant": "基础型巡洋舰",
+              "highest_eq_variant": {
+                "id": 1710,
+                "type": 70
+              },
+              "ship": "RI 雷蒙多·蒙泰库科利"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1191,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1714,
+                "type": 70
+              },
+              "ship": "RCT 西北风"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1192,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1714,
+                "type": 70
+              },
+              "ship": "RCT 东北风"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1193,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1714,
+                "type": 70
+              },
+              "ship": "RCT 西南风"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1194,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.94517,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1714,
+                "type": 70
+              },
+              "ship": "RCT 非洲热风"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1195,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1713,
+                "type": 70
+              },
+              "ship": "RCT 安东尼奥·达诺利"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1196,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.84481,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1713,
+                "type": 70
+              },
+              "ship": "RCT 乌戈里尼·维瓦尔迪"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1197,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.95937,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1713,
+                "type": 70
+              },
+              "ship": "RCT 朗泽罗托·马罗切洛"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1198,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.89406,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1713,
+                "type": 70
+              },
+              "ship": "RCT 莱奥内·潘卡多"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1199,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.9017,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1713,
+                "type": 70
+              },
+              "ship": "RCT 安东尼奥·皮加菲塔"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1200,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1713,
+                "type": 70
+              },
+              "ship": "RCT 阿尔维塞·达·莫斯托"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1201,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1713,
+                "type": 70
+              },
+              "ship": "RCT 吉奥瓦尼·达·韦拉查诺"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1202,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1713,
+                "type": 70
+              },
+              "ship": "RCT 尼科洛·芝诺"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1235,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.95615,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 阿齐勒·帕帕将军"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1236,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.96094,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 卡洛·蒙坦纳里将军"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1237,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.94886,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 安东尼诺·卡西诺将军"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1238,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "sunk_by": "虎",
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 安东尼奥·齐诺托将军"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1239,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 安东尼奥·莫斯托"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1240,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 伊波利托·涅埃沃"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1241,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 弗拉特利·凯罗利"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1242,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.97005,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1715,
+                "type": 70
+              },
+              "ship": "RCT RCT 雀鹰"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1243,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1715,
+                "type": 70
+              },
+              "ship": "RCT RCT 法尔可"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1291,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 弗朗切斯科·努洛"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1292,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 纳扎里奥·萨乌罗"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1293,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "sunk_by": "沃克兰",
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 切萨尔·巴提斯蒂"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1294,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "sunk_by": "舍瓦利亚·保罗",
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 丹尼埃莱·马林"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1295,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.9682,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1713,
+                "type": 70
+              },
+              "ship": "RCT 狮"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1296,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1713,
+                "type": 70
+              },
+              "ship": "RCT 豹"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1297,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1713,
+                "type": 70
+              },
+              "ship": "RCT 虎"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1298,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 乔万尼·阿切尔比"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1299,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 文森佐·吉奥达诺"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1217,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "sunk_by": "塔尔图",
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 马切洛·佩列斯汀纳里将军"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1218,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 安东尼奥·坎托雷将军"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1219,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 朱塞佩·拉·马萨"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1220,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 吉阿琴托·卡利尼"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1221,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 卡拉塔菲米"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1222,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 0.95113,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 卡斯特尔菲达尔多"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1223,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 库尔塔托内"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1224,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "destroyer",
+              "index": 55,
+              "type": 256,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 400,
+              "equipment_variant": "早期驱逐舰",
+              "highest_eq_variant": {
+                "id": 1712,
+                "type": 70
+              },
+              "ship": "RCT 蒙赞班诺"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1301,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "submarine",
+              "index": 146,
+              "type": 128,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 320,
+              "equipment_variant": "早期潜艇",
+              "highest_eq_variant": {
+                "id": 1718,
+                "type": 70
+              },
+              "ship": "RSmg 路易吉·圣塔姆布里尼"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1302,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "submarine",
+              "index": 146,
+              "type": 128,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 320,
+              "equipment_variant": "早期潜艇",
+              "highest_eq_variant": {
+                "id": 1718,
+                "type": 70
+              },
+              "ship": "RSmg 鲁杰诺·圣提莫"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1303,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "submarine",
+              "index": 146,
+              "type": 128,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 320,
+              "equipment_variant": "早期潜艇",
+              "highest_eq_variant": {
+                "id": 1719,
+                "type": 70
+              },
+              "ship": "RSmg 萨尔帕"
+            }
+          },
+          {
+            "unique_id": {
+              "id": 1304,
+              "type": 51
+            },
+            "cached_info": {
+              "sprite": "submarine",
+              "index": 146,
+              "type": 128,
+              "tag": "ITA",
+              "strength": 1,
+              "build_cost_ic": 320,
+              "equipment_variant": "早期潜艇",
+              "highest_eq_variant": {
+                "id": 1719,
+                "type": 70
+              },
+              "ship": "RSmg 撒尔佩特"
+            }
+          }
+        ],
+        "countries": {
+          "__items__": [
+            "ITA"
+          ]
+        },
+        "last_leader": {
+          "id": 463,
+          "type": 4713
+        }
+      },
+      "defender": {
+        "ship": [],
+        "countries": {
+          "__items__": [
+            "FRA"
+          ]
+        },
+        "last_leader": {
+          "id": 322,
+          "type": 4713
+        }
+      },
+      "port_strike": false,
+      "naval_strike": false,
+      "importance": 1,
+      "to_discard_date": "1939.12.10.8",
+      "shown_to_countries": {
+        "__items__": [
+          "ITA"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+#include "command_production.hpp"
+#include <algorithm>
+#include <iostream>
+struct Host { iron::ProductionSnapshot state{7,7,1234,true,{{1,0x100000038ULL,0,3,3,0},{2,0x200000039ULL,1,4,2,0}}};int builds=0,posts=0; };
+bool snapshot(void* c,std::string_view tag,iron::ProductionSnapshot& out){auto& h=*static_cast<Host*>(c);out=h.state;if(tag=="ITA")out.country=8;return true;}
+bool command(void* c,const iron::ProductionLine& l,bool priority,int value,bool post,iron::ProductionCommandResult& out){auto& h=*static_cast<Host*>(c);++h.builds;out.constructed_verified=true;out.can_execute=priority||l.requested+value<=15;if(post&&out.can_execute){out.posted=true;out.queue_accepted=true;++h.posts;auto at=std::find_if(h.state.lines.begin(),h.state.lines.end(),[&](auto& x){return x.handle==l.handle;});if(priority){auto moved=*at;h.state.lines.erase(at);h.state.lines.insert(h.state.lines.begin()+value,moved);for(int i=0;i<static_cast<int>(h.state.lines.size());++i)h.state.lines[i].priority=i;}else{at->requested+=value;int supply=5;for(auto& x:h.state.lines){x.active=std::min(x.active,x.requested);supply-=x.active;}for(auto& x:h.state.lines){const int extra=std::min(supply,x.requested-x.active);x.active+=extra;supply-=extra;}}}return true;}
+int main(){Host h;iron::ProductionApi api{&h,snapshot,command};std::string s;while(std::getline(std::cin,s)){if(s=="host_unpause"){h.state.paused=false;continue;}if(s=="host_date"){++h.state.date_raw;continue;}if(s=="host_counts"){std::cout<<"{\"builds\":"<<h.builds<<",\"posts\":"<<h.posts<<"}"<<std::endl;continue;}std::cout<<iron::production_command(api,s)<<std::endl;}return 0;}
+

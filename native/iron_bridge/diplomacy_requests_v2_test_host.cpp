@@ -1,0 +1,3 @@
+#define IRON_DIPLOMACY_REQUESTS_OPERATION "native_diplomacy_requests_exp_v2"
+#define IRON_DIPLOMACY_REQUESTS_V2_REGRESSION_ONLY
+#include "diplomacy_requests_test_host.cpp"

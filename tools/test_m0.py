@@ -58,9 +58,9 @@ class MulticountryTests(unittest.TestCase):
         self.assertIsNone(ai_receipt_state(["Disabled AI for: GER", "Enabled AI for: GERX"], "GER"))
         self.assertIsNone(ai_receipt_state(["Disabled AI for: GER", "Disabled AI for: SWI"], "GER"))
 
-    def test_three_to_five_countries_get_each_execution_position(self):
+    def test_two_to_five_countries_get_each_execution_position(self):
         all_tags = ["GER", "ITA", "JAP", "ENG", "SOV"]
-        for size in (3, 4, 5):
+        for size in (2, 3, 4, 5):
             tags = countries_from({"countries": all_tags[:size]})
             rounds = [order_for(tags, turn) for turn in range(size)]
             for position in range(size):
@@ -68,7 +68,7 @@ class MulticountryTests(unittest.TestCase):
             self.assertEqual(tags, all_tags[:size])
 
     def test_rejects_duplicate_or_invalid_country_configuration(self):
-        for tags in (["GER", "ITA"], ["GER"] * 3, ["GER", "ITA", "tag GER"], list("ABCDEF")):
+        for tags in ([], ["GER"], ["GER"] * 2, ["GER"] * 3, ["GER", "ITA", "tag GER"], list("ABCDEF")):
             with self.assertRaises(ValueError):
                 countries_from({"countries": tags})
 

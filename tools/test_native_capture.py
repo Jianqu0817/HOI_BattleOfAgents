@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from native_capture import BUILD, GAME_SHA256, _save_date, capture, read_world, read_trajectories
+from native_capture import BUILD, GAME_SHA256, _save_date, capture, read_world, read_trajectories, read_campaign_world
 
 
 class Memory:
@@ -69,6 +69,23 @@ class FakeGame:
 
 
 class NativeCaptureTests(unittest.TestCase):
+    def test_public_observer_labels_do_not_control_or_disable_vanilla_country(self):
+        game = FakeGame()
+        controls = {tag: game.country_status(tag)['state'] for tag in ('AUS', 'ITA')}
+        observer = dict(controls['ITA'], tag='FRA', country_index=44, ai_enabled=True)
+        original = game.country_status
+        game.country_status = lambda tag, **kw: {'state': observer} if tag == 'FRA' else original(tag, **kw)
+        world = {'source': {}, 'public_wars': []}
+        wars = [{'first': 'AUS', 'second': 'FRA'}]
+        with patch('native_capture.read_world', return_value=world) as read, \
+                patch('native_capture.read_trajectories', return_value={'public_wars': wars}) as relations:
+            result = read_campaign_world(game, game.status(), controls, ['FRA'])
+        self.assertEqual(set(read.call_args.args[2]), {'AUS', 'ITA', 'FRA'})
+        self.assertTrue(read.call_args.args[2]['FRA']['ai_enabled'])
+        self.assertEqual(relations.call_args.args[3], [{'tag': 'AUS', 'actions': []}, {'tag': 'ITA', 'actions': []}])
+        self.assertEqual(result['public_wars'], wars)
+        self.assertEqual(game.switches, [])
+
     def setUp(self):
         self.game = FakeGame()
         self.memory = memory = Memory()
@@ -183,6 +200,31 @@ class NativeCaptureTests(unittest.TestCase):
             self.assertEqual(manifest["date_raw"], 60762795)
             self.assertIn("observations.json", manifest["files"])
 
+    def test_optional_army_capabilities_queries_once_and_publishes_raw_status(self):
+        capabilities = {'operation': 'native_army_v1', 'ready': True,
+                        'division_stop': True, 'division_replace': True}
+        with tempfile.TemporaryDirectory() as directory, \
+                patch('native_capture.read_world', return_value=self.world()), \
+                patch.object(self.game, 'call', create=True, return_value=capabilities) as rpc:
+            result = capture(self.game, ['AUS', 'ITA'], directory, 'match', 1,
+                             map_context={}, native_army_orders=True)
+        rpc.assert_called_once()
+        self.assertEqual(rpc.call_args.args, ('native_army_v1', 'status'))
+        self.assertTrue(rpc.call_args.kwargs['request_id'].endswith('.call'))
+        for row in result['snapshots'].values():
+            self.assertEqual(row['native_order_capabilities'], capabilities)
+
+    def test_army_status_failure_stops_and_default_does_not_call(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch('native_capture.read_world', return_value=self.world()), \
+                patch.object(self.game, 'call', create=True, side_effect=RuntimeError('status unavailable')) as rpc:
+            result = capture(self.game, ['AUS', 'ITA'], directory, 'match', 1, map_context={})
+            rpc.assert_not_called()
+            self.assertNotIn('native_order_capabilities', result['snapshots']['AUS'])
+            with self.assertRaisesRegex(RuntimeError, 'status unavailable'):
+                capture(self.game, ['AUS', 'ITA'], directory, 'match', 1,
+                        map_context={}, native_army_orders=True)
+
     def test_read_failure_restores_original_player(self):
         self.game.fail = "ITA"
         with tempfile.TemporaryDirectory() as directory, patch("native_capture.read_world", return_value=self.world()):
@@ -193,6 +235,69 @@ class NativeCaptureTests(unittest.TestCase):
     def test_save_date_retains_one_based_midnight_hour(self):
         self.assertEqual(_save_date({"date": "1936-05-24T00:00:00"}), "1936.5.24.1")
         self.assertEqual(_save_date({"date": "1936-05-24T23:00:00"}), "1936.5.24.24")
+
+
+
+
+class MatchingMilitaryTests(unittest.TestCase):
+    def snapshot(self):
+        return {"ITA": {"date": "1939.11.15.14", "control": {"date_raw": 200},
+                        "divisions": {"units": [{"unit_id": 1098, "province": 611, "path": [778]}]}}}
+
+    def state(self):
+        return {"date": "1939.11.15.14", "countries": {"ITA": {"units": {"division": [
+            {"id": {"id": 1098}, "location": 611, "organisation": 12.4848, "strength": 206.1, "path": {"__items__": [778]},
+             "army_current_supply_ratio": 35.7},
+            {"id": {"id": 999}, "logical_country": "GER", "location": 611, "organisation": 100}]}}},
+            "combat": {"land_combat": {"id": {"id": 3436}, "location": 778, "duration": 138,
+                                       "attacker": {"unit": [{"id": 1098}, {"id": 999}]},
+                                       "defender": {"unit": {"id": 888}}}}}
+
+    def test_matching_save_is_own_only_and_preserves_raw_scale(self):
+        from native_capture import read_matching_military
+        with patch('parse_save.load_save', return_value=self.state()) as loader:
+            result = read_matching_military('explicit.hoi4', self.snapshot())['ITA']
+        self.assertEqual(loader.call_args.args[1], ['ITA'])
+        self.assertEqual([row['id'] for row in result['divisions']], [1098])
+        self.assertEqual(result['divisions'][0]['organisation'], 12.4848)
+        self.assertEqual(result['divisions'][0]['strength_raw'], 206.1)
+        self.assertIsNone(result['divisions'][0]['manpower'])
+        self.assertEqual(result['active_battles'][0]['own_division_ids'], [1098])
+        self.assertNotIn('defender', result['active_battles'][0])
+
+    def test_same_date_old_order_is_not_projected_after_native_stop(self):
+        from native_capture import read_matching_military
+        snapshot = self.snapshot()
+        snapshot['ITA']['divisions']['units'][0]['path'] = []
+        with patch('parse_save.load_save', return_value=self.state()) as loader:
+            result = read_matching_military('before_stop.hoi4', snapshot)['ITA']
+        self.assertEqual(result['divisions'], [])
+        self.assertEqual(result['unmatched_native_unit_ids'], [1098])
+        self.assertEqual(result['active_battles'], [])
+        self.assertEqual(loader.call_count, 1)
+
+    def test_absent_save_and_missing_combat_are_unknown_not_zero(self):
+        from native_capture import read_matching_military
+        unknown = read_matching_military(None, self.snapshot())['ITA']
+        self.assertIsNone(unknown['active_battles'])
+        state = self.state(); del state['combat']
+        with patch('parse_save.load_save', return_value=state):
+            result = read_matching_military('explicit.hoi4', self.snapshot())['ITA']
+        self.assertIsNone(result['active_battles'])
+        self.assertFalse(result['combat_observation_available'])
+
+    def test_date_and_unit_identity_mismatch_never_injected(self):
+        from native_capture import read_matching_military
+        state = self.state(); state['date'] = '1939.11.14.14'
+        with patch('parse_save.load_save', return_value=state):
+            with self.assertRaisesRegex(ValueError, 'date'):
+                read_matching_military('stale.hoi4', self.snapshot())
+        state = self.state(); state['countries']['ITA']['units']['division'][0]['location'] = 777
+        with patch('parse_save.load_save', return_value=state):
+            result = read_matching_military('explicit.hoi4', self.snapshot())['ITA']
+        self.assertEqual(result['divisions'], [])
+        self.assertEqual(result['active_battles'], [])
+        self.assertEqual(result['unmatched_native_unit_ids'], [1098])
 
 
 if __name__ == "__main__":

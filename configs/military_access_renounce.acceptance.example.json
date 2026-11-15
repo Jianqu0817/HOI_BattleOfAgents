@@ -1,0 +1,5 @@
+{
+  "country": "SWI",
+  "type": "diplomacy.access.renounce",
+  "args": {"recipient": "ITA"}
+}

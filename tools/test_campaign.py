@@ -8,6 +8,19 @@ from campaign import execution_mode, load_config, name_ok, config_digest, build_
 
 
 class CampaignTests(unittest.TestCase):
+    def test_two_country_config_loads_without_adding_ai_spectators(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            model = root / "model.json"
+            model.write_text(json.dumps({"model": "offline", "base_url": "https://example.invalid"}), encoding="utf-8")
+            config = {"countries": ["GER", "ITA"], "step_hours": 24, "turn_limit": 1,
+                      "action_limit": 6, "communication_rounds": 2, "model_config": str(model)}
+            path = root / "config.json"
+            path.write_text(json.dumps(config), encoding="utf-8")
+            loaded = load_config(path)
+            self.assertEqual(loaded["countries"], ["GER", "ITA"])
+            self.assertEqual(loaded["show"]["action_limit"], 6)
+
     def test_persistent_commitments_route_only_to_actual_participants(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

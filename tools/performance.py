@@ -6,7 +6,8 @@ from m0_probe import write_json
 from model_trial import country_model, recorded_complete
 from story_channels import (check_interview_answer, check_public_commentary, interview_messages,
                             project_interview_answer, project_public_commentary,
-                            public_commentary_messages, public_source_ids)
+                            public_commentary_messages, public_source_ids,
+                            public_commentary_projection_receipt)
 
 
 def read(path):
@@ -23,8 +24,9 @@ def public_host_lines(trial, observation, public, model, show):
         direct += history.get("public_diplomacy", [])
     sources = {row["id"] for row in direct if isinstance(row.get("id"), str)}
     value, dropped = project_public_commentary(record["response"], sources)
-    if dropped:
-        record["host_projection"] = {"method": "sourced_public_commentary.v1", "dropped": dropped}
+    projection = public_commentary_projection_receipt(record["response"], dropped)
+    if projection:
+        record["host_projection"] = projection
         write_json(trial / "model_calls" / "public_host.json", record)
     check_public_commentary(value, sources)
     lines = []
@@ -38,6 +40,11 @@ def public_host_lines(trial, observation, public, model, show):
 def post_seal(trial, observed, model, show, config, *, phase="all"):
     if phase not in ("all", "live", "audience"):
         raise ValueError("unknown performance phase")
+    if show.get("review_mode") == "tactical":
+        result = {"schema": "iron.performance.v1", "host": [], "interviews": [], "writeback": False,
+                  "review_mode": "tactical"}
+        write_json(trial / "performance.json", result)
+        return result
     if not config.get("enabled", False):
         return {"host": [], "interviews": []}
     tags = list(observed)

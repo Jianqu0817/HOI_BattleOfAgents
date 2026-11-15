@@ -1,0 +1,15 @@
+RVA 0x2bd706; unwind=(2864544, 2873184); dump=0x2bd706..0x2bd730
+002bd706: lea r11, [rsp + 0xb60]
+002bd70e: mov rbx, qword ptr [r11 + 0x40]
+002bd712: movaps xmm6, xmmword ptr [r11 - 0x10]
+002bd717: movaps xmm7, xmmword ptr [r11 - 0x20]
+002bd71c: movaps xmm8, xmmword ptr [r11 - 0x30]
+002bd721: mov rsp, r11
+002bd724: pop r15
+002bd726: pop r14
+002bd728: pop r13
+002bd72a: pop r12
+002bd72c: pop rdi
+002bd72d: pop rsi
+002bd72e: pop rbp
+002bd72f: ret 

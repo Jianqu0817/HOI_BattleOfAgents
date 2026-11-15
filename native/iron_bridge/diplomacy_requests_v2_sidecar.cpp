@@ -1,0 +1,2 @@
+#define IRON_DIPLOMACY_REQUESTS_OPERATION "native_diplomacy_requests_exp_v2"
+#include "diplomacy_requests_sidecar.cpp"

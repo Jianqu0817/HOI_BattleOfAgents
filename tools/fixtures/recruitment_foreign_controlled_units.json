@@ -1,0 +1,332 @@
+{
+  "source_native": "priority5_20261113/GER_ready/recruitment.json",
+  "source_native_date_raw": 60793965,
+  "source_saved": "priority5_20261113/template10_player/2_add/after/parsed_matching_save_private.json",
+  "source_saved_date": "1939.12.13.24",
+  "purpose": "actual_controlled_foreign_template_identity_and_null_reader_regression_not_a_same_date_capture",
+  "units": [
+    {
+      "unit_handle": "0xbda00000033",
+      "native_primary_template_handle": null,
+      "saved_division": {
+        "id": [
+          {
+            "id": 3034,
+            "type": 51
+          },
+          {
+            "id": 3034,
+            "type": 51
+          }
+        ],
+        "last_combat_date": "1939.9.14.7",
+        "movement_progress": 0.18239,
+        "move_priority": "front_order",
+        "location": 6542,
+        "expeditionary_owner": "SLO",
+        "logical_country": "GER",
+        "seed": 1876391715,
+        "motorization_level": 0,
+        "officer": {
+          "seed": 1516622092,
+          "portraits": {},
+          "male": true
+        },
+        "held_officer": {
+          "experience": 4.01325
+        },
+        "division_template_id": {
+          "id": 822,
+          "type": 52
+        },
+        "division_name": {
+          "type": 0,
+          "name_order": 3
+        },
+        "max_supply": 120,
+        "organisation": 40.66666,
+        "strength": 228.28776,
+        "equipment": {
+          "equipment": [
+            {
+              "id": {
+                "id": 1326,
+                "type": 70
+              },
+              "amount": 6
+            },
+            {
+              "id": {
+                "id": 2276,
+                "type": 70
+              },
+              "amount": 973
+            },
+            {
+              "id": {
+                "id": 5437,
+                "type": 70
+              },
+              "amount": 1
+            },
+            {
+              "id": {
+                "id": 1327,
+                "type": 70
+              },
+              "amount": 1
+            },
+            {
+              "id": {
+                "id": 2277,
+                "type": 70
+              },
+              "amount": 12
+            },
+            {
+              "id": {
+                "id": 5497,
+                "type": 70
+              },
+              "amount": 1
+            }
+          ],
+          "allow_zero_entries": false
+        },
+        "script_id": -1,
+        "army_manpower": {
+          "army_manpower_value": {
+            "value": {
+              "tag": "SLO",
+              "value": 10960
+            }
+          },
+          "army_manpower_need": {
+            "value": {
+              "tag": "SLO",
+              "value": 10960
+            }
+          }
+        },
+        "experience": 3312.02374,
+        "requests": {
+          "reinforcement": {
+            "request": [
+              {
+                "total_progress": 5.7,
+                "need": {
+                  "artillery_equipment": 35
+                },
+                "date": "1939.12.23.22"
+              },
+              {
+                "total_progress": 5.7,
+                "produced": {
+                  "equipment": {
+                    "id": {
+                      "id": 2277,
+                      "type": 70
+                    },
+                    "amount": 4
+                  },
+                  "allow_zero_entries": false
+                },
+                "need": {
+                  "support_equipment": 32
+                },
+                "date": "1939.12.17.22"
+              },
+              {
+                "need": {
+                  "anti_tank_equipment": 16
+                },
+                "date": "1939.10.8.11"
+              }
+            ]
+          },
+          "upgrades": {
+            "request": [
+              {
+                "request": 1,
+                "total": 45,
+                "equipment_variant_index": {
+                  "id": 1327,
+                  "type": 70
+                }
+              },
+              {
+                "request": 973,
+                "total": 980,
+                "equipment_variant_index": {
+                  "id": 2276,
+                  "type": 70
+                }
+              }
+            ]
+          },
+          "date": "1939.12.10.11"
+        },
+        "dig_in": 6.9869,
+        "dig_in_cap": 6.9869,
+        "bonus": 0.36,
+        "acclimatization": {
+          "hot_climate": 634.584,
+          "max_acclimatization": 10960
+        },
+        "army_current_supply_ratio": 120,
+        "supply_gain": 0.15,
+        "killed": 270,
+        "killer_definition": false
+      }
+    },
+    {
+      "unit_handle": "0xbd800000033",
+      "native_primary_template_handle": null,
+      "saved_division": {
+        "id": [
+          {
+            "id": 3032,
+            "type": 51
+          },
+          {
+            "id": 3032,
+            "type": 51
+          }
+        ],
+        "last_combat_date": "1939.9.14.7",
+        "movement_progress": 0.03578,
+        "move_priority": "front_order",
+        "location": 3530,
+        "expeditionary_owner": "SLO",
+        "logical_country": "GER",
+        "seed": 1465830804,
+        "motorization_level": 0,
+        "officer": {
+          "seed": 1730385624,
+          "portraits": {},
+          "male": true
+        },
+        "held_officer": {
+          "experience": 5.56504
+        },
+        "division_template_id": {
+          "id": 822,
+          "type": 52
+        },
+        "division_name": {
+          "type": 0,
+          "name_order": 1
+        },
+        "max_supply": 120,
+        "organisation": 40.66666,
+        "strength": 228.34951,
+        "equipment": {
+          "equipment": [
+            {
+              "id": {
+                "id": 1326,
+                "type": 70
+              },
+              "amount": 6
+            },
+            {
+              "id": {
+                "id": 2276,
+                "type": 70
+              },
+              "amount": 974
+            },
+            {
+              "id": {
+                "id": 2277,
+                "type": 70
+              },
+              "amount": 14
+            },
+            {
+              "id": {
+                "id": 1330,
+                "type": 70
+              },
+              "amount": 1
+            }
+          ],
+          "allow_zero_entries": false
+        },
+        "script_id": -1,
+        "army_manpower": {
+          "army_manpower_value": {
+            "value": {
+              "tag": "SLO",
+              "value": 10960
+            }
+          },
+          "army_manpower_need": {
+            "value": {
+              "tag": "SLO",
+              "value": 10960
+            }
+          }
+        },
+        "experience": 3314.34586,
+        "requests": {
+          "reinforcement": {
+            "request": [
+              {
+                "need": {
+                  "artillery_equipment": 35
+                },
+                "date": "1939.10.8.9"
+              },
+              {
+                "total_progress": 4.62059,
+                "need": {
+                  "support_equipment": 31
+                },
+                "date": "1939.12.9.12"
+              },
+              {
+                "need": {
+                  "anti_tank_equipment": 16
+                },
+                "date": "1939.10.8.9"
+              }
+            ]
+          },
+          "upgrades": {
+            "request": [
+              {
+                "request": 974,
+                "total": 980,
+                "equipment_variant_index": {
+                  "id": 2276,
+                  "type": 70
+                }
+              },
+              {
+                "request": 1,
+                "total": 36,
+                "equipment_variant_index": {
+                  "id": 1330,
+                  "type": 70
+                }
+              }
+            ]
+          },
+          "date": "1939.12.10.9"
+        },
+        "dig_in": 7.04327,
+        "dig_in_cap": 7.04327,
+        "bonus": 0.38,
+        "acclimatization": {
+          "hot_climate": 798.984,
+          "max_acclimatization": 10960
+        },
+        "army_current_supply_ratio": 120,
+        "supply_gain": 0.15,
+        "killed": 385,
+        "killer_definition": false
+      }
+    }
+  ]
+}

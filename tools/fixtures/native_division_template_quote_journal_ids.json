@@ -1,0 +1,51 @@
+{
+  "source": "Actual E3 successful Duplicate record before postprocessing audit repair; no record edits",
+  "record": {
+    "schema": "iron.native-proposals.v1",
+    "country": "ITA",
+    "request_prefix": "army.fixture.b7b47e0b",
+    "results": [
+      {
+        "index": 1,
+        "status": "built",
+        "request_id": "army.fixture.b7b47e0b.p01.build",
+        "quote_receipt": {
+          "ok": true,
+          "operation": "native_division_template_v3",
+          "experimental": false,
+          "posted": false,
+          "effect_verified": false,
+          "requires_independent_list_and_save": true,
+          "normal_constructor_verified": true,
+          "probe_snapshot_unchanged": true,
+          "can_execute": true,
+          "template_handle": "0x3c00000034",
+          "army_xp_before_raw": 4727332,
+          "army_xp_cost_raw": 0,
+          "fixed_point_scale": 100000,
+          "default_duplicate_name": "步兵师复制"
+        },
+        "build_receipt": {
+          "ok": true,
+          "operation": "native_division_template_v3",
+          "experimental": false,
+          "posted": false,
+          "effect_verified": false,
+          "requires_independent_list_and_save": true,
+          "normal_constructor_verified": true,
+          "probe_snapshot_unchanged": true,
+          "can_execute": true,
+          "template_handle": "0x3c00000034",
+          "army_xp_before_raw": 4727332,
+          "army_xp_cost_raw": 0,
+          "fixed_point_scale": 100000,
+          "default_duplicate_name": "步兵师复制"
+        }
+      }
+    ]
+  },
+  "expected_ids": [
+    "army.fixture.b7b47e0b.p01.build",
+    "army.fixture.b7b47e0b.p01.quote"
+  ]
+}

@@ -1,0 +1,687 @@
+{
+  "source": "runs\\campaigns\\native_resume14_construction\\native_turns\\turn_001\\audience_facts.jsonl",
+  "description": "Normal railway prepend redistributes 29 CIC at the same paused hour; Root retained failed receipt without replay.",
+  "action": {
+    "id": "1-GER-proposal-1",
+    "kind": "logistics.railway.upgrade",
+    "province_a": 375,
+    "province_b": 6521,
+    "expected_date": 60791490,
+    "before": {
+      "native": {
+        "ok": true,
+        "operation": "native_logistics_construction_v3",
+        "experimental": false,
+        "country": "GER",
+        "date_raw": 60791490,
+        "paused": true,
+        "played": true,
+        "mixed": {
+          "ok": true,
+          "operation": "line_targets",
+          "snapshot": {
+            "country": "GER",
+            "country_index": 1,
+            "played": true,
+            "date_raw": 60791490,
+            "paused": true,
+            "queue_count": 2,
+            "lines": [
+              {
+                "handle": "0x780000003b",
+                "id": 120,
+                "type": 59,
+                "kind": "building_construction",
+                "priority": 0,
+                "amount_raw": 1,
+                "reference": {
+                  "location_id": 4,
+                  "building_type_id": 20002,
+                  "slot_id": 0,
+                  "location_kind": "state"
+                }
+              },
+              {
+                "handle": "0x8d0000003b",
+                "id": 141,
+                "type": 59,
+                "kind": "building_construction",
+                "priority": 1,
+                "amount_raw": 1,
+                "reference": {
+                  "location_id": 5,
+                  "building_type_id": 20002,
+                  "slot_id": 0,
+                  "location_kind": "state"
+                }
+              }
+            ]
+          },
+          "targets_complete": true,
+          "getter_source": "normal_CBuilding_11632b0"
+        },
+        "railway": {
+          "ok": true,
+          "country": "GER",
+          "date_raw": 60791490,
+          "paused": true,
+          "queue_count": 2,
+          "railways": [],
+          "railway_targets_complete": true
+        }
+      },
+      "saved": {
+        "country": "GER",
+        "date": "1939.9.1.19",
+        "general_lines": {
+          "building": [
+            {
+              "id": {
+                "id": 120,
+                "type": 59
+              },
+              "produced": 3746.25,
+              "active_factories": 15,
+              "priority": 0,
+              "amount": 1,
+              "speed": 249.75,
+              "cost": 7200,
+              "created_date": "1939.8.17.12",
+              "building": {
+                "template": "arms_factory",
+                "location": 4
+              },
+              "allied_build": false
+            },
+            {
+              "id": {
+                "id": 141,
+                "type": 59
+              },
+              "produced": 2664,
+              "active_factories": 14,
+              "priority": 1,
+              "amount": 1,
+              "speed": 207.2,
+              "cost": 7200,
+              "created_date": "1939.8.20.12",
+              "building": {
+                "template": "arms_factory",
+                "location": 5
+              },
+              "allied_build": false
+            }
+          ]
+        },
+        "records": {
+          "120:59": {
+            "kind": "building",
+            "row": {
+              "id": {
+                "id": 120,
+                "type": 59
+              },
+              "produced": 3746.25,
+              "active_factories": 15,
+              "priority": 0,
+              "amount": 1,
+              "speed": 249.75,
+              "cost": 7200,
+              "created_date": "1939.8.17.12",
+              "building": {
+                "template": "arms_factory",
+                "location": 4
+              },
+              "allied_build": false
+            }
+          },
+          "141:59": {
+            "kind": "building",
+            "row": {
+              "id": {
+                "id": 141,
+                "type": 59
+              },
+              "produced": 2664,
+              "active_factories": 14,
+              "priority": 1,
+              "amount": 1,
+              "speed": 207.2,
+              "cost": 7200,
+              "created_date": "1939.8.20.12",
+              "building": {
+                "template": "arms_factory",
+                "location": 5
+              },
+              "allied_build": false
+            }
+          }
+        },
+        "ports": {
+          "241": {
+            "level": 8,
+            "partial_health": 0,
+            "healthy_levels": 8
+          },
+          "6389": {
+            "level": 8,
+            "partial_health": 0,
+            "healthy_levels": 8
+          },
+          "374": {
+            "level": 1,
+            "partial_health": 0,
+            "healthy_levels": 1
+          },
+          "6325": {
+            "level": 1,
+            "partial_health": 0,
+            "healthy_levels": 1
+          },
+          "321": {
+            "level": 6,
+            "partial_health": 0,
+            "healthy_levels": 6
+          },
+          "6282": {
+            "level": 4,
+            "partial_health": 0,
+            "healthy_levels": 4
+          },
+          "11372": {
+            "level": 1,
+            "partial_health": 0,
+            "healthy_levels": 1
+          },
+          "6332": {
+            "level": 5,
+            "partial_health": 0,
+            "healthy_levels": 5
+          },
+          "3288": {
+            "level": 1,
+            "partial_health": 0,
+            "healthy_levels": 1
+          }
+        }
+      }
+    },
+    "quote": {
+      "ok": true,
+      "country": "GER",
+      "date_raw": 60791490,
+      "paused": true,
+      "queue_count": 2,
+      "province_a": 375,
+      "province_b": 6521,
+      "level": 2,
+      "target_level": 3,
+      "target_aggregate": 0,
+      "source": "native_CRailwayManager_existing_symmetric_edge",
+      "cost": null,
+      "completion_time": null,
+      "operation": "native_logistics_construction_v3",
+      "experimental": false
+    }
+  },
+  "before": {
+    "native": {
+      "ok": true,
+      "operation": "native_logistics_construction_v3",
+      "experimental": false,
+      "country": "GER",
+      "date_raw": 60791490,
+      "paused": true,
+      "played": true,
+      "mixed": {
+        "ok": true,
+        "operation": "line_targets",
+        "snapshot": {
+          "country": "GER",
+          "country_index": 1,
+          "played": true,
+          "date_raw": 60791490,
+          "paused": true,
+          "queue_count": 2,
+          "lines": [
+            {
+              "handle": "0x780000003b",
+              "id": 120,
+              "type": 59,
+              "kind": "building_construction",
+              "priority": 0,
+              "amount_raw": 1,
+              "reference": {
+                "location_id": 4,
+                "building_type_id": 20002,
+                "slot_id": 0,
+                "location_kind": "state"
+              }
+            },
+            {
+              "handle": "0x8d0000003b",
+              "id": 141,
+              "type": 59,
+              "kind": "building_construction",
+              "priority": 1,
+              "amount_raw": 1,
+              "reference": {
+                "location_id": 5,
+                "building_type_id": 20002,
+                "slot_id": 0,
+                "location_kind": "state"
+              }
+            }
+          ]
+        },
+        "targets_complete": true,
+        "getter_source": "normal_CBuilding_11632b0"
+      },
+      "railway": {
+        "ok": true,
+        "country": "GER",
+        "date_raw": 60791490,
+        "paused": true,
+        "queue_count": 2,
+        "railways": [],
+        "railway_targets_complete": true
+      }
+    },
+    "saved": {
+      "country": "GER",
+      "date": "1939.9.1.19",
+      "general_lines": {
+        "building": [
+          {
+            "id": {
+              "id": 120,
+              "type": 59
+            },
+            "produced": 3746.25,
+            "active_factories": 15,
+            "priority": 0,
+            "amount": 1,
+            "speed": 249.75,
+            "cost": 7200,
+            "created_date": "1939.8.17.12",
+            "building": {
+              "template": "arms_factory",
+              "location": 4
+            },
+            "allied_build": false
+          },
+          {
+            "id": {
+              "id": 141,
+              "type": 59
+            },
+            "produced": 2664,
+            "active_factories": 14,
+            "priority": 1,
+            "amount": 1,
+            "speed": 207.2,
+            "cost": 7200,
+            "created_date": "1939.8.20.12",
+            "building": {
+              "template": "arms_factory",
+              "location": 5
+            },
+            "allied_build": false
+          }
+        ]
+      },
+      "records": {
+        "120:59": {
+          "kind": "building",
+          "row": {
+            "id": {
+              "id": 120,
+              "type": 59
+            },
+            "produced": 3746.25,
+            "active_factories": 15,
+            "priority": 0,
+            "amount": 1,
+            "speed": 249.75,
+            "cost": 7200,
+            "created_date": "1939.8.17.12",
+            "building": {
+              "template": "arms_factory",
+              "location": 4
+            },
+            "allied_build": false
+          }
+        },
+        "141:59": {
+          "kind": "building",
+          "row": {
+            "id": {
+              "id": 141,
+              "type": 59
+            },
+            "produced": 2664,
+            "active_factories": 14,
+            "priority": 1,
+            "amount": 1,
+            "speed": 207.2,
+            "cost": 7200,
+            "created_date": "1939.8.20.12",
+            "building": {
+              "template": "arms_factory",
+              "location": 5
+            },
+            "allied_build": false
+          }
+        }
+      },
+      "ports": {
+        "241": {
+          "level": 8,
+          "partial_health": 0,
+          "healthy_levels": 8
+        },
+        "6389": {
+          "level": 8,
+          "partial_health": 0,
+          "healthy_levels": 8
+        },
+        "374": {
+          "level": 1,
+          "partial_health": 0,
+          "healthy_levels": 1
+        },
+        "6325": {
+          "level": 1,
+          "partial_health": 0,
+          "healthy_levels": 1
+        },
+        "321": {
+          "level": 6,
+          "partial_health": 0,
+          "healthy_levels": 6
+        },
+        "6282": {
+          "level": 4,
+          "partial_health": 0,
+          "healthy_levels": 4
+        },
+        "11372": {
+          "level": 1,
+          "partial_health": 0,
+          "healthy_levels": 1
+        },
+        "6332": {
+          "level": 5,
+          "partial_health": 0,
+          "healthy_levels": 5
+        },
+        "3288": {
+          "level": 1,
+          "partial_health": 0,
+          "healthy_levels": 1
+        }
+      }
+    }
+  },
+  "after": {
+    "native": {
+      "ok": true,
+      "operation": "native_logistics_construction_v3",
+      "experimental": false,
+      "country": "GER",
+      "date_raw": 60791490,
+      "paused": true,
+      "played": true,
+      "mixed": {
+        "ok": true,
+        "operation": "line_targets",
+        "snapshot": {
+          "country": "GER",
+          "country_index": 1,
+          "played": true,
+          "date_raw": 60791490,
+          "paused": true,
+          "queue_count": 3,
+          "lines": [
+            {
+              "handle": "0x156500001269",
+              "id": 5477,
+              "type": 4713,
+              "kind": "railway_construction",
+              "priority": 0,
+              "amount_raw": null,
+              "reference": null
+            },
+            {
+              "handle": "0x780000003b",
+              "id": 120,
+              "type": 59,
+              "kind": "building_construction",
+              "priority": 1,
+              "amount_raw": 1,
+              "reference": {
+                "location_id": 4,
+                "building_type_id": 20002,
+                "slot_id": 0,
+                "location_kind": "state"
+              }
+            },
+            {
+              "handle": "0x8d0000003b",
+              "id": 141,
+              "type": 59,
+              "kind": "building_construction",
+              "priority": 2,
+              "amount_raw": 1,
+              "reference": {
+                "location_id": 5,
+                "building_type_id": 20002,
+                "slot_id": 0,
+                "location_kind": "state"
+              }
+            }
+          ]
+        },
+        "targets_complete": true,
+        "getter_source": "normal_CBuilding_11632b0"
+      },
+      "railway": {
+        "ok": true,
+        "country": "GER",
+        "date_raw": 60791490,
+        "paused": true,
+        "queue_count": 3,
+        "railways": [
+          {
+            "handle": "0x156500001269",
+            "from_level": 2,
+            "to_level": 3,
+            "path": [
+              375,
+              6521
+            ]
+          }
+        ],
+        "railway_targets_complete": true
+      }
+    },
+    "saved": {
+      "country": "GER",
+      "date": "1939.9.1.19",
+      "general_lines": {
+        "rail_way": {
+          "id": {
+            "id": 5477,
+            "type": 4713
+          },
+          "active_factories": 15,
+          "priority": 0,
+          "amount": 1,
+          "speed": 225,
+          "cost": 560,
+          "created_date": "1939.9.1.19",
+          "rail_way": {
+            "__items__": [
+              375,
+              6521
+            ]
+          },
+          "base": 2,
+          "target": 3,
+          "current_province": 0,
+          "remaining_hours": 560
+        },
+        "building": [
+          {
+            "id": {
+              "id": 120,
+              "type": 59
+            },
+            "produced": 3746.25,
+            "active_factories": 14,
+            "priority": 1,
+            "amount": 1,
+            "speed": 233.1,
+            "cost": 7200,
+            "created_date": "1939.8.17.12",
+            "building": {
+              "template": "arms_factory",
+              "location": 4
+            },
+            "allied_build": false
+          },
+          {
+            "id": {
+              "id": 141,
+              "type": 59
+            },
+            "produced": 2664,
+            "priority": 2,
+            "amount": 1,
+            "cost": 7200,
+            "created_date": "1939.8.20.12",
+            "building": {
+              "template": "arms_factory",
+              "location": 5
+            },
+            "allied_build": false
+          }
+        ]
+      },
+      "records": {
+        "5477:4713": {
+          "kind": "rail_way",
+          "row": {
+            "id": {
+              "id": 5477,
+              "type": 4713
+            },
+            "active_factories": 15,
+            "priority": 0,
+            "amount": 1,
+            "speed": 225,
+            "cost": 560,
+            "created_date": "1939.9.1.19",
+            "rail_way": {
+              "__items__": [
+                375,
+                6521
+              ]
+            },
+            "base": 2,
+            "target": 3,
+            "current_province": 0,
+            "remaining_hours": 560
+          }
+        },
+        "120:59": {
+          "kind": "building",
+          "row": {
+            "id": {
+              "id": 120,
+              "type": 59
+            },
+            "produced": 3746.25,
+            "active_factories": 14,
+            "priority": 1,
+            "amount": 1,
+            "speed": 233.1,
+            "cost": 7200,
+            "created_date": "1939.8.17.12",
+            "building": {
+              "template": "arms_factory",
+              "location": 4
+            },
+            "allied_build": false
+          }
+        },
+        "141:59": {
+          "kind": "building",
+          "row": {
+            "id": {
+              "id": 141,
+              "type": 59
+            },
+            "produced": 2664,
+            "priority": 2,
+            "amount": 1,
+            "cost": 7200,
+            "created_date": "1939.8.20.12",
+            "building": {
+              "template": "arms_factory",
+              "location": 5
+            },
+            "allied_build": false
+          }
+        }
+      },
+      "ports": {
+        "241": {
+          "level": 8,
+          "partial_health": 0,
+          "healthy_levels": 8
+        },
+        "6389": {
+          "level": 8,
+          "partial_health": 0,
+          "healthy_levels": 8
+        },
+        "374": {
+          "level": 1,
+          "partial_health": 0,
+          "healthy_levels": 1
+        },
+        "6325": {
+          "level": 1,
+          "partial_health": 0,
+          "healthy_levels": 1
+        },
+        "321": {
+          "level": 6,
+          "partial_health": 0,
+          "healthy_levels": 6
+        },
+        "6282": {
+          "level": 4,
+          "partial_health": 0,
+          "healthy_levels": 4
+        },
+        "11372": {
+          "level": 1,
+          "partial_health": 0,
+          "healthy_levels": 1
+        },
+        "6332": {
+          "level": 5,
+          "partial_health": 0,
+          "healthy_levels": 5
+        },
+        "3288": {
+          "level": 1,
+          "partial_health": 0,
+          "healthy_levels": 1
+        }
+      }
+    }
+  }
+}

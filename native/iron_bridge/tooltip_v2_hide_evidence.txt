@@ -1,0 +1,40 @@
+RVA 0x2311eb0; unwind=(36773552, 36773586); dump=0x2311eb0..0x2311ed2
+02311eb0: push rbx
+02311eb2: sub rsp, 0x20
+02311eb6: xor edx, edx
+02311eb8: mov rbx, rcx
+02311ebb: call 0x231c160
+02311ec0: mov rax, qword ptr [rbx]
+02311ec3: mov rcx, rbx
+02311ec6: add rsp, 0x20
+02311eca: pop rbx
+02311ecb: jmp qword ptr [rax + 0x280]
+RVA 0x231c160; unwind=None; dump=0x231c160..0x231c187
+0231c160: movzx r8d, byte ptr [rcx + 0x75]
+0231c165: movzx eax, dl
+0231c168: and r8b, 0xf7
+0231c16c: shl al, 3
+0231c16f: or r8b, al
+0231c172: mov byte ptr [rcx + 0x75], r8b
+0231c176: test dl, dl
+0231c178: je 0x231c186
+0231c17a: mov rdx, rcx
+0231c17d: mov rcx, qword ptr [rcx + 0x68]
+0231c181: jmp 0x22bc600
+0231c186: ret 
+RVA 0x2312270; unwind=(36774512, 36774558); dump=0x2312270..0x231229e
+02312270: push rbx
+02312272: sub rsp, 0x20
+02312276: test byte ptr [rcx + 0x75], 0x10
+0231227a: mov rbx, rcx
+0231227d: jne 0x2312298
+0231227f: mov dl, 1
+02312281: call 0x231c160
+02312286: mov rax, qword ptr [rbx]
+02312289: mov rcx, rbx
+0231228c: add rsp, 0x20
+02312290: pop rbx
+02312291: jmp qword ptr [rax + 0x278]
+02312298: add rsp, 0x20
+0231229c: pop rbx
+0231229d: ret 

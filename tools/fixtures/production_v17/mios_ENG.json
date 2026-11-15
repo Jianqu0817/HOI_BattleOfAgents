@@ -1,0 +1,264 @@
+{
+  "evidence": "native_reads/production12_mios_ENG.json",
+  "data": {
+    "ok": true,
+    "ready": false,
+    "read_only": true,
+    "country": "ENG",
+    "date_raw": 60793823,
+    "paused": true,
+    "variant_handle": "0x600000046",
+    "complete_for_own_runtime_inventory": true,
+    "organisations": [],
+    "line_inventory_known": true,
+    "line_assignments_complete": false,
+    "line_queue_count": 30,
+    "line_assignments": [
+      {
+        "queue_slot": 0,
+        "line_handle": "0x900000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 1,
+        "line_handle": "0xa00000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 2,
+        "line_handle": "0xb00000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 3,
+        "line_handle": "0xc00000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 4,
+        "line_handle": "0xb300000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 5,
+        "line_handle": "0x25d00000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 6,
+        "line_handle": "0xb500000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 7,
+        "line_handle": "0xec00000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 8,
+        "line_handle": "0xe00000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 9,
+        "line_handle": "0xb600000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 10,
+        "line_handle": "0x8900000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 11,
+        "line_handle": "0x1cc00000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 12,
+        "line_handle": "0x1d200000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 13,
+        "line_handle": "0x1e400000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 14,
+        "line_handle": "0x21e00000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 15,
+        "line_handle": "0x27500000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 16,
+        "line_handle": "0x34200000038",
+        "native_type": 56,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 17,
+        "line_handle": "0xd00000047",
+        "native_type": 71,
+        "identity_verified": true,
+        "manufacturer_known": false,
+        "manufacturer_handle": null,
+        "assignment_error": "unsupported native line kind"
+      },
+      {
+        "queue_slot": 18,
+        "line_handle": "0x2fa00000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 19,
+        "line_handle": "0x1000000047",
+        "native_type": 71,
+        "identity_verified": true,
+        "manufacturer_known": false,
+        "manufacturer_handle": null,
+        "assignment_error": "unsupported native line kind"
+      },
+      {
+        "queue_slot": 20,
+        "line_handle": "0x32600000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 21,
+        "line_handle": "0x33e00000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 22,
+        "line_handle": "0x32a00000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 23,
+        "line_handle": "0x32c00000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 24,
+        "line_handle": "0x1500000047",
+        "native_type": 71,
+        "identity_verified": true,
+        "manufacturer_known": false,
+        "manufacturer_handle": null,
+        "assignment_error": "unsupported native line kind"
+      },
+      {
+        "queue_slot": 25,
+        "line_handle": "0x1600000047",
+        "native_type": 71,
+        "identity_verified": true,
+        "manufacturer_known": false,
+        "manufacturer_handle": null,
+        "assignment_error": "unsupported native line kind"
+      },
+      {
+        "queue_slot": 26,
+        "line_handle": "0x37c00000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 27,
+        "line_handle": "0x39700000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 28,
+        "line_handle": "0x38c00000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      },
+      {
+        "queue_slot": 29,
+        "line_handle": "0x3a600000039",
+        "native_type": 57,
+        "identity_verified": true,
+        "manufacturer_known": true,
+        "manufacturer_handle": null
+      }
+    ],
+    "posted": false
+  }
+}

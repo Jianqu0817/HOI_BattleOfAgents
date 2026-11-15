@@ -1,0 +1,11 @@
+{
+  "match_id": "formal7_private_acceptance",
+  "player": "ITA",
+  "countries": ["GER", "ITA"],
+  "phases": [
+    {"type":"trade.import.quantity","args":{"resource_native_index":6,"exporter_native_index":48,"quantity":16}},
+    {"type":"trade.import.quantity","args":{"resource_native_index":6,"exporter_native_index":48,"quantity":24}},
+    {"type":"trade.import.create","args":{"resource_native_index":2,"exporter_native_index":1,"quantity":8}},
+    {"type":"trade.import.cancel","args":{"resource_native_index":2,"exporter_native_index":1}}
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "evidence": "production_v14/live_acceptance.json",
+  "data": {
+    "actual_private_game": true,
+    "date_raw": 60793823,
+    "created_line": "0x3b100000039",
+    "native_type": 57,
+    "model_sequence": [
+      "0x6b000000046",
+      "0x6b200000046"
+    ],
+    "explicit_none_MIO": true,
+    "zero_active_new_line": true,
+    "all_builds_complete_inventory_unchanged": true,
+    "all_other_native_lines_and_PP_preserved": true,
+    "full_native_inventory_restored": true
+  }
+}

@@ -11,7 +11,8 @@ from unittest.mock import patch
 from types import SimpleNamespace
 import urllib.error
 
-from model_client import api_key_from_environment, complete, parse_json_content, request_body, ModelJSONError
+from model_client import (api_key_from_environment, complete, parse_json_content, request_body,
+                          ModelJSONError, IncompleteModelError, active_json_contract)
 from model_trial import recorded_complete
 from showrunner import MODEL_FIELDS, model_settings
 
@@ -34,6 +35,186 @@ def completion(content='{"ok":true}', finish="stop"):
 
 
 class ModelClientTests(unittest.TestCase):
+    def test_repeated_unnamed_xml_and_json_must_be_semantically_identical(self):
+        xml = '<invoke name=""><parameter name="country">ITA</parameter><parameter name="message">原话</parameter></invoke>'
+        obj = {'country': 'ITA', 'message': '原话'}
+        text = xml + '\nWait—I must output only a JSON object.\n' + json.dumps(obj, ensure_ascii=False)
+        value, receipt = parse_json_content(text)
+        self.assertEqual(value, obj)
+        self.assertEqual(receipt, {'method': 'equivalent_xml_json_repetition.v1', 'raw_content': text})
+        for bad in (text.replace('"message": "原话"', '"message": "不同"'), text + 'extra',
+                    xml + '\nother prose\n' + json.dumps(obj)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                parse_json_content(bad)
+
+    def test_active_malformed_output_gets_one_explicit_correction_with_actual_inputs(self):
+        from model_trial import json_repair_messages, validate_json_repair
+        messages = [MESSAGES[0], {'role': 'user', 'content': json.dumps({'tool_budget': {'remaining_tool_rounds': 4}})}]
+        metadata = {'requested_model': CONFIG['model'], 'finish_reason': 'stop',
+                    'ended_at': '2026-11-14T01:00:00+00:00', 'usage': {'total_tokens': 20}}
+        failure = {'phase': 'player_tools', 'country': 'ITA', 'messages': messages,
+                   'request_config': model_settings(CONFIG), 'metadata': metadata,
+                   'raw_content': '{"queries":[]}{"actions":[]}', 'error': 'multiple JSON objects'}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); source = root/'failed_model_calls/player_tools_ITA_1.original.json'
+            source.parent.mkdir(); source.write_text(json.dumps(failure), encoding='utf-8')
+            with patch('model_trial.complete', return_value=({'queries': []}, metadata)) as api:
+                record = recorded_complete(root, 'player_tools_ITA_1', CONFIG, messages, 'player_tools', 'ITA', True)
+                self.assertEqual(api.call_count, 1)
+                self.assertEqual(api.call_args.args[1], json_repair_messages(messages, failure))
+            self.assertEqual(record['base_messages'], messages)
+            self.assertEqual(record['messages'][-2]['content'], failure['raw_content'])
+            self.assertFalse(json.loads(record['messages'][-1]['content'])['previous_response_accepted'])
+            self.assertEqual(json.loads(source.read_text(encoding='utf-8')), failure)
+            validate_json_repair(root, 'player_tools_ITA_1', record, messages, CONFIG)
+            with patch('model_trial.complete', side_effect=AssertionError('cached correction was resampled')):
+                self.assertEqual(recorded_complete(root, 'player_tools_ITA_1', CONFIG, messages,
+                                                  'player_tools', 'ITA', True), record)
+            changed = json.loads(json.dumps(record)); changed['messages'][-1]['content'] = 'different context'
+            with self.assertRaises(ValueError):
+                validate_json_repair(root, 'player_tools_ITA_1', changed, messages, CONFIG)
+
+    def test_failed_format_correction_is_not_automatically_repeated_on_resume(self):
+        messages = [MESSAGES[0], {'role': 'user', 'content': json.dumps({'tool_budget': {}})}]
+        metadata = {'requested_model': CONFIG['model'], 'finish_reason': 'stop'}
+        failure = {'phase': 'player_tools', 'country': 'ITA', 'messages': messages,
+                   'request_config': model_settings(CONFIG), 'metadata': metadata,
+                   'raw_content': 'BAD ORIGINAL', 'error': 'bad JSON'}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); source = root/'failed_model_calls/player_tools_ITA_1.original.json'
+            source.parent.mkdir(); source.write_text(json.dumps(failure), encoding='utf-8')
+            with patch('model_trial.complete', side_effect=ModelJSONError('bad correction', 'BAD REPAIR', metadata)) as api:
+                with self.assertRaises(ModelJSONError):
+                    recorded_complete(root, 'player_tools_ITA_1', CONFIG, messages, 'player_tools', 'ITA', True)
+                self.assertEqual(api.call_count, 1)
+            with patch('model_trial.complete', side_effect=AssertionError('do not retry')):
+                with self.assertRaises(ModelJSONError):
+                    recorded_complete(root, 'player_tools_ITA_1', CONFIG, messages, 'player_tools', 'ITA', True)
+            self.assertFalse((root/'model_calls/player_tools_ITA_1.json').exists())
+
+    def test_empty_gateway_no_tool_marker_keeps_only_complete_json(self):
+        raw = '\n<invoke name="none">\n</invoke>\n{"queries":[]}'
+        value, receipt = parse_json_content(raw)
+        self.assertEqual(value, {'queries': []})
+        self.assertEqual(receipt, {'method': 'empty_no_tool_then_json.v1', 'raw_content': raw})
+        for bad in (raw.replace('\n</invoke>', 'do it</invoke>'),
+                    raw + '{}', raw[:-1], raw + 'prose'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                parse_json_content(bad)
+
+    def test_empty_gateway_marker_with_fenced_json_is_not_a_tool_execution(self):
+        raw = '<invoke name="bash">\n</invoke>\n```json\n{"queries":[]}\n```'
+        value, receipt = parse_json_content(raw)
+        self.assertEqual(value, {'queries': []})
+        self.assertEqual(receipt['method'], 'empty_tool_marker_then_json.v1')
+        self.assertEqual(receipt['marker_name'], 'bash')
+        self.assertEqual(receipt['raw_content'], raw)
+        for bad in (raw.replace('\n</invoke>', 'echo something</invoke>'),
+                    raw.replace('\n</invoke>', '<parameter name="command">x</parameter></invoke>'),
+                    '<invoke name="bash"></invoke>' + raw, raw + 'extra'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                parse_json_content(bad)
+
+    def test_whole_output_json_xml_keeps_one_object_without_executing_a_tool(self):
+        value = {'country': 'ITA', 'message': '这单拒绝。', 'deals': []}
+        raw = '<invoke name="output">' + json.dumps(value, ensure_ascii=False) + '</invoke>'
+        parsed, receipt = parse_json_content(raw)
+        self.assertEqual(parsed, value)
+        self.assertEqual(receipt, {'method': 'whole_output_json_xml.v1', 'raw_content': raw})
+        for bad in (raw + raw, raw + 'extra', raw[:-4], raw.replace('name="output"', 'name="bash"'),
+                    '<invoke name="output">[]</invoke>',
+                    '<invoke name="output"><parameter name="command">x</parameter></invoke>'):
+            with self.subTest(raw=bad), self.assertRaises(ValueError):
+                parse_json_content(bad)
+
+    def test_complete_but_malformed_output_is_retained_without_resampling(self):
+        with patch.dict(os.environ, {CONFIG['api_key_env']: TEST_KEY}), \
+                patch('model_client.urllib.request.urlopen', return_value=Response(completion('BAD OUTPUT'))) as call, \
+                patch('model_client.time.sleep') as sleeper:
+            with self.assertRaises(ModelJSONError):
+                complete(CONFIG, MESSAGES)
+            self.assertEqual(call.call_count, 1)
+            sleeper.assert_not_called()
+
+    def test_single_tool_xml_envelopes_preserve_json_and_reject_loops_or_truncation(self):
+        obj = {'queries': [{'collection': 'native_research_slots', 'limit': 10}]}
+        raw = '<invoke name="tool_request">' + json.dumps(obj) + '</invoke>'
+        params = '<invoke name="tool_requests"><parameter name="queries">' + json.dumps(obj['queries']) + '</parameter></invoke>'
+        for text in (raw, params):
+            value, receipt = parse_json_content(text)
+            self.assertEqual(value, obj)
+            self.assertEqual(receipt, {'method': 'whole_tool_request_xml.v1', 'raw_content': text})
+        for text in (raw + raw, raw[:-4], params + '\n<', 'prefix' + raw,
+                     raw.replace('"queries"', '"unknown"'), raw.replace('tool_request', 'OtherTool'),
+                     '<invoke name="tool_request">[]</invoke>',
+                     '<invoke name="tool_requests"><parameter name="queries">oops</parameter></invoke>'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_json_content(text)
+
+    def test_active_anthropic_wire_requests_one_json_without_rewriting_cached_messages(self):
+        config = {**CONFIG, 'api_format': 'anthropic'}
+        messages = [MESSAGES[0], {'role': 'user', 'content': json.dumps({'tool_budget': {'remaining_tool_rounds': 3}})}]
+        original = json.dumps(messages)
+        body = request_body(config, messages)
+        self.assertIn('每次只提交一批', body['system'])
+        self.assertNotIn('tools', body)
+        self.assertEqual(json.dumps(messages), original)
+        self.assertEqual(body['messages'], messages[1:])
+        self.assertEqual(request_body(config, MESSAGES)['system'], MESSAGES[0]['content'])
+        self.assertIsNone(active_json_contract(CONFIG, messages))
+
+    def test_incomplete_cached_request_is_not_billed_again_until_protocol_changes(self):
+        config = {**CONFIG, 'api_format': 'anthropic'}
+        messages = [MESSAGES[0], {'role': 'user', 'content': json.dumps({'tool_budget': {'remaining_tool_rounds': 3}})}]
+        contract = active_json_contract(config, messages)
+        metadata = {'requested_model': config['model'], 'finish_reason': 'max_tokens',
+                    'active_json_contract': contract, 'usage': {'total_tokens': 8192}}
+        failure = {'phase': 'player_tools', 'country': 'ITA', 'messages': messages,
+                   'request_config': model_settings(config), 'metadata': metadata, 'raw_content': '<invoke'}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); archive = root/'failed_model_calls/player_tools_ITA_2.test.json'
+            archive.parent.mkdir(); archive.write_text(json.dumps(failure), encoding='utf-8')
+            with patch('model_trial.complete', side_effect=AssertionError('unchanged paid retry')):
+                with self.assertRaises(IncompleteModelError):
+                    recorded_complete(root, 'player_tools_ITA_2', config, messages, 'player_tools', 'ITA', True)
+            # Old wire format failed; the new formatting instruction is a changed premise.
+            metadata.pop('active_json_contract')
+            archive.write_text(json.dumps(failure), encoding='utf-8')
+            fresh = {'requested_model': config['model'], 'finish_reason': 'stop', 'active_json_contract': contract}
+            with patch('model_trial.complete', return_value=({'queries': []}, fresh)) as call:
+                row = recorded_complete(root, 'player_tools_ITA_2', config, messages, 'player_tools', 'ITA', True)
+                self.assertEqual(call.call_count, 1)
+                self.assertEqual(row['response'], {'queries': []})
+            self.assertEqual(json.loads(archive.read_text(encoding='utf-8')), failure)
+
+    def test_whole_gateway_structured_output_is_decoded_with_provenance(self):
+        raw = '<invoke name="StructuredOutput">\n<parameter name="country">ITA</parameter>\n<parameter name="replies">[{"to":"GER","message":"19日2时检查，再定轮换。","commitments":[]}]</parameter>\n</invoke>'
+        value, receipt = parse_json_content(raw)
+        self.assertEqual(value, {'country': 'ITA', 'replies': [{'to': 'GER', 'message': '19日2时检查，再定轮换。', 'commitments': []}]})
+        self.assertEqual(receipt, {'method': 'whole_structured_output_xml.v1', 'raw_content': raw})
+        bad = ['说明：' + raw, raw + '说明', raw[:-9], raw.replace('StructuredOutput', 'OtherTool'),
+               raw.replace('</invoke>', '<parameter name="country">GER</parameter></invoke>'),
+               raw.replace('[{"to"', '[broken{"to"'),
+               raw.replace('<parameter name="country">', '<parameter extra="1" name="country">'),
+               '<!DOCTYPE invoke [<!ENTITY x SYSTEM "file:///secret">]>' + raw]
+        for text in bad:
+            with self.subTest(text=text), self.assertRaises(json.JSONDecodeError):
+                parse_json_content(text)
+
+    def test_completed_xml_failure_is_recovered_without_another_paid_call(self):
+        raw = '<invoke name="StructuredOutput"><parameter name="country">ITA</parameter><parameter name="replies">[]</parameter></invoke>'
+        failure = {'messages': MESSAGES, 'request_config': model_settings(CONFIG), 'phase': 'reply', 'country': 'ITA',
+                   'raw_content': raw, 'metadata': {'requested_model': CONFIG['model'], 'finish_reason': 'stop',
+                                                  'ended_at': '2026-11-12T08:30:00+00:00', 'usage': {'total_tokens': 20}}}
+        with tempfile.TemporaryDirectory() as folder, patch('model_trial.complete', side_effect=AssertionError('paid resampling')):
+            root = Path(folder); archive = root/'failed_model_calls/reply_ITA.test.json'
+            archive.parent.mkdir(); original = json.dumps(failure, ensure_ascii=False); archive.write_text(original, encoding='utf-8')
+            record = recorded_complete(root, 'reply_ITA', CONFIG, MESSAGES, 'reply', 'ITA', True)
+            self.assertEqual(record['response'], {'country': 'ITA', 'replies': []})
+            self.assertEqual(record['recovered_from'], archive.name)
+            self.assertEqual(record['metadata']['content_normalization']['raw_content'], raw)
+            self.assertEqual(archive.read_text(encoding='utf-8'), original)
+
     def test_failed_json_is_saved_with_prompt_and_usage_without_a_success_record(self):
         metadata = {"requested_model": CONFIG["model"], "returned_model": CONFIG["model"], "usage": {"total_tokens": 20}}
         error = ModelJSONError("bad JSON", "UNPARSEABLE_MODEL_TEXT", metadata)
@@ -214,7 +395,7 @@ class ModelClientTests(unittest.TestCase):
             with self.subTest(control=control), self.assertRaises(ValueError):
                 request_body({**CONFIG, **control}, MESSAGES)
 
-    def test_incomplete_or_missing_response_is_resampled_then_rejected(self):
+    def test_incomplete_or_missing_response_is_preserved_without_resampling(self):
         responses = [completion('{"incomplete":', "length"), completion(None), {"choices": []},
                      {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": []}}]},
                      {"choices": [completion()["choices"][0], completion()["choices"][0]]}]
@@ -225,17 +406,35 @@ class ModelClientTests(unittest.TestCase):
                               side_effect=[Response(value) for _ in range(3)]) as opener, \
                         patch("model_client.time.sleep"), self.assertRaises(RuntimeError):
                     complete(CONFIG, MESSAGES)
-                self.assertEqual(opener.call_count, 3)
+                self.assertEqual(opener.call_count, 1)
 
     def test_provider_variance_recovers_on_the_next_sample(self):
         with patch.dict(os.environ, {CONFIG["api_key_env"]: TEST_KEY}), \
                 patch("model_client.urllib.request.urlopen",
-                      side_effect=[Response(completion('{"incomplete":', "length")), Response(completion())]) as opener, \
+                      side_effect=[urllib.error.URLError('temporary transport interruption'), Response(completion())]) as opener, \
                 patch("model_client.time.sleep") as sleeper:
             value, _ = complete(CONFIG, MESSAGES)
         self.assertEqual(value, {"ok": True})
         self.assertEqual(opener.call_count, 2)
         sleeper.assert_called_once_with(2)
+
+    def test_anthropic_limit_keeps_usage_stop_reason_and_effective_wire_budget(self):
+        config={**CONFIG,'api_format':'anthropic','omit_temperature':True,'json_mode':False,
+                'request_parameters':{'max_tokens':4096}}
+        response={'id':'partial-1','model':'test-model','stop_reason':'max_tokens',
+                  'usage':{'input_tokens':10,'output_tokens':4096},
+                  'content':[{'type':'thinking','thinking':'DO_NOT_STORE_PRIVATE_REASONING'},
+                             {'type':'text','text':'{"actions":['}]}
+        with patch.dict(os.environ,{CONFIG['api_key_env']:TEST_KEY}), \
+                patch('model_client.urllib.request.urlopen',return_value=Response(response)) as opener, \
+                patch('model_client.time.sleep') as sleeper, self.assertRaises(ModelJSONError) as error:
+            complete(config,MESSAGES)
+        self.assertEqual(opener.call_count,1);sleeper.assert_not_called()
+        self.assertEqual(error.exception.raw_content,'{"actions":[')
+        self.assertEqual(error.exception.metadata['provider_stop_reason'],'max_tokens')
+        self.assertEqual(error.exception.metadata['effective_max_tokens'],4096)
+        self.assertEqual(error.exception.metadata['usage']['total_tokens'],4106)
+        self.assertNotIn('DO_NOT_STORE_PRIVATE_REASONING',json.dumps(error.exception.__dict__))
 
     def test_permanent_http_4xx_is_never_resampled(self):
         failure = urllib.error.HTTPError(CONFIG["base_url"], 402, "Payment Required", {}, io.BytesIO(b'{"code":30001}'))

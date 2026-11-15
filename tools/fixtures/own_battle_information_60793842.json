@@ -1,0 +1,105 @@
+{
+  "source": "Root normal native_battle_information_v2 list; raw60793842",
+  "native": {
+    "ITA": {
+      "ok": true,
+      "schema": "iron.native-own-battle-information.v2",
+      "country": "ITA",
+      "date_raw": 60793842,
+      "paused": true,
+      "scope": "played_country_participating_battles_only",
+      "fixed_point_scale": 100000,
+      "source": "normal_combat_window_virtual_0xd0_0x133dc00",
+      "battles": [
+        {
+          "battle_handle": "0xdf10000003e",
+          "province_id": 770,
+          "actual_combat_width_raw": 7000000,
+          "weather_modifier": null,
+          "terrain_modifier": null,
+          "supply_modifier": null
+        },
+        {
+          "battle_handle": "0xdd50000003e",
+          "province_id": 11891,
+          "actual_combat_width_raw": 10000000,
+          "weather_modifier": null,
+          "terrain_modifier": null,
+          "supply_modifier": null
+        },
+        {
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "actual_combat_width_raw": 12500000,
+          "weather_modifier": null,
+          "terrain_modifier": null,
+          "supply_modifier": null
+        },
+        {
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "actual_combat_width_raw": 5000000,
+          "weather_modifier": null,
+          "terrain_modifier": null,
+          "supply_modifier": null
+        },
+        {
+          "battle_handle": "0xddf0000003e",
+          "province_id": 7912,
+          "actual_combat_width_raw": 12500000,
+          "weather_modifier": null,
+          "terrain_modifier": null,
+          "supply_modifier": null
+        }
+      ]
+    },
+    "GER": {
+      "ok": true,
+      "schema": "iron.native-own-battle-information.v2",
+      "country": "GER",
+      "date_raw": 60793842,
+      "paused": true,
+      "scope": "played_country_participating_battles_only",
+      "fixed_point_scale": 100000,
+      "source": "normal_combat_window_virtual_0xd0_0x133dc00",
+      "battles": []
+    }
+  },
+  "own_saved_battles": [
+    {
+      "battle_id": 3551,
+      "province_id": 7912,
+      "terrain": "mountain",
+      "role": "defender"
+    },
+    {
+      "battle_id": 3562,
+      "province_id": 9738,
+      "terrain": "mountain",
+      "role": "defender"
+    },
+    {
+      "battle_id": 3569,
+      "province_id": 770,
+      "terrain": "plains",
+      "role": "defender"
+    },
+    {
+      "battle_id": 3541,
+      "province_id": 11891,
+      "terrain": "mountain",
+      "role": "defender"
+    },
+    {
+      "battle_id": 3436,
+      "province_id": 778,
+      "terrain": "mountain",
+      "role": "attacker"
+    }
+  ],
+  "static_base_width_comparison_only": {
+    "source": "installed common/terrain/00_terrain.txt lines85/111; not used to compute live width",
+    "mountain": 50,
+    "plains": 70
+  }
+}

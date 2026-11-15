@@ -1,0 +1,179 @@
+RVA 0x1a93be0; unwind=(27868128, 27868245); dump=0x1a93be0..0x1a93c55
+01a93be0: mov qword ptr [rsp + 8], rbx
+01a93be5: push rdi
+01a93be6: sub rsp, 0x20
+01a93bea: mov rbx, rcx
+01a93bed: call 0x154f4f0
+01a93bf2: mov dword ptr [rbx + 0x58], 0x29c77f8
+01a93bf9: lea rax, [rip + 0xd027d0]
+01a93c00: mov qword ptr [rbx + 0x50], rax
+01a93c04: lea rcx, [rbx + 0x88]
+01a93c0b: xor edi, edi
+01a93c0d: lea rax, [rip + 0xd027ec]
+01a93c14: mov qword ptr [rbx + 0x60], rax
+01a93c18: lea rax, [rip + 0x1010c41]
+01a93c1f: mov qword ptr [rbx + 0x68], rdi
+01a93c23: mov byte ptr [rbx + 0x70], dil
+01a93c27: mov qword ptr [rbx], rax
+01a93c2a: mov qword ptr [rbx + 0x78], rdi
+01a93c2e: mov byte ptr [rbx + 0x80], dil
+01a93c35: call 0x11f6f0
+01a93c3a: mov dword ptr [rbx + 0xa0], edi
+01a93c40: mov rax, rbx
+01a93c43: mov qword ptr [rbx + 0xa8], rdi
+01a93c4a: mov rbx, qword ptr [rsp + 0x30]
+01a93c4f: add rsp, 0x20
+01a93c53: pop rdi
+01a93c54: ret 
+RVA 0x1a96040; unwind=None; dump=0x1a96040..0x1a960a0
+01a96040: mov rax, rdx
+01a96043: cmp r8d, 0x2f22
+01a9604a: jg 0x1a9609c
+01a9604c: je 0x1a9608d
+01a9604e: cmp r8d, 0x6b
+01a96052: je 0x1a96081
+01a96054: cmp r8d, 0x28e5
+01a9605b: je 0x1a96072
+01a9605d: cmp r8d, 0x2c86
+01a96064: jne 0x1a960ae
+01a96066: lea rdx, [rcx + 0x78]
+01a9606a: mov rcx, rax
+01a9606d: jmp 0x2543360
+01a96072: lea rdx, [rcx + 0x80]
+01a96079: mov rcx, rax
+01a9607c: jmp 0x2543690
+01a96081: lea rdx, [rcx + 0x7c]
+01a96085: mov rcx, rax
+01a96088: jmp 0x2543360
+01a9608d: lea rdx, [rcx + 0xa0]
+01a96094: mov rcx, rax
+01a96097: jmp 0x2543360
+RVA 0x1a96560; unwind=(27878752, 27878758); dump=0x1a96560..0x1a96566
+01a96560: push rbx
+01a96562: sub rsp, 0x20
+RVA 0xed1780; unwind=(15538048, 15538460); dump=0xed1780..0xed191c
+00ed1780: mov qword ptr [rsp + 0x10], rbx
+00ed1785: mov qword ptr [rsp + 0x18], rbp
+00ed178a: mov qword ptr [rsp + 0x20], rsi
+00ed178f: push rdi
+00ed1790: push r14
+00ed1792: push r15
+00ed1794: sub rsp, 0x30
+00ed1798: mov ebp, r9d
+00ed179b: mov r14d, r8d
+00ed179e: mov r15, rdx
+00ed17a1: mov rsi, rcx
+00ed17a4: mov ecx, 0xb0
+00ed17a9: call 0x25a01dc
+00ed17ae: mov qword ptr [rsp + 0x50], rax
+00ed17b3: test rax, rax
+00ed17b6: je 0xed17cb
+00ed17b8: mov r8, rsi
+00ed17bb: mov edx, dword ptr [rsi + 0x7c]
+00ed17be: mov rcx, rax
+00ed17c1: call 0x1a93be0
+00ed17c6: mov rbx, rax
+00ed17c9: jmp 0xed17cd
+00ed17cb: xor ebx, ebx
+00ed17cd: mov rax, qword ptr [rbx]
+00ed17d0: mov rcx, rbx
+00ed17d3: call qword ptr [rax + 0x48]
+00ed17d6: cmp byte ptr [rip + 0x27bde34], 0
+00ed17dd: je 0xed18c0
+00ed17e3: cmp byte ptr [rip + 0x250b946], 0
+00ed17ea: jne 0xed183b
+00ed17ec: cmp qword ptr [rip + 0x250bebc], 0
+00ed17f4: jne 0xed183b
+00ed17f6: mov byte ptr [rsp + 0x50], 0
+00ed17fb: lea rax, [rip + 0x250b92e]
+00ed1802: mov qword ptr [rsp + 0x28], rax
+00ed1807: lea rax, [rsp + 0x50]
+00ed180c: mov qword ptr [rsp + 0x20], rax
+00ed1811: mov r9b, 1
+00ed1814: mov r8d, 0x464
+00ed181a: lea rdx, [rip + 0x18c2efc]
+00ed1821: lea rcx, [rip + 0x18c3010]
+00ed1828: call 0x254ab40
+00ed182d: mov byte ptr [rip + 0x250b8fd], al
+00ed1833: cmp byte ptr [rsp + 0x50], 0
+00ed1838: je 0xed183b
+00ed183a: int3 
+00ed183b: cmp byte ptr [rip + 0x27bddcf], 0
+00ed1842: je 0xed18c0
+00ed1844: cmp byte ptr [rip + 0x250b8e6], 0
+00ed184b: jne 0xed18c0
+00ed184d: mov ecx, dword ptr [rip + 0x27c2245]
+00ed1853: mov rax, qword ptr gs:[0x58]
+00ed185c: mov rdi, qword ptr [rax + rcx*8]
+00ed1860: mov eax, 0x20e8
+00ed1865: cmp byte ptr [rax + rdi], 0
+00ed1869: jne 0xed1870
+00ed186b: call 0x25a04d0
+00ed1870: mov eax, 0x10
+00ed1875: cmp dword ptr [rax + rdi], 0
+00ed1879: je 0xed18c0
+00ed187b: mov byte ptr [rsp + 0x50], 0
+00ed1880: lea rax, [rip + 0x250b8aa]
+00ed1887: mov qword ptr [rsp + 0x28], rax
+00ed188c: lea rax, [rsp + 0x50]
+00ed1891: mov qword ptr [rsp + 0x20], rax
+00ed1896: mov r9b, 1
+00ed1899: mov r8d, 0x465
+00ed189f: lea rdx, [rip + 0x18c2e77]
+00ed18a6: lea rcx, [rip + 0x18c2fb3]
+00ed18ad: call 0x254ab40
+00ed18b2: mov byte ptr [rip + 0x250b879], al
+00ed18b8: cmp byte ptr [rsp + 0x50], 0
+00ed18bd: je 0xed18c0
+00ed18bf: int3 
+00ed18c0: mov rax, qword ptr [rip + 0x250bde9]
+00ed18c7: mov ecx, dword ptr [rax + 0x468]
+00ed18cd: mov dword ptr [rbx + 0x58], ecx
+00ed18d0: mov r9d, ebp
+00ed18d3: mov r8d, r14d
+00ed18d6: mov rdx, r15
+00ed18d9: mov rcx, rbx
+00ed18dc: call 0x1a960e0
+00ed18e1: mov qword ptr [rsp + 0x50], rbx
+00ed18e6: lea rcx, [rsi + 0x70]
+00ed18ea: lea rdx, [rsp + 0x50]
+00ed18ef: call 0x121d60
+00ed18f4: mov r8, rbx
+00ed18f7: movzx edx, byte ptr [rsp + 0x70]
+00ed18fc: mov rcx, rsi
+00ed18ff: mov rbx, qword ptr [rsp + 0x58]
+00ed1904: mov rbp, qword ptr [rsp + 0x60]
+00ed1909: mov rsi, qword ptr [rsp + 0x68]
+00ed190e: add rsp, 0x30
+00ed1912: pop r15
+00ed1914: pop r14
+00ed1916: pop rdi
+00ed1917: jmp 0xee2b30
+RVA 0x11d3200; unwind=(18690560, 18690659); dump=0x11d3200..0x11d3263
+011d3200: mov qword ptr [rsp + 8], rbx
+011d3205: push rdi
+011d3206: sub rsp, 0x20
+011d320a: mov edi, edx
+011d320c: mov rbx, rcx
+011d320f: mov rdx, qword ptr [rcx + 0x30]
+011d3213: test rdx, rdx
+011d3216: je 0x11d3238
+011d3218: mov dword ptr [rcx + 0x3c], 0
+011d321f: mov rcx, qword ptr [rcx + 0x40]
+011d3223: mov rax, qword ptr [rcx]
+011d3226: call qword ptr [rax + 0x10]
+011d3229: mov qword ptr [rbx + 0x30], 0
+011d3231: mov dword ptr [rbx + 0x38], 0
+011d3238: lea rax, [rip + 0x15cc261]
+011d323f: mov qword ptr [rbx], rax
+011d3242: test dil, 1
+011d3246: je 0x11d3255
+011d3248: mov edx, 0x50
+011d324d: mov rcx, rbx
+011d3250: call 0x25a0218
+011d3255: mov rax, rbx
+011d3258: mov rbx, qword ptr [rsp + 0x30]
+011d325d: add rsp, 0x20
+011d3261: pop rdi
+011d3262: ret 
+LINE VTABLE [(0, '0x1a93c60'), (1, '0x25416c0'), (2, '0x1a96560'), (3, '0x2541100'), (4, '0x1a96040'), (5, '0x11d530'), (6, '0x154030'), (7, '0x154030'), (8, '0x1a958a0'), (9, '0x2283ef0'), (10, '0x1a96160'), (11, '0x1a95860'), (12, '0x188d90'), (13, '0x154030'), (14, '0xc17400'), (15, '0x15500a0'), (16, '0x1550120'), (17, '0x1550350'), (18, '0x154f590'), (19, '0x15503b0'), (20, '0x154030'), (21, '0x121d00'), (22, '0x17f8a0'), (23, '0x1a95720'), (24, '0x1a944c0'), (25, '0x1a958c0'), (26, '0x11d530'), (27, '0x1a944b0'), (28, '0x72647264364f7349'), (29, '0x6f506368036e7761')]

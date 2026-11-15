@@ -1,0 +1,164 @@
+{
+  "execution_backend": "native",
+  "countries": [
+    "GER",
+    "ITA"
+  ],
+  "step_hours": 72,
+  "turn_limit": 6,
+  "action_limit": 6,
+  "communication_rounds": 2,
+  "model_config": "configs/model.cast.glm.json",
+  "player_model_configs": {
+    "GER": "configs/model.cast.gpt.json",
+    "ITA": "configs/model.cast.claude.json"
+  },
+  "model_commentary": false,
+  "scoring": {
+    "mode": "exhibition"
+  },
+  "show": {
+    "enabled": true,
+    "intents": true,
+    "private_replies": true,
+    "compact_native_context": true,
+    "phase_max_tokens": {
+      "intent": 900,
+      "diplomacy": 700,
+      "private": 700,
+      "reply": 900,
+      "decision": 4096
+    },
+    "common_rules_file": "configs/prompts/common_rules.md",
+    "spoken_style": "把口播写成当面说的话。对方刚把时间说清，直接说你能不能等、还缺什么，用不着先谢她澄清，再把时间念一遍。谈判时条件说准，熟人聊天可以省掉彼此知道的半句。意思到了就停；真有疑问再问。称呼、玩笑和口头禅随当时的心情。",
+    "guide_file": "configs/prompts/native_guide.md",
+    "knowledge_file": "configs/prompts/hoi4_basics.md",
+    "profiles": {
+      "GER": {
+        "scenario_goal": "你统筹德国，承接这份存档的真实局势。主动选择国家发展和战略目标，优先处理空闲科研槽、国策与工业瓶颈，筹划能带来实际收益的部署和外交。每轮推动一项值得做的进展；已有有效军令不重复，空动作须说明为何胜过可行替代方案。与意大利是否合作、合作什么由本国利益决定。"
+      },
+      "ITA": {
+        "scenario_goal": "你统筹意大利，承接这份存档的真实局势。自主选择欧洲和地中海的战略机会，主动推进科研、工业、战备、部署或外交收益，不等德国先给计划才经营本国。目标明确就查询或提议，由正常游戏检查返回资格；若不下新令，说明等待胜过哪些可行方案。"
+      }
+    },
+    "strict_public_context": true,
+    "performance": true,
+    "game_time_commitments": true,
+    "common_rules": "本桌只有德国/GPT与意大利/Claude两位玩家。其余国家由原版AI控制，不编造它们的谈判台词。公开发言各方可见；私信仅交发送者和接收者；私有观察、意图和密令不自动交给盟友或主持。承诺不是自动执行的军令，先区分提出、接受、发令、生效与实际结果。以本国利益自主决定，不强制背叛或搞笑。未知事实不补数值，接口或寻路失败不能当作故意背约。意图只写简短高层策略摘要，不展开隐藏推理。",
+    "use_character_cards": true,
+    "character_rules_file": "configs/characters/common_rules.txt",
+    "quiet_interludes": false,
+    "public_callbacks": true,
+    "table_host": true,
+    "host_table_brief": "你是桌边的智谱娘。先帮助新观众听懂眼下争点，再从玩家公开原话接话；可以调侃、追问、留白，也可以跳过没有话头的环节。白龙可从容、克莱德可讲原则，但不固定谁挽尊谁追责。只依公开证据说实际发生了什么，不用观众密档归责，不把等待说成怯战，不向屏幕外索取互动。问题给能回答的人，留给两位玩家自由回应的空间。",
+    "host_skills": [
+      "reality-tv-narrative-analyzer",
+      "director-agent"
+    ],
+    "player_prompt_bytes": 1100000,
+    "player_prompt_limits": {
+      "gpt-6.1-terra": {
+        "max_bytes": 1480000
+      },
+      "claude-haiku-5-5": {
+        "max_bytes": 1130000
+      },
+      "gemini-3.8-flash": {
+        "max_bytes": 1420000
+      },
+      "deepseek-v4.1-flash": {
+        "max_bytes": 1600000
+      },
+      "qwen3.8-27b": {
+        "trim_bytes": 600000,
+        "max_bytes": 735000
+      }
+    },
+    "move_candidate_limit": 24,
+    "default_war_review_hours": 12,
+    "public_self_knowledge": true,
+    "operation_window_hours": 72,
+    "tactical_briefings": true,
+    "native_projection_version": "iron.native-brief.v6",
+    "full_stop_candidates": true,
+    "public_opening": "德意双人局接续新的录制段。白龙酱统筹德国，克莱德统筹意大利，智谱娘主持。双方自行选择国家目标并主动推进；具体日期以本次开局核对的存档为准。",
+    "active_player_tools": true,
+    "player_tool_rounds": 4,
+    "strategy_coach": {
+      "enabled": true,
+      "model_config": "configs/model.strategy_coach.json",
+      "knowledge_file": "configs/knowledge/hoi4_strategy.md",
+      "max_questions_per_turn": 2
+    }
+  },
+  "clock_policy": {
+    "peace_hours": 72,
+    "war_hours": 24,
+    "critical_hours": 12,
+    "maximum_hours": 720,
+    "chunk_hours": 6,
+    "province_change_interrupt": false
+  },
+  "performance": {
+    "enabled": true,
+    "public_host": true,
+    "interviews_per_turn": 0
+  },
+  "production": {
+    "registry": "configs/characters.authored.json",
+    "assignments": {
+      "GER": "gpt",
+      "ITA": "claude",
+      "host": "glm"
+    },
+    "target_seconds": 2400,
+    "tts_config": "configs/tts.minimax.cast.example.json"
+  },
+  "audience_timing": "postmatch",
+  "referee_model_config": "configs/model.cast.glm.json",
+  "commentary_model_config": "configs/model.cast.glm.json",
+  "observer_countries": [
+    "FRA",
+    "ENG",
+    "POL",
+    "BEL",
+    "HOL",
+    "LUX",
+    "SWI",
+    "YUG",
+    "GRE",
+    "SOV",
+    "DEN",
+    "NOR",
+    "USA",
+    "AST",
+    "CAN",
+    "RAJ",
+    "JAP",
+    "ETH",
+    "POR",
+    "ROM",
+    "HUN"
+  ],
+  "initial_military_save": "runs/native_resume_20261114/recording_terminal.hoi4",
+  "native_army_orders": true,
+  "prepare_players": true,
+  "native_force_orders": true,
+  "native_army_groups": true,
+  "native_country_systems": true,
+  "native_army_plan_chain_assignment": true,
+  "native_air_transfer": true,
+  "native_navy_home": true,
+  "native_supply_motorization": true,
+  "native_logistics_construction": false,
+  "native_division_template_in_use": true,
+  "native_recruitment": true,
+  "native_country_management": true,
+  "enable_management_actions": true,
+  "native_construction": true,
+  "native_construction_enqueue": true,
+  "native_decisions": true,
+  "native_progression": true,
+  "native_research_replace": true,
+  "native_army_organization": true
+}

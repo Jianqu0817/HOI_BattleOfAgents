@@ -1,12 +1,60 @@
-# 五国模型对局：原生执行
+# 多国模型对局：原生执行
 
-`tools/native_campaign.py` 复用已有 `model_trial` 与 `showrunner`：五国独立私密意图、两轮同步公开讨论、定向私信/回复、密封决策、裁判哈希审核。批准后的原始决策转换为 `NativeTurn`，由游戏主线程提交正常命令，不操作鼠标或键盘。
+`tools/native_campaign.py` 复用已有 `model_trial` 与 `showrunner`：各参赛国独立私密意图、两轮同步公开讨论、定向私信/回复、密封决策、裁判哈希审核。批准后的原始决策转换为 `NativeTurn`，由游戏主线程提交正常命令，不操作鼠标或键盘。新场可显式启用下文的战役窗口，在窗口内使用较短的战术检查。
+
+## 双人战争局
+
+原生配置、执行与审计现支持2–5名玩家。仅把Agent操控的国家放入`countries`；`observer_countries`只提供非玩家国家公开控制权标签，保留其原版AI，不把它们接入玩家模型。
+
+本国观察同时提供完整`divisions`及可下令子集；菜单不是全军清单。新V3观察用同日期文本存档补入本国参与战斗、进攻／防守状态、组织度、兵力和补给原始值。正在交战的师即使位置不变也算实际军事活动，不能据此判定命令失效。
+
+`tools/record_war.py`复用OBS录制器，按回合拍摄多尺度净地图并保留日期／时码。新镜头优先跟随各国已确认的活动战斗，每国最多两个交战位置；无活动战斗时标为战区概览，不称作交战确认。观察日期必须与暂停游戏一致。`tools/war_recordings.py`在录像正常结束后绑定视频片段和原速推进镜头。
+
+投影版本由manifest的`native_projection_versions`明确记录：旧场无表按v1审计和续跑，不自动升级；v2提供完整本国部队的位置与路径；v3加入军事读回；新场从第1轮声明v4，加入原生命令能力、可理解的海空资料与新的发言上下文。旧场需要新投影时，先留下明确的切换轮次，已缓存的旧模型调用不重写。
+
+### 战争观察与推进（V3/V4）
+
+新场配置用`initial_military_save`指定**与当前暂停日期一致**的已核实文本存档；后续自动使用每轮原生保存且已核实的输出。解析器只保留参赛国自己的部队与参战信息，并与原生单位ID、位置匹配。没有匹配存档时军事数据明确为unknown；日期不符拒绝注入。`organisation`、`strength_raw`、`supply_ratio_raw`均为存档原始量，不当成百分比；缺失值不是零。
+
+V3菜单为闲置单位保留本国邻接机动选项及不同进攻方向。V4新场设置`native_army_orders:true`并加载`iron_army_v1.dll`后，提供正常停令、改令、跨已知盟友陆路调防及本国港到港海运；单位ID、完整路径、日期和归属均需匹配。新征师的句柄通过游戏自身完整句柄解析验证，不能假定低32位恒为51。旧`native_move`入口不变，新师候选走受完整保护的改令入口。使用与实局证据见[陆军改令与海运](../native/iron_bridge/ARMY_ORDERS.md)。
+
+`native_army_groups:true`再启用`army.redeploy`，每条包含2–12师的明确名单，共同目标、各师源省/路径和日期均冻结；每轮仍最多6个高层动作。群组只继承合法且已排序的单师目标，已知组织度相对高者优先成组，可单独选择出动或休整。所有成员先通过构造检查，之后逐师正常提交、逐师验证；部分拒绝或未知立即停止，不整组重发。只有全体成员实际抵达才算组抵达。它是批量命令，不是自动前线AI；新场decision输出预算应容纳完整名单。
+
+输出预算以实际请求为准：`request_parameters.max_tokens`可覆盖阶段预算，检查`request_body`及回执的`effective_max_tokens`，不能只看`phase_max_tokens`。三日试跑中ITA实际预算从4096经既有`model_switch`切到8192；冻结配置和已成功的历史请求保留。未完整结束的响应保留最终文本片段、用量及停止原因（服务商有返回时），不自动重采样决定；恢复前先核对已成功请求和已执行军令。一般瞬时错误默认最多尝试两次。
+
+同回合因接口故障切换模型时，用已有`--resume --switch-model`记录切换，只重新请求缺失阶段。演员表中的`execution_model`随切换派生更新，但成功请求保留当时看到的旧表及原字节；审计按调用时间核对。该兼容只允许模型身份及其派生执行模型字段变化，规则、人设和演员身份仍冻结。
+
+`native_force_orders:true`为海空各提供至多两个地区分配建议，并附地区名、基地/母港依据、影响范围与未知航程风险。海军地区变更影响整个父舰队。地区读回只表示分配，不证明已经飞行、取得制空或完成海上作战；地区分配也不会自动切换任务。
+
+V4可启用`show.public_self_knowledge:true`：玩家公开发言时仍知道自己的部队和高层计划，自主决定披露、隐瞒或虚张声势。该输入标记为`player_private_context`，不发送给其他玩家，不进入主持的公开来源；旧严格公开输入不变。真实军令与战果仍由回执记录，角色自报不认证为事实。
+
+当战争预算为72小时、可复议选项为24／48／72时，V3/V4缺省使用完整72小时，玩家可主动选短。旧V1/V2观测仍按原来的最短选项。密封决定可以维持有效战斗，不强制每轮新增命令；等待须说明可核实的条件或游戏时间。
+
+### 战役窗口与战术复议（新场显式启用）
+
+`show.operation_window_hours=72`把整场战略协商与中途战术检查分开。首轮、战役窗口到期或已核实的重大公开事件触发战略复议，保留完整讨论流程；窗口内的战术复议默认只生成各国意图、密封决定及裁判审核。`trials/turn_NNN/review_selection.json`冻结模式、窗口锚点和触发依据，恢复时复用已成功调用。
+
+每名玩家的私有`own_operation_plan`接续自己的窗口初始目标、计划及外交后密封决定；盟友不自动看到。历史发言与承诺继续保留，空的当轮讨论文件表示未进行交流，不能剪成玩家沉默拒绝或新对白。
+
+新场设`show.tactical_briefings=true`，战术回合改为：各自意图→每国一次同步公开短报→各自密封决定→裁判。两国共7次模型调用，不增加回复轮、私信、主持或采访。发报时看不到同轮他国短报，决定前能看到全部短报；本国私有观察只交本人，是否披露由本人选择。通报复用`diplomacy`请求与`public_diplomacy.json`，进入公开历史、承诺及节目素材；不把提案当成盟友已接受或已经支援。省略或关闭开关保持旧路径，战略回合不变。
+
+2026-11-12首次三日试跑已验证一次战略＋两次战术复议和真实军事执行，见`runs/axis_operation_pilot_20261112/试跑结果.md`。那一场没有短通信通道，未能发送约定战报是流程限制，不能当作故意违约。用户随后批准补通信并继续实局，当前场次和结果以`docs/战争篇筹备与制作接续.md`最新接续节为准。
+
+目标与止损条件放入现有`goal/plan`及密封`reason`，不另加必填结构：明确期望改变的局势、期限、可取得的观察与调整条件。`default_war_review_hours=12`可在24小时战争预算中提供12／24小时复议选择；具体何时检查仍由玩家根据新部署、代价和盟友等待条件决定，不按动作数量评分。
+
+`clock_policy.province_change_interrupt=false`让普通省份易手仅保留事件记录，不截断本轮预算，也不触发下一轮关键短预算。战争改变、明确关键事件和待决选择仍及时停钟。省略此字段保留旧行为。游戏仍每至多6小时检查一次。
+
+每轮`result.json`的`military_report`是赛后观众用战报，含本国活动战斗和刚结束战斗的部队状态；不送回公开外交。后期可引用`TNNN-evidence-military`，GLM解说必须区分“正在交战”“战斗结束”和已经证实的战果，不把结束自动判成胜负。
+
+为兼容已有审计消费者，历史检查键`native_five_country_bounded_campaign_contract`仍保留名称，当前人数含义为2–5，不表示本场实际有五位玩家。
 
 ## 重开游戏后先核对再录
 
 1. **先认场，再选档。** 从本场接续点核对场名、存档、最后一句公开发言和最后一个有执行回执的回合。若只完成了选国，直接使用这一桌已生成的 `runs/<场名>/campaign.json` 和席位，从原生第 1 回合开始，不带 `--resume`。已有原生回合的场次先核对存档与执行回执，尤其是已提交但结果未知的指令；不要从第 1 回合重放。
+   游戏已关闭时，核对用户目录`continue_game.json`指向本场末档后，可用游戏原有`-continuelastsave`参数启动；`-continue`不会载入该档。载入后仍须用新进程查询日期，不能把启动成功当作续局成功。
 2. **判断桥是否接通，看新进程的回执。** 游戏退出后，上一个进程里的桥也随之退出。`Start-IRON.cmd` 是对局客户端，不负责让新进程提供接口。用当前 PID 查询只读 `main_status`，再核对原生时钟已暂停、游戏日期和开局局势与接续点相符。可对照本机上次成功录制的 `runs/tyrol_official_20261109/preflight_requests/tyrol-main-01.json` 和 `tyrol-clock-01.json`；旧回执只作样例，不能当作本次成功。
-3. **分别验游戏控制与画面。** 若只读查询返回 `pipe connection failed (2)` 且结果为 `not_sent`，说明这次查询没有送达。保留接续点，不推进、不启动正式对局录制，也不改用鼠标键盘。原生接口可用后，通过[净地图与镜头 API](NATIVE_API.md#净地图与镜头)读取 HUD 与镜头锁定状态，按需隐藏 HUD、锁住镜头并定位本场省份，再从 OBS 预览确认顶栏、底部头像和右侧战区都已隐藏；画面已干净就不再切换 HUD。
+   **玩家AI覆盖不随存档重启保存。** 新场可设`prepare_players:true`：在正确暂停日期、当前玩家属于参赛国且全局AI开启后，仅恢复参赛国AI关闭状态，并读回确认；旁观国只读不改。在录制之外可执行`python tools/native_session.py --pid <PID> --journal runs/<NAME>/preflight --countries GER ITA --expected-date 1939.11.15.14 --observers FRA ENG`。日期应换成本场检查点日期，不能照抄示例。此步骤不切国家、不发军令、不推进。
+3. **分别验游戏控制与画面。** 若只读查询返回 `pipe connection failed (2)` 且结果为 `not_sent`，说明这次查询没有送达。保留接续点，不推进、不启动正式对局录制，也不改用鼠标键盘。原生接口可用后，通过[净地图与镜头 API](NATIVE_API.md#净地图与镜头)读取 HUD 与镜头锁定状态。优先保留部队计数器、编制及状态；只有整层 HUD 开关时保留 UI。独立净地图镜头另按已定用途隐藏，不把“全界面消失”当作战争录制默认验收。录制时按需锁镜头并核对实际画面。
 
 ### 《蒂罗尔的两面旗》新桌：七日实录完成（2026-11-10）
 
@@ -58,7 +106,7 @@ python tools/native_campaign.py --name native_show --pid YOUR_PID --save-dir "YO
 
 原生只读内存采集当前州/省控制权，原生接口读取师、联队、特遣队和参赛国交战关系。所有观察在同一暂停日期冻结；日期、进程身份和构建版本都必须匹配。静态邻接与不可通行地形复用已有地图模块。
 
-候选是完整的 `{id,type,args}`，模型原样选择，软件再次校验归属、观察哈希和参数，裁判审核密封请求哈希，执行前再检查实际状态。仅开放已有证据支持的邻接普通移动、合法宣战和现有区域上的海空军任务；不开放任意不可达区域，不把未采集的经济数据解释为零。
+候选是完整的 `{id,type,args}`，模型原样选择，软件再次校验归属、观察哈希和参数，裁判审核密封请求哈希，执行前再检查实际状态。动作按已加载能力和本轮具体候选开放；旧普通移动入口保持邻接候选，新战略机动及海空地区建议以各自依据和实际引擎读回判断，不把命令分配当成抵达或战果，不把未采集的经济数据解释为零。
 
 聊天只路由规定字段，附加注释保留在原始响应中，不会执行为动作。逐字承诺引用和最多三条承诺的提取错误，允许一次有具体错误反馈的标注修复，每回合至多两次；发言正文不得改变，期限/对象/条件不得改写，不重新采样游戏决定。
 
@@ -87,3 +135,45 @@ python tools/verify_native_campaign.py --name native_show
 ```
 
 离线核验覆盖同步讨论与私信边界、25 份密封请求及裁判哈希、执行计划、原生回执、累计小时、存档哈希和回看素材。实局结果见 [五回合验收](NATIVE_CAMPAIGN_VALIDATION.md)。
+
+## 新场显式启用国家经营
+
+`native_country_management: true` 采集本国经营投影；`enable_management_actions: true` 额外采集原生槽／生产线／法律身份，并将 `management_proposals` 中通过本轮引擎 build 的提议封为候选。经营动作在原密封决定、裁判及 `NativeTurn` 路径执行，默认关闭，旧场次不会自动升级。每国最多24项提议，实际选择仍受每轮动作数量及同对象冲突检查约束。
+
+阅读建议使用 `show.native_projection_version: "iron.native-brief.v5"`，摘要仅提供经营问题与查询索引；完整科技／国策目录、建设队列、生产及法律明细在本人冻结查询中展开。静态定义不是合法动作；提议覆盖显式标为子集，尚不支持玩家任意新提案的动态再规划。格式、权限与验收见[国家经营接口](../native/iron_bridge/COUNTRY_MANAGEMENT.md)。已冻结场次的配置与缓存保持原样。
+
+## 新场显式启用顾问任免
+
+`native_advisors: true` 配合 `show.native_projection_version: "iron.native-brief.v6"`，使用独立正式9模块，不依赖经营动作开关。当前冻结采集army_chief；玩家查 `native_advisor_candidates/native_advisor_roles`，只提议 `advisor.change {role,old,new}`。软件原生报价、build-only后新增候选，再密封执行，不由模型估算费用。
+
+完整PP、一次性CP、signed分配与上限截断分别验收，同批共享PP/CP的动作冲突拒绝。未采集role或未支持脚本/资源相关traits返回具体原因。未知Post停在原请求；clock恢复不重放。模块、历史反证与真实覆盖见[顾问正式9](../native/iron_bridge/ADVISORS_V9.md)。
+
+`native_diplomacy_send` 与 `native_diplomacy_reply` 是独立的场次 opt-in；不会由旧 `native_diplomacy_requests` 推导。二者采用 v6 提议／修订观察／精确密封流程，并冻结当前进程身份。发送的兼容结果是 `submitted` 而非 `applied`，只允许在本 DLL 提交记录已核对后继续时钟；投递和对方决定仍未知。中断接续只补剩余时钟，不重新发送。底层字段与结果语义见 [PLAYER_PROPOSALS](../native/iron_bridge/PLAYER_PROPOSALS.md#explicit-player-send-and-reply-v5-backend)。
+
+## 海空策略与同日联队库存验收
+
+显式启用 `native_air_operations=true`（时段）、`native_navy_operations=true`（自动补充／非即时维修策略）、`native_air_lifecycle=true`（同池同经验拆并）。加载对应正式 air5／navy6b／airlife2 新 DLL；不覆盖进程内已加载的实验 DLL。默认场次不调用新增模块。
+
+联队拆并需要显式 matching-save：capture 复用这一次解析，私存本国完整航空与 `production.equipments` 基线，模型只看到冻结句柄、数量、规则和不含 stock 的证据引用。NativeTurn 要提供 `save_dir`。Post 后先独立读取，再暂停同日正常保存一次，核对所选型号／人数与整库存守恒；通过后才推进 clock。库存不一致或副作用结果 unknown 时停在原请求，不重发。推进后允许正常生产和补充改变库存，只继续核同一实例、成员和规则。
+
+查询 `native_air_operations`、`native_air_lifecycle`、`native_navy_operations`，提议字段见[玩家目标协议](../native/iron_bridge/PLAYER_PROPOSALS.md#explicit-seaair-policy-and-wing-lifecycle-targets)。`stock_save_verified` 只来自同日真实 save 解析，不由 queue 或 count 字段推导。
+
+### 显式 I 类小范围读取
+
+可选 `native_information_queries={TAG:{tactics:true,railway_provinces:[IDs],supply_provinces:[IDs],equipment_model_handles:[完整句柄]}}`，每集合至多16个显式目标；需同时 `native_country_systems=true` 和当前同日 matching-save。完整目标在任何 RPC 前验证；tactics 目录可在本次冻结日期跨本国查询复用一次。只在当前 tag 已切到本国时采集，inputs 保留到私有 snapshot，再交同次 save 解析投影，不扫描全图或读取敌方军队。缺省不产生额外调用。
+
+## 扩展生产17
+
+场景显式`native_production_extended:true`，默认关闭，保留旧8路径。`enable_management_actions:true`允许17提议写入；hold-only仍无需新增写前提。完整读数经冻结query，不用摘要预览充当全集；同一生产batch只允许一个生命周期动作。实际clone三phase入口、最新存档缓存接续与no-retry恢复见[17玩家链](../native/iron_bridge/PRODUCTION17_PLAYER.md)。
+
+## Active no-MIO舰线
+
+`native_production_active_naval`是独立default-off开关，需要enabled-management既有三模块及19 build2。完整冻结读数、目标提议、即时真实work损失/queue/PP、同实例clock/save与双审计见[19玩家链](../native/iron_bridge/PRODUCTION19_PLAYER.md)。准备好独立样本后只Root运行`native_production_active_naval_acceptance.py`两phase；原convoy请求恢复由Root负责。
+
+## 自然事件暂停：显式处理后续原回合
+
+新场显式`native_event_review=true`后，主流程已自动路由限定本国事件并恢复原剩余时钟；协商前事件处理后会正常保存、重采集，不重用事件前军情。开关省略仍走下述显式处理流程。配置`native_ending`可按约定公开目标／截止时间提前结束，完成后不再开新轮或重放续跑，见[结束条件](原生对局结束条件.md)。当前原生5没有被宣称为通用全事件ready，未知scope仍停止。
+
+待决registered窗口会阻断时钟。当前操作国可用 `tools/native_event_review.py` 查询实际eligible且Can的选项，明确选择后独立核pending消失，并正常关闭fresh resolved窗口；已经resolved的窗口可单独close-resolved。`continue`只接续同一事务，不重发已确认或结果未知的选择；处理完后用`resume`续原NativeTurn剩余预算，不重跑原军令。
+
+正文来自本地脚本/本地化，未展开动态内容保留原标记；期限和完整队列仍未知。新组合入口的首次选择/关闭live验证留给下一次自然实例，不为取样人为触发事件。API、CLI参数、15项stateful与已有news.12正常选择/关闭证据见[普通事件接续](普通事件原生处理接续.md)。

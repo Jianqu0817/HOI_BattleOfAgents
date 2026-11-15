@@ -1,0 +1,74 @@
+{
+  "source": "runs/full_api_20261112/diplomacy_player_20261112/final_sender_observations.json",
+  "evidence_kind": "actual_native_sender_readback_root_owned_private_copy",
+  "observations": {
+    "FIN": {
+      "outgoing": {
+        "ok": true,
+        "kind": "sender_diplomacy_result",
+        "date_raw": 60793817,
+        "actor": "FIN",
+        "recipient": "ITA",
+        "scope": "current_sender_own_relation_and_local_post_only",
+        "local_queue_accepted": true,
+        "local_post_date_raw": 60793813,
+        "post_evidence_scope": "this_module_lifetime_only",
+        "delivery_status": "unknown",
+        "recipient_decision": "unknown",
+        "current_requested_direction_active": true,
+        "requested_direction_matches": 1,
+        "result": "effect_active",
+        "effect_attributed_to_local_request": false
+      },
+      "relation": {
+        "ok": true,
+        "kind": "native_military_access_readback",
+        "date_raw": 60793817,
+        "actor_index": 28,
+        "recipient_index": 16,
+        "played_index": 28,
+        "paused": true,
+        "requested_direction": "actor_to_recipient",
+        "relation_owner": "actor_country",
+        "active": true,
+        "requested_direction_matches": 1,
+        "reverse_direction_matches": 0,
+        "reverse_direction_active": false
+      }
+    },
+    "IRE": {
+      "outgoing": {
+        "ok": true,
+        "kind": "sender_diplomacy_result",
+        "date_raw": 60793817,
+        "actor": "IRE",
+        "recipient": "GER",
+        "scope": "current_sender_own_relation_and_local_post_only",
+        "local_queue_accepted": true,
+        "local_post_date_raw": 60793815,
+        "post_evidence_scope": "this_module_lifetime_only",
+        "delivery_status": "unknown",
+        "recipient_decision": "unknown",
+        "current_requested_direction_active": false,
+        "requested_direction_matches": 0,
+        "result": "queue_accepted_delivery_unknown",
+        "effect_attributed_to_local_request": false
+      },
+      "relation": {
+        "ok": true,
+        "kind": "native_military_access_readback",
+        "date_raw": 60793817,
+        "actor_index": 29,
+        "recipient_index": 1,
+        "played_index": 29,
+        "paused": true,
+        "requested_direction": "actor_to_recipient",
+        "relation_owner": "actor_country",
+        "active": false,
+        "requested_direction_matches": 0,
+        "reverse_direction_matches": 0,
+        "reverse_direction_active": false
+      }
+    }
+  }
+}

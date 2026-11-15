@@ -1,0 +1,931 @@
+{
+  "evidence": "native_reads/production15_refit_ENG.json",
+  "data": {
+    "ok": true,
+    "ready": false,
+    "kind": "production_lifecycle_snapshot",
+    "snapshot": {
+      "country": "ENG",
+      "country_index": 2,
+      "played": true,
+      "date_raw": 60793833,
+      "paused": true,
+      "queue_count": 30,
+      "political_power_raw": 2251940,
+      "political_power_scale": 100000,
+      "army_experience_raw": null,
+      "factory_supply": null,
+      "efficiency_source": "native_line_getters",
+      "efficiency_native_scale": 32768,
+      "efficiency_renderer_fraction_denominator": 3276800,
+      "efficiency_renderer_formula": "raw / 3276800 = normalized fraction; raw / 32768 = percentage points",
+      "lines": [
+        {
+          "handle": "0x900000038",
+          "native_type": 56,
+          "native_id": 9,
+          "priority": 0,
+          "requested_factories": 17,
+          "active_factories": 17,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x156500000046",
+            "native_type": 70,
+            "native_id": 5477,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 1302367,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0xa00000038",
+          "native_type": 56,
+          "native_id": 10,
+          "priority": 1,
+          "requested_factories": 7,
+          "active_factories": 7,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x14f800000046",
+            "native_type": 70,
+            "native_id": 5368,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 1590543,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0xb00000038",
+          "native_type": 56,
+          "native_id": 11,
+          "priority": 2,
+          "requested_factories": 3,
+          "active_factories": 3,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x55a00000046",
+            "native_type": 70,
+            "native_id": 1370,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 2549459,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0xc00000038",
+          "native_type": 56,
+          "native_id": 12,
+          "priority": 3,
+          "requested_factories": 9,
+          "active_factories": 9,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x14ed00000046",
+            "native_type": 70,
+            "native_id": 5357,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 1846738,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0xb300000038",
+          "native_type": 56,
+          "native_id": 179,
+          "priority": 4,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x55e00000046",
+            "native_type": 70,
+            "native_id": 1374,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 2625537,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x25d00000038",
+          "native_type": 56,
+          "native_id": 605,
+          "priority": 5,
+          "requested_factories": 2,
+          "active_factories": 2,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x136b00000046",
+            "native_type": 70,
+            "native_id": 4971,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 1442175,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0xb500000038",
+          "native_type": 56,
+          "native_id": 181,
+          "priority": 6,
+          "requested_factories": 2,
+          "active_factories": 2,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x55700000046",
+            "native_type": 70,
+            "native_id": 1367,
+            "equipment_type_key": "light_plane",
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 2217590,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0xec00000038",
+          "native_type": 56,
+          "native_id": 236,
+          "priority": 7,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x55600000046",
+            "native_type": 70,
+            "native_id": 1366,
+            "equipment_type_key": "medium_plane",
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 2625537,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0xe00000038",
+          "native_type": 56,
+          "native_id": 14,
+          "priority": 8,
+          "requested_factories": 13,
+          "active_factories": 13,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x13a500000046",
+            "native_type": 70,
+            "native_id": 5029,
+            "equipment_type_key": "light_plane",
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 1858013,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0xb600000038",
+          "native_type": 56,
+          "native_id": 182,
+          "priority": 9,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x55400000046",
+            "native_type": 70,
+            "native_id": 1364,
+            "equipment_type_key": "light_plane",
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 2625537,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x8900000039",
+          "native_type": 57,
+          "native_id": 137,
+          "priority": 10,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x400000046",
+            "native_type": 70,
+            "native_id": 4,
+            "equipment_type_key": "convoy",
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x1cc00000039",
+          "native_type": 57,
+          "native_id": 460,
+          "priority": 11,
+          "requested_factories": 5,
+          "active_factories": 5,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x135900000046",
+            "native_type": 70,
+            "native_id": 4953,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x1d200000039",
+          "native_type": 57,
+          "native_id": 466,
+          "priority": 12,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x57a00000046",
+            "native_type": 70,
+            "native_id": 1402,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x1e400000038",
+          "native_type": 56,
+          "native_id": 484,
+          "priority": 13,
+          "requested_factories": 3,
+          "active_factories": 3,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x15c600000046",
+            "native_type": 70,
+            "native_id": 5574,
+            "equipment_type_key": "heavy_plane",
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 1702378,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x21e00000038",
+          "native_type": 56,
+          "native_id": 542,
+          "priority": 14,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x13e800000046",
+            "native_type": 70,
+            "native_id": 5096,
+            "equipment_type_key": "light_plane",
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 2555705,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x27500000039",
+          "native_type": 57,
+          "native_id": 629,
+          "priority": 15,
+          "requested_factories": 3,
+          "active_factories": 3,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x58600000046",
+            "native_type": 70,
+            "native_id": 1414,
+            "equipment_type_key": "carrier",
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x34200000038",
+          "native_type": 56,
+          "native_id": 834,
+          "priority": 16,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x14d800000046",
+            "native_type": 70,
+            "native_id": 5336,
+            "equipment_type_key": "light_plane",
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": true,
+            "current_raw": 1996521,
+            "current_source_rva": "0x19bef10",
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "military",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0xd00000047",
+          "native_type": 71,
+          "native_id": 13,
+          "priority": 17,
+          "requested_factories": 3,
+          "active_factories": 3,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x138b00000046",
+            "native_type": 70,
+            "native_id": 5003,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "ship_refit",
+          "refit_source_ship_handle": "0x15300000033"
+        },
+        {
+          "handle": "0x2fa00000039",
+          "native_type": 57,
+          "native_id": 762,
+          "priority": 18,
+          "requested_factories": 4,
+          "active_factories": 4,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x14cf00000046",
+            "native_type": 70,
+            "native_id": 5327,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x1000000047",
+          "native_type": 71,
+          "native_id": 16,
+          "priority": 19,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x138b00000046",
+            "native_type": 70,
+            "native_id": 5003,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "ship_refit",
+          "refit_source_ship_handle": "0x15400000033"
+        },
+        {
+          "handle": "0x32600000039",
+          "native_type": 57,
+          "native_id": 806,
+          "priority": 20,
+          "requested_factories": 4,
+          "active_factories": 4,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x14cf00000046",
+            "native_type": 70,
+            "native_id": 5327,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x33e00000039",
+          "native_type": 57,
+          "native_id": 830,
+          "priority": 21,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x142a00000046",
+            "native_type": 70,
+            "native_id": 5162,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x32a00000039",
+          "native_type": 57,
+          "native_id": 810,
+          "priority": 22,
+          "requested_factories": 5,
+          "active_factories": 5,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x154900000046",
+            "native_type": 70,
+            "native_id": 5449,
+            "equipment_type_key": "carrier",
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x32c00000039",
+          "native_type": 57,
+          "native_id": 812,
+          "priority": 23,
+          "requested_factories": 3,
+          "active_factories": 3,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x154900000046",
+            "native_type": 70,
+            "native_id": 5449,
+            "equipment_type_key": "carrier",
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x1500000047",
+          "native_type": 71,
+          "native_id": 21,
+          "priority": 24,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x153f00000046",
+            "native_type": 70,
+            "native_id": 5439,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "ship_refit",
+          "refit_source_ship_handle": "0x7400000033"
+        },
+        {
+          "handle": "0x1600000047",
+          "native_type": 71,
+          "native_id": 22,
+          "priority": 25,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x138b00000046",
+            "native_type": 70,
+            "native_id": 5003,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "ship_refit",
+          "refit_source_ship_handle": "0x15500000033"
+        },
+        {
+          "handle": "0x37c00000039",
+          "native_type": 57,
+          "native_id": 892,
+          "priority": 26,
+          "requested_factories": 1,
+          "active_factories": 1,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x132a00000046",
+            "native_type": 70,
+            "native_id": 4906,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x39700000039",
+          "native_type": 57,
+          "native_id": 919,
+          "priority": 27,
+          "requested_factories": 2,
+          "active_factories": 2,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x15aa00000046",
+            "native_type": 70,
+            "native_id": 5546,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x38c00000039",
+          "native_type": 57,
+          "native_id": 908,
+          "priority": 28,
+          "requested_factories": 7,
+          "active_factories": 7,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x15aa00000046",
+            "native_type": 70,
+            "native_id": 5546,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        },
+        {
+          "handle": "0x3a600000039",
+          "native_type": 57,
+          "native_id": 934,
+          "priority": 29,
+          "requested_factories": 10,
+          "active_factories": 6,
+          "auxiliary_factory_count_raw": 0,
+          "equipment_variant": {
+            "handle": "0x15d000000046",
+            "native_type": 70,
+            "native_id": 5584,
+            "equipment_type_key": null,
+            "manufacturer_known": false,
+            "manufacturer_semantics": "unknown",
+            "manufacturer_handle": null
+          },
+          "factory_efficiency": {
+            "current_known": false,
+            "current_raw": null,
+            "current_source_rva": null,
+            "cap_known": false,
+            "cap_raw": null,
+            "native_scale": 32768,
+            "percentage_points_divisor": 32768,
+            "normalized_fraction_denominator": 3276800
+          },
+          "line_kind": "naval",
+          "refit_source_ship_handle": null
+        }
+      ],
+      "active_factories_sum": 110,
+      "requested_factories_sum": 114,
+      "model_catalog_known": true,
+      "model_catalog_count": 77
+    },
+    "effect_verified": false
+  }
+}

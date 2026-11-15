@@ -52,6 +52,45 @@ class FakeGame:
 
 
 class NativeTurnTests(unittest.TestCase):
+    def test_optional_province_boundary_keeps_events_and_spends_full_budget(self):
+        for policy, expected in (({}, 6), ({"province_change_interrupt": False}, 24)):
+            with self.subTest(policy=policy):
+                game, candidate = FakeGame(), plan()
+                start = game.date
+                candidate.update(step_hours=24, clock_policy=policy)
+                def boundary(turn, controls):
+                    return {"public_events": [{"kind": "province_control_changed", "province": 778}]
+                            if turn.date_raw > start else []}
+                with tempfile.TemporaryDirectory() as directory:
+                    output = Path(directory) / "run"
+                    result = NativeTurn(game, candidate, output, boundary_observer=boundary, poll_interval=0).run()
+                    facts = [json.loads(line) for line in (output / "audience_facts.jsonl").read_text().splitlines()]
+                    self.assertEqual(json.loads((output / "plan.json").read_text()), candidate)
+                self.assertEqual(result["status"], "completed")
+                self.assertEqual(result["step_hours"], expected)
+                observed = [row["observation"] for row in facts if row["event"] == "public_boundary_observation"]
+                self.assertTrue(any(row["public_events"] for row in observed))
+                self.assertEqual(sum(p.startswith("step ") for _, p, _ in game.calls), expected // 6)
+
+    def test_selective_boundary_still_stops_for_critical_war_or_required_decision(self):
+        for event, status in (({"kind": "province_control_changed", "critical": True}, "completed"),
+                              ({"kind": "war_started"}, "completed"),
+                              ({"kind": "province_control_changed", "decision_required": True}, "interrupted")):
+            with self.subTest(event=event):
+                game, candidate = FakeGame(), plan()
+                candidate.update(step_hours=24, clock_policy={"province_change_interrupt": False})
+                start = game.date
+                def boundary(turn, controls):
+                    return {"public_events": [event] if turn.date_raw > start else []}
+                with tempfile.TemporaryDirectory() as directory:
+                    result = NativeTurn(game, candidate, Path(directory) / "run", boundary_observer=boundary, poll_interval=0).run()
+                self.assertEqual(result["status"], status)
+                self.assertEqual(sum(p.startswith("step ") for _, p, _ in game.calls), 1)
+                if status == "completed":
+                    self.assertEqual(result["step_hours"], 6)
+                else:
+                    self.assertEqual(result["clock_interruption"]["reason"], "pending_decision")
+
     def test_monthly_peace_budget_uses_only_qualified_six_hour_steps(self):
         game, candidate = FakeGame(), plan()
         start = game.date
@@ -87,12 +126,45 @@ class NativeTurnTests(unittest.TestCase):
 
     def test_schema_boundaries_and_conflicts(self):
         for change in (lambda p: p.update(step_hours=0), lambda p: p.update(step_hours=True),
-                       lambda p: p.update(step_hours=721), lambda p: p["countries"].pop(),
+                       lambda p: p.update(step_hours=721), lambda p: p.update(countries=p["countries"][:1]),
                        lambda p: p["countries"][0]["actions"].append(copy.deepcopy(p["countries"][0]["actions"][0]))):
             candidate = plan(); change(candidate)
             with self.assertRaises(ValueError): validate_plan(candidate)
         candidate = plan(); candidate["countries"][0]["actions"] = [dict(candidate["countries"][0]["actions"][0], id=f"m{i}", unit_id=i+1) for i in range(7)]
         with self.assertRaises(ValueError): validate_plan(candidate)
+
+    def test_two_country_turn_executes_restores_controller_and_leaves_spectator_ai_on(self):
+        game, candidate = FakeGame(), plan()
+        candidate["countries"] = [{"tag": "GER", "actions": candidate["countries"][0]["actions"]},
+                                  {"tag": "ITA", "actions": []}]
+        game.played = "GER"
+        game.ai = {"GER": True, "ITA": True, "FRA": True}
+        game.index = {"GER": 1, "ITA": 2, "FRA": 3}
+        start = game.date
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "run"
+            result = NativeTurn(game, candidate, output, poll_interval=0).run()
+            facts = [json.loads(line) for line in (output / "audience_facts.jsonl").read_text().splitlines()]
+            self.assertEqual(json.loads((output / "plan.json").read_text()), candidate)
+        self.assertEqual(result["status"], "completed")
+        self.assertTrue(result["effects"][0]["effect_observed_after_clock"])
+        self.assertEqual(game.date, start + 1)
+        self.assertEqual(game.played, "GER")
+        self.assertEqual(game.ai, {"GER": False, "ITA": False, "FRA": True})
+        self.assertEqual(next(row for row in facts if row["event"] == "all_ai_disabled")["countries"], ["GER", "ITA"])
+        self.assertEqual(sum(payload.startswith("post_unit ") for _, payload, _ in game.calls), 1)
+        self.assertFalse(any("FRA" in payload for _, payload, _ in game.calls))
+
+    def test_two_to_five_schema_acceptance_and_outside_bounds(self):
+        for size in range(1, 7):
+            candidate = plan()
+            candidate["countries"] = [{"tag": tag, "actions": []}
+                                      for tag in ["GER", "ITA", "FRA", "ENG", "SOV", "JAP"][:size]]
+            if 2 <= size <= 5:
+                self.assertIs(validate_plan(candidate), candidate)
+            else:
+                with self.assertRaisesRegex(ValueError, "2..5"):
+                    validate_plan(candidate)
 
     def test_late_stale_baseline_prevents_all_orders(self):
         game = FakeGame(stale=True)

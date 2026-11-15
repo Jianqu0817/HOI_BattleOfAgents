@@ -2,13 +2,16 @@
 import json
 from datetime import datetime, timezone
 import copy
+import http.client
 import math
 import os
 import re
+import socket
 import time
 import urllib.error
 from urllib.parse import urlsplit
 import urllib.request
+import xml.etree.ElementTree as ET
 
 
 GENERATION_PARAMETERS = {"temperature", "top_p", "top_k", "min_p", "frequency_penalty", "presence_penalty",
@@ -27,10 +30,114 @@ class ModelJSONError(RuntimeError):
         self.metadata = metadata
 
 
+class IncompleteModelError(ModelJSONError):
+    """Keep the unfinished text/usage; the same request must not be resampled."""
+
+
+def active_tool_request(messages):
+    """Recognize the existing structured active-player input, not model text."""
+    for message in messages:
+        if message.get('role') != 'user' or not isinstance(message.get('content'), str):
+            continue
+        try:
+            payload = json.loads(message['content'])
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and isinstance(payload.get('tool_budget'), dict):
+            return True
+    return False
+
+
+def active_json_contract(config, messages):
+    """Wire-only formatting for Anthropic's text-based active-player requests."""
+    return ('iron.anthropic-active-json.v1' if config.get('api_format') == 'anthropic'
+            and active_tool_request(messages) else None)
+
+
 def parse_json_content(content):
-    """Accept JSON or one whole JSON code fence; never extract from surrounding prose."""
+    """Decode a whole structured response, retaining any provider-format normalization."""
     fenced = re.fullmatch(r"\s*```(?:json)?[ \t]*\r?\n(.*?)\r?\n```[ \t]*\s*", content, re.DOTALL | re.IGNORECASE)
     body = fenced[1] if fenced else content
+    repeated = re.fullmatch(r'\s*(<invoke[\s\S]*</invoke>)\s*Wait(?:, |—)I must output only (?:a|the) JSON object\.\s*(\{[\s\S]*\})\s*', body)
+    if repeated:
+        first, _ = parse_json_content(repeated[1])
+        second = json.loads(repeated[2])
+        if not isinstance(first, dict) or first != second:
+            raise json.JSONDecodeError('Repeated structured representations differ', body, 0)
+        return second, {'method': 'equivalent_xml_json_repetition.v1', 'raw_content': content}
+    # The gateway may prepend an empty invocation marker (observed: none, bash).
+    # No arguments/children/text may be discarded, and the remainder must be
+    # exactly one JSON object, optionally fenced. No marker is ever executed.
+    no_tool = re.fullmatch(r'\s*<invoke name="([A-Za-z_][A-Za-z_0-9]*)">\s*</invoke>\s*([\s\S]+)', body)
+    if no_tool:
+        remaining = no_tool[2]
+        stray_close = False
+        stripped = remaining.lstrip()
+        if not stripped.startswith(('{', '```')) and stripped.startswith('</invoke>'):
+            after = re.fullmatch(r'</invoke>\s*([\s\S]+)', stripped)
+            if after:
+                # A duplicated empty closer between the marker and its payload; it
+                # carries no arguments or text, so skipping it discards nothing.
+                stray_close = True
+                remaining = after[1]
+        if not remaining.lstrip().startswith(('{', '```')):
+            raise json.JSONDecodeError('Empty marker must be followed by one JSON object', body, 0)
+        value, nested = parse_json_content(remaining)
+        if not isinstance(value, dict):
+            raise json.JSONDecodeError('Expected a JSON object after empty marker', body, 0)
+        if no_tool[1] == 'none' and nested is None:
+            return value, {'method': 'empty_no_tool_then_json.v1', 'raw_content': content}
+        method = 'empty_tool_marker_stray_close_then_json.v1' if stray_close else 'empty_tool_marker_then_json.v1'
+        return value, {'method': method, 'marker_name': no_tool[1],
+                       'raw_content': content, 'json_normalization': nested}
+    # The Sonnet gateway can return its complete StructuredOutput invocation as
+    # text. Decode only that whole envelope; normal schema checks still apply.
+    if body.lstrip().startswith('<invoke'):
+        try:
+            if '<!' in body or '<?' in body:
+                raise ValueError('XML declarations are not structured output')
+            root = ET.fromstring(body)
+            name = root.attrib.get('name')
+            tool = name in ('tool_request', 'tool_requests')
+            output = name == 'output'
+            if (root.tag != 'invoke' or set(root.attrib) != {'name'}
+                    or (name not in ('StructuredOutput', '') and not tool and not output)):
+                raise ValueError('Unexpected structured output envelope')
+            if output and len(root):
+                raise ValueError('Output envelope must contain one JSON object')
+            if (tool or output) and not len(root):
+                value = json.loads(root.text or '')
+            elif (root.text or '').strip() or not len(root):
+                raise ValueError('Unexpected structured output body')
+            else:
+                value = {}
+            for item in root:
+                name = item.attrib.get('name', '')
+                if (item.tag != 'parameter' or set(item.attrib) != {'name'} or len(item)
+                        or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', name)
+                        or name in value or (item.tail or '').strip()):
+                    raise ValueError('Ambiguous structured output parameter')
+                text = (item.text or '').strip()
+                try:
+                    value[name] = json.loads(text)
+                except json.JSONDecodeError:
+                    # Unquoted scalar strings are the envelope's text values.
+                    # Broken collections/quoted strings must not become speech.
+                    if text.startswith(('{', '[', '"')):
+                        raise ValueError('Malformed structured output value')
+                    value[name] = text
+            if tool and (not isinstance(value, dict) or not value
+                         or set(value) - {'queries', 'proposals', 'coach_questions'}
+                         or any(not isinstance(v, list) for v in value.values())):
+                raise ValueError('Unexpected tool request fields')
+            if output and not isinstance(value, dict):
+                raise ValueError('Output envelope must contain one JSON object')
+        except (ET.ParseError, ValueError) as error:
+            raise json.JSONDecodeError(str(error), body, 0) from None
+        method = ('whole_output_json_xml.v1' if output else 'whole_tool_request_xml.v1' if tool else
+                  'whole_unnamed_structured_output_xml.v1' if root.attrib['name'] == '' else
+                  'whole_structured_output_xml.v1')
+        return value, {'method': method, 'raw_content': content}
     try:
         value = json.loads(body)
     except json.JSONDecodeError as error:
@@ -113,6 +220,13 @@ def request_body(config, messages):
         body["messages"] = conversation
         if system:
             body["system"] = "\n\n".join(system)
+        if active_json_contract(config, messages):
+            instruction = ('本次接口只接受一个JSON对象。queries、proposals、coach_questions是JSON字段，'
+                           '不是可调用的Anthropic工具。直接输出JSON，不写XML、<invoke>或<parameter>。'
+                           '每次只提交一批，然后结束回复，等待真实工具结果；不要重复或自行模拟下一次调用。'
+                           '例如：{"queries":[{"collection":"native_research_slots","limit":10}]}。'
+                           '信息已足够时直接输出本轮要求的最终决定JSON。')
+            body['system'] = body.get('system', '') + '\n\n' + instruction
         body.update({key: value for key, value in parameters.items() if key in {"max_tokens", "temperature", "top_p", "top_k"}})
         if "reasoning_effort" in parameters:
             body["output_config"] = {"effort": parameters["reasoning_effort"]}
@@ -159,10 +273,12 @@ def api_key_from_environment(name):
         return None
 
 
-def complete(config, messages, attempts=3):
-    """One chat completion; provider-variance failures (transport, truncated, malformed JSON, 429/5xx)
-    are resampled up to three times because a fresh sample is independent and nothing is applied until
-    downstream validation passes. Permanent rejections such as HTTP 4xx auth/balance errors are never retried."""
+def complete(config, messages, attempts=2):
+    """Bound transient retries; preserve incomplete responses without resampling.
+
+    A token limit/refusal needs a changed premise, not another identical bill.
+    Nothing is applied before downstream validation passes.
+    """
     key = api_key_from_environment(config["api_key_env"])
     if not key:
         raise ValueError("Model API key environment variable is missing")
@@ -173,12 +289,16 @@ def complete(config, messages, attempts=3):
             if failed_samples:
                 metadata["failed_samples"] = failed_samples
             return value, metadata
-        except (RuntimeError, json.JSONDecodeError) as error:
+        # socket.timeout / URLError / HTTPException are transient transport faults
+        # (observed: ssl read timeouts on long prompts, RemoteDisconnected mid-call);
+        # retry in place instead of losing the whole turn — the fallback would
+        # resend the same call anyway.
+        except (RuntimeError, json.JSONDecodeError, socket.timeout, urllib.error.URLError, http.client.HTTPException) as error:
             last_error = error
             if isinstance(error, ModelJSONError):
                 failed_samples.append({"raw_content": error.raw_content, "metadata": error.metadata, "error": str(error)})
             text = str(error)
-            if isinstance(error, PermanentModelError):
+            if isinstance(error, (PermanentModelError, ModelJSONError)):
                 retryable = False
             elif isinstance(error, json.JSONDecodeError):
                 retryable = True
@@ -204,8 +324,11 @@ def _complete_once(config, messages, key):
                                      headers={**headers, "Content-Type": "application/json"})
     start = time.monotonic()
     started_at = datetime.now(timezone.utc).isoformat()
+    # Large war-phase prompts (40k+ tokens) routinely exceed stored 90s budgets;
+    # a deterministic transport floor beats burning bounded retries on every call.
+    timeout_seconds = max(float(config["timeout_seconds"]), 300.0)
     try:
-        with urllib.request.urlopen(request, timeout=config["timeout_seconds"]) as response:
+        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
             value = json.load(response)
             trace_id = response.headers.get("x-siliconcloud-trace-id") or response.headers.get("request-id")
     except urllib.error.HTTPError as error:
@@ -220,29 +343,37 @@ def _complete_once(config, messages, key):
         raise RuntimeError("Model transport error: " + str(error.reason).replace(key, "[redacted]")) from None
     ended_at = datetime.now(timezone.utc).isoformat()
     elapsed_seconds = round(time.monotonic() - start, 3)
+    metadata = {"requested_model": config["model"],
+                "returned_model": value.get("model") if isinstance(value, dict) else None,
+                "response_id": value.get("id") if isinstance(value, dict) else None,
+                "trace_id": trace_id, "usage": value.get("usage") if isinstance(value, dict) else None,
+                "elapsed_seconds": elapsed_seconds, "started_at": started_at, "ended_at": ended_at,
+                "effective_max_tokens": body.get("max_completion_tokens", body.get("max_tokens"))}
+    if contract := active_json_contract(config, messages):
+        metadata['active_json_contract'] = contract
     provider_usage = None
     if anthropic:
-        if not isinstance(value, dict) or value.get("stop_reason") != "end_turn" or not isinstance(value.get("content"), list):
-            raise RuntimeError("Anthropic model did not finish a complete message")
-        content = "".join(block["text"] for block in value["content"] if block.get("type") == "text" and isinstance(block.get("text"), str))
-        provider_usage = value.get("usage", {})
-        prompt = sum(provider_usage.get(key, 0) for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-        completion = provider_usage.get("output_tokens", 0)
+        blocks = value.get('content') if isinstance(value, dict) else None
+        content = "".join(block["text"] for block in blocks if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str)) if isinstance(blocks, list) else ''
+        provider_usage = value.get("usage") if isinstance(value, dict) else None
+        prompt = sum(provider_usage.get(key, 0) for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")) if isinstance(provider_usage, dict) else None
+        completion = provider_usage.get("output_tokens") if isinstance(provider_usage, dict) else None
+        usage = {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion} if prompt is not None and completion is not None else None
+        reason = value.get('stop_reason') if isinstance(value, dict) else None
+        metadata.update(api_format='anthropic', provider_usage=provider_usage, usage=usage, provider_stop_reason=reason, finish_reason=reason)
+        if reason != "end_turn" or not isinstance(blocks, list):
+            raise IncompleteModelError(f"Anthropic model did not finish a complete message (stop_reason={reason!r})", content, metadata)
         value = {**value, "choices": [{"finish_reason": "stop", "message": {"content": content}}],
-                 "usage": {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}}
+                 "usage": usage}
     if not isinstance(value, dict) or not isinstance(value.get("choices"), list) or len(value["choices"]) != 1 or not isinstance(value["choices"][0], dict):
-        raise RuntimeError("Model response did not contain one complete choice")
+        raise IncompleteModelError("Model response did not contain one complete choice", '', metadata)
     choice = value["choices"][0]
     message = choice.get("message")
     content = message.get("content") if isinstance(message, dict) else None
+    metadata['finish_reason'] = choice.get('finish_reason')
     if choice.get("finish_reason") != "stop" or not isinstance(content, str):
-        raise RuntimeError(f"Model did not finish a complete text response (finish_reason={choice.get('finish_reason')!r}, "
-                           f"content_type={type(content).__name__}, reasoning_content_present={isinstance(message, dict) and bool(message.get('reasoning_content'))})")
-    metadata = {"requested_model": config["model"], "returned_model": value.get("model"),
-                    "response_id": value.get("id"), "trace_id": trace_id,
-                    "usage": value.get("usage"), "elapsed_seconds": elapsed_seconds,
-                    "started_at": started_at, "ended_at": ended_at,
-                    "finish_reason": choice.get("finish_reason")}
+        raise IncompleteModelError(f"Model did not finish a complete text response (finish_reason={choice.get('finish_reason')!r}, "
+                           f"content_type={type(content).__name__}, reasoning_content_present={isinstance(message, dict) and bool(message.get('reasoning_content'))})", content if isinstance(content, str) else '', metadata)
     if provider_usage is not None:
         metadata.update(api_format="anthropic", provider_usage=provider_usage)
     if body.get("response_format", {}).get("type") == "json_object" and body["messages"] != messages:

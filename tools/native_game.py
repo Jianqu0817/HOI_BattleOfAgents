@@ -2,11 +2,196 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 from pathlib import Path
 import re
 
 from native_rpc import process_creation_time, request
+import native_production_actions as lifecycle
+import native_production_backend as production_backend
+import native_production_active_naval_actions as active_naval
+
+
+MANAGEMENT_MODULES = {"research_focus": "native_research_focus_v2", "production": "native_production_v1", "politics": "native_politics_v2",
+                      "construction": "native_construction_v2", "decisions": "native_decisions_v5",
+                      "progression": "native_progression_v4", "construction_add": "native_construction_add_v5",
+                      "research_replace": "native_research_replace_v2", lifecycle.MODULE: lifecycle.OPERATION, active_naval.MODULE:active_naval.OPERATION}
+MANAGEMENT_FIELDS = {
+    **lifecycle.FIELDS,
+    **active_naval.FIELDS,
+    "research.select": {"slot_id", "expected_technology", "technology", "expected_date"},
+    "research.replace": {"slot_id", "expected_technology", "technology", "expected_date"},
+    "focus.select": {"expected_focus", "focus", "expected_date"},
+    "production.factories": {"line_handle", "expected_requested", "delta", "expected_date"},
+    "production.priority": {"line_handle", "expected_priority", "priority", "expected_date"},
+    "politics.law": {"expected_idea", "idea", "expected_pp_raw", "expected_cost_raw", "expected_date"},
+    "construction.priority": {"line_handle", "expected_priority", "priority", "expected_date"},
+    "construction.remove": {"line_handle", "expected_amount", "amount", "expected_date"},
+    "construction.enqueue_state": {"state_id", "building_type_id", "amount", "expected_date", "expected_queue_count", "expected_target_amount"},
+    "decision.select": {"decision", "expected_pp_raw", "expected_cost_raw", "expected_date"},
+    "focus.continuous.select": {"focus", "expected_regular_focus", "expected_continuous_focus", "expected_pp_raw", "expected_date"},
+    "focus.continuous.drop": {"expected_regular_focus", "expected_continuous_focus", "expected_pp_raw", "expected_date"},
+}
+
+
+def management_module(kind):
+    if kind in active_naval.FIELDS:return active_naval.MODULE
+    if kind in lifecycle.FIELDS: return lifecycle.MODULE
+    if kind == 'research.replace': return 'research_replace'
+    if kind == 'construction.enqueue_state': return 'construction_add'
+    if kind == 'decision.select': return 'decisions'
+    if kind in {'focus.continuous.select', 'focus.continuous.drop'}: return 'progression'
+    return "research_focus" if kind in ("research.select", "focus.select") else kind.split(".")[0]
+
+
+def management_ready(module, status):
+    return (isinstance(status, dict) and (status.get("operation") == MANAGEMENT_MODULES[module] or module==lifecycle.MODULE and status.get("operation")==production_backend.extended.OPERATION)
+            and (status.get("ready") is True and status.get("normal_command_queue") is True if module == "production" else
+                 status.get("ready") is True and status.get("abi_ready") is True and status.get("live_validated") is True
+                 and status.get("normal_command_queue") is True))
+
+
+def management_action_ready(kind, status):
+    if kind in active_naval.FIELDS:return management_ready(active_naval.MODULE,status) and status.get(active_naval.FEATURES[kind])is True
+    if kind in lifecycle.FIELDS:
+        return management_ready(lifecycle.MODULE, status) and status.get(lifecycle.FEATURES[kind]) is True
+    feature = {"research.select": "research_select", "research.replace": "research_replace", "focus.select": "focus_select", "production.factories": "factories_delta", "production.priority": "queue_priority", "politics.law": "law_replace",
+               "construction.priority": "construction_priority", "construction.remove": "construction_remove",
+               "decision.select": "ordinary_decision_select", "focus.continuous.select": "continuous_focus_set",
+               "focus.continuous.drop": "continuous_focus_drop", "construction.enqueue_state": "construction_enqueue"}[kind]
+    return management_ready(management_module(kind), status) and status.get(feature) is True
+
+
+def management_resources(kind, args):
+    if kind in active_naval.FIELDS:return [("production.lifecycle",None)]
+    if kind in lifecycle.FIELDS: return [('production.lifecycle', None)]
+    if kind == 'construction.enqueue_state': return [('construction.enqueue', None)]
+    if kind in {'focus.continuous.select', 'focus.continuous.drop'}: return [('focus.select', None), ('political_power', None)]
+    if kind == 'decision.select': return [(kind, None), ('political_power', None)]
+    if kind == 'politics.law': return [(kind, None), ('political_power', None)]
+    if kind in {"research.select", "research.replace"}: return [("research.select", args["slot_id"]), ("research.technology", args["technology"])]
+    if kind.startswith("production."): return [("production.line", int(args["line_handle"], 16)), ("production.order", None)] if kind == "production.priority" else [("production.line", int(args["line_handle"], 16))]
+    if kind.startswith("construction."): return [("construction.line", int(args["line_handle"], 16)), ("construction.order", None)] if kind == "construction.priority" else [("construction.line", int(args["line_handle"], 16))]
+    return [(kind, None)]
+
+
+MANAGEMENT_ORDER_CONSTRAINT = {
+    "before": "politics.law", "after": "focus.select",
+    "reason": "Selecting a focus can charge political power; execute the law against its sealed exact PP baseline first.",
+}
+CONSTRUCTION_ORDER_CONSTRAINT = {
+    "before": "construction.priority", "after": "construction.remove",
+    "reason": "Removing a queue line renumbers later priorities.",
+}
+DECISION_ORDER_CONSTRAINT = {
+    'before': 'decision.select', 'after': 'focus.select',
+    'reason': 'The decision binds exact political power; focus selection may charge it.',
+}
+
+
+def validate_management_order(kinds):
+    if any(kind in lifecycle.FIELDS or kind in active_naval.FIELDS for kind in kinds) and sum(k.startswith('production.') for k in kinds) > 1:
+        raise ValueError('a lifecycle action must be the only production action in its country batch; queue/model guards share one snapshot')
+    if 'construction.enqueue_state' in kinds and sum(k.startswith('construction.') for k in kinds) > 1:
+        raise ValueError('construction.enqueue_state must be the only construction action in its country batch: queue guards would become stale')
+    # Preserve the sealed order and arguments. A focus PP charge would stale the law guard.
+    if "politics.law" in kinds and "focus.select" in kinds and kinds.index("focus.select") < kinds.index("politics.law"):
+        raise ValueError("politics.law must precede focus.select: focus selection can change political power")
+    if "construction.priority" in kinds and "construction.remove" in kinds and kinds.index("construction.remove") < kinds.index("construction.priority"):
+        raise ValueError("construction.priority must precede construction.remove: removal renumbers priorities")
+    if 'decision.select' in kinds and 'focus.select' in kinds and kinds.index('focus.select') < kinds.index('decision.select'):
+        raise ValueError('decision.select must precede focus.select: focus selection can change political power')
+
+
+def management_snapshot(module, raw):
+    """Project new wire shapes once; keep established module snapshots unchanged."""
+    if module == active_naval.MODULE:return active_naval.snapshot(raw)
+    if module == lifecycle.MODULE: return production_backend.for_raw(raw).snapshot(raw)
+    state = raw.get('state', raw) if module == 'progression' else raw.get('snapshot', raw)
+    if module == 'construction_add' and state:
+        state = copy.deepcopy(state)
+        state['targets_complete'] = raw.get('targets_complete') is True
+        if 'catalog' in raw: state['buildings'] = copy.deepcopy(raw['catalog'].get('buildings', []))
+        return state
+    if module != 'decisions' or not state: return state
+    state = copy.deepcopy(state)
+    tag = state.get('tag', state.get('country'))
+    if state.get('country', tag) != tag:
+        raise ValueError('decision snapshot country aliases disagree')
+    state['country'] = tag
+    state['decisions'] = copy.deepcopy(raw['decisions'] if 'decisions' in raw else [raw['decision']])
+    return state
+
+
+def construction_target_amount(state, args):
+    """Sum the native building references, including merged queue lines."""
+    if state.get('targets_complete') is not True: raise ValueError('complete native construction targets are required')
+    total = 0
+    for row in state.get('lines', []):
+        ref = row.get('reference')
+        if ref and ref.get('location_kind') == 'state' and (ref.get('location_id'), ref.get('building_type_id'), ref.get('slot_id')) == (args['state_id'], args['building_type_id'], 0):
+            amount = row.get('amount_raw')
+            if type(amount) is not int or amount < 0: raise ValueError('unknown native construction amount')
+            total += amount
+    return total
+
+
+def management_payload(tag, kind, args, *, build=False, production_adapter=lifecycle):
+    if kind in active_naval.FIELDS:return active_naval.payload(tag,kind,args,build=build)
+    if kind in lifecycle.FIELDS: return production_adapter.payload(tag, kind, args, build=build)
+    if kind not in MANAGEMENT_FIELDS or set(args) != MANAGEMENT_FIELDS[kind]:
+        raise ValueError("wrong management action fields")
+    for key, value in args.items():
+        if kind == 'research.replace' and key in {'expected_technology', 'technology'}:
+            if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,200}', value) or value == '-': raise ValueError('replacement requires nonempty native technology IDs')
+        elif kind.startswith('focus.continuous.') and key in {'focus', 'expected_regular_focus', 'expected_continuous_focus'}:
+            if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,200}', value): raise ValueError('invalid continuous focus ID')
+            if key == 'focus' and value == '-': raise ValueError('continuous focus target is empty')
+        elif key == 'decision':
+            if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_.]{1,127}', value): raise ValueError('invalid native decision ID')
+        elif (kind == 'decision.select' or kind.startswith('focus.continuous.')) and key in {'expected_pp_raw', 'expected_cost_raw'}:
+            if type(value) is not int or not -(1 << 63) <= value < (1 << 63): raise ValueError('political-power/cost guards must be signed 64-bit integers')
+        elif key in {"expected_technology", "technology", "expected_focus", "focus", "expected_idea", "idea"}:
+            if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", value): raise ValueError("invalid engine ID")
+            if key in {"technology", "focus", "idea"} and value == "-": raise ValueError("target engine ID is empty")
+        elif key == "line_handle":
+            if not isinstance(value, str) or not re.fullmatch(r"0x[0-9a-fA-F]{1,16}", value) or int(value, 16) == 0: raise ValueError("invalid complete production handle")
+        elif type(value) is not int or not (-0x7fffffff <= value <= 0x7fffffffffffffff): raise ValueError("management values must be integers")
+        elif key not in {"delta", "expected_pp_raw", "expected_cost_raw"} and value < (1 if key == "expected_date" else 0): raise ValueError("invalid management value")
+    if kind == "production.factories" and (args["delta"] == 0 or args["expected_requested"] + args["delta"] < 0): raise ValueError("invalid factory delta")
+    if kind == "construction.remove" and not 0 < args["amount"] <= args["expected_amount"]:
+        raise ValueError("remove amount must be positive and no greater than the frozen queued amount")
+    if kind == 'construction.enqueue_state':
+        if args['amount'] != 1: raise ValueError('state construction currently permits exactly one building')
+        for key in ('state_id', 'building_type_id', 'expected_date'): NativeGame._positive(args[key])
+        for key in ('expected_queue_count', 'expected_target_amount'):
+            if args[key] > 0x7fffffff: raise ValueError('construction guard exceeds native integer range')
+    if kind == 'research.replace':
+        NativeGame._positive(args['expected_date'])
+        if not 0 <= args['slot_id'] < 64: raise ValueError('native research slot must be in 0..63')
+    stage = "build" if build else "post"
+    date = args["expected_date"]
+    if kind == 'construction.enqueue_state':
+        payload = f"construction_enqueue_state_{stage} {tag} {date} {args['expected_queue_count']} {args['expected_target_amount']} {args['state_id']} {args['building_type_id']} {args['amount']}"
+    elif kind.startswith('focus.continuous.'):
+        NativeGame._positive(date)
+        verb = 'set' if kind.endswith('.select') else 'drop'
+        payload = f"{verb}_{stage} {date} {tag} {args['expected_regular_focus']} {args['expected_continuous_focus']} {args['expected_pp_raw']}"
+        if verb == 'set': payload += ' ' + args['focus']
+    elif kind == 'decision.select':
+        NativeGame._positive(date)
+        payload = f"{stage} {tag} {date} {args['expected_pp_raw']} {args['expected_cost_raw']} {args['decision']}"
+    elif kind in {"research.select", "research.replace"}:
+        if kind == 'research.replace' and args['expected_technology'] == args['technology']: raise ValueError('replacement target is unchanged')
+        payload = f"{stage}_research{'_replace' if kind == 'research.replace' else ''} {date} {tag} {args['slot_id']} {args['expected_technology']} {args['technology']}"
+    elif kind == "focus.select": payload = f"{stage}_focus {date} {tag} {args['expected_focus']} {args['focus']}"
+    elif kind == "production.factories": payload = f"factories_{stage} {tag} {date} {args['line_handle']} {args['expected_requested']} {args['delta']}"
+    elif kind == "production.priority": payload = f"priority_{stage} {tag} {date} {args['line_handle']} {args['expected_priority']} {args['priority']}"
+    elif kind == "construction.priority": payload = f"construction_priority_{stage} {tag} {date} {args['line_handle']} {args['expected_priority']} {args['priority']}"
+    elif kind == "construction.remove": payload = f"construction_remove_{stage} {tag} {date} {args['line_handle']} {args['expected_amount']} {args['amount']}"
+    else: payload = f"law_{stage} {tag} {date} {args['expected_idea']} {args['idea']} {args['expected_pp_raw']} {args['expected_cost_raw']}"
+    return MANAGEMENT_MODULES[management_module(kind)], payload
 
 
 class NativeGame:
@@ -66,6 +251,19 @@ class NativeGame:
 
     def country_status(self, country: str, *, request_id: str) -> dict:
         return self.call("native_control_v1", "status " + self._country(country), request_id=request_id)
+
+    def registered_army_state(self, country: str, *, request_id: str) -> dict:
+        from native_army_organization import OPERATION_V7, HIERARCHY_OPERATION
+        return {'membership': self.call(OPERATION_V7, 'list ' + country, request_id=request_id + '.members'),
+                'hierarchy': self.call(HIERARCHY_OPERATION, 'list ' + country, request_id=request_id + '.groups')}
+
+    def organization_status(self, *, request_id: str) -> dict:
+        from native_organization_actions import OPERATION
+        return self.call(OPERATION, 'status', request_id=request_id)
+
+    def organization_state(self, country: str, *, request_id: str) -> dict:
+        from native_organization_actions import OPERATION
+        return self.call(OPERATION, 'list '+self._country(country), request_id=request_id)
 
     def control(self, expected: str, target: str, *, request_id: str) -> dict:
         return self.call("native_control_v1", f"tag {self._country(expected)} {self._country(target)}",
@@ -156,6 +354,50 @@ class NativeGame:
             raise ValueError("duplicate regions")
         return ",".join(map(str, values)) or "-"
 
+    def diplomacy_request_action(self, country, kind, args, *, request_id, construct_only=False,
+                                 native_diplomacy_send=False, native_diplomacy_reply=False):
+        import native_diplomacy_actions as actions
+        flags={'native_diplomacy_send':native_diplomacy_send,'native_diplomacy_reply':native_diplomacy_reply}
+        if kind not in actions.FIELDS or flags[actions.FLAGS[kind]] is not True:
+            raise ValueError('diplomacy write requires its separate explicit opt-in')
+        if not actions.ready(self.call(actions.OPERATION,'status',request_id=request_id+'.cap')):
+            raise RuntimeError('formal diplomacy request backend unavailable')
+        op,payload=actions.payload(country,kind,args,build=construct_only)
+        return self.call(op,payload,request_id=request_id)
+
+    def advisor_status(self, *, request_id):
+        from native_advisor_actions import OPERATION
+        return self.call(OPERATION, 'status', request_id=request_id)
+
+    def advisor_state(self, country, role, *, request_id):
+        from native_advisors import NativeAdvisors
+        from native_advisor_actions import OPERATION
+        return NativeAdvisors(self, operation=OPERATION).inspect(country, role=role, request_id=request_id)
+
+    def advisor_change(self, country, args, *, request_id, construct_only=False, native_advisors=False):
+        import native_advisor_actions as advisor
+        if native_advisors is not True: raise ValueError('advisor change requires explicit native_advisors')
+        if not advisor.ready(self.advisor_status(request_id=request_id+'.cap')):
+            raise RuntimeError('formal advisor backend is not ready')
+        op, payload = advisor.payload(country, advisor.KIND, args, build=construct_only)
+        return self.call(op, payload, request_id=request_id)
+
+    def trade_status(self, *, request_id, all_resources=False):
+        from native_trade_backend import for_plan, FLAG
+        adapter = for_plan({FLAG: all_resources})
+        return self.call(adapter.OPERATION, 'status', request_id=request_id)
+
+    def trade_state(self, country, own_native_index, *, request_id, all_resources=False):
+        from native_trade_backend import for_plan, FLAG
+        adapter = for_plan({FLAG: all_resources})
+        OPERATION, snapshot = adapter.OPERATION, adapter.snapshot
+        control = self.country_status(country, request_id=request_id + '.control')['state']
+        if control['country_index'] != own_native_index or control['played_index'] != own_native_index:
+            raise RuntimeError('trade native identity differs from the currently played country')
+        return snapshot({'snapshot': self.call(OPERATION, f'inspect {own_native_index}', request_id=request_id + '.inspect'),
+                         'candidates': self.call(OPERATION, f'{"all_candidates" if all_resources else "candidates"} {own_native_index}', request_id=request_id + '.candidates'),
+                         'country': country, 'paused': control['paused'], 'played': True})
+
     def units(self, country: str, *, request_id: str) -> dict:
         return self.call("native_move", "units " + self._country(country), request_id=request_id)
 
@@ -172,6 +414,113 @@ class NativeGame:
         operation = "build_unit" if construct_only else "post_unit"
         return self.call("native_move", f"{operation} {self._country(country)} {unit_id} {source} {target}",
                          request_id=request_id)
+
+    def army_stop(self, country: str, units: list[dict], expected_date: int, *, request_id: str,
+                  construct_only: bool = False) -> dict:
+        """Cancel 1..64 owned division orders with one vanilla queue command.
+
+        Each unit requires unit_id, source and expected_path. An accepted queue
+        receipt must be followed by observation; it is not a verified stop.
+        """
+        self._positive(expected_date)
+        if not isinstance(units, list) or not 1 <= len(units) <= 64:
+            raise ValueError("stop requires 1..64 guarded units")
+        rows, ids = [], set()
+        for unit in units:
+            if not isinstance(unit, dict) or set(unit) != {"unit_id", "source", "expected_path"}:
+                raise ValueError("stop unit needs unit_id, source and expected_path")
+            self._positive(unit["unit_id"]); self._positive(unit["source"])
+            if unit["unit_id"] in ids: raise ValueError("duplicate unit")
+            ids.add(unit["unit_id"])
+            rows.append(f"{unit['unit_id']} {unit['source']} {self._path_csv(unit['expected_path'])}")
+        action = "build_stop" if construct_only else "post_stop"
+        return self.call("native_army_v1", f"{action} {expected_date} {self._country(country)} " + " ".join(rows), request_id=request_id)
+
+    def army_replace(self, country: str, unit_id: int, source: int, expected_path: list[int],
+                     target: int, expected_date: int, *, request_id: str,
+                     construct_only: bool = False) -> dict:
+        """Replace an existing order through the normal move constructor/queue."""
+        for value in (unit_id, source, target, expected_date): self._positive(value)
+        if source == target: raise ValueError("use army_stop to cancel an order")
+        action = "build_replace" if construct_only else "post_replace"
+        return self.call("native_army_v1", f"{action} {expected_date} {self._country(country)} {unit_id} {source} {self._path_csv(expected_path)} {target}", request_id=request_id)
+
+    @staticmethod
+    def group_capabilities(native_status: dict) -> dict:
+        """Software batch availability requires the actually loaded native backend."""
+        if not (native_status.get("operation") == "native_army_v1" and native_status.get("ready") is True
+                and native_status.get("division_replace") is True):
+            raise RuntimeError("group redeployment needs the ready native_army_v1 backend")
+        return {"ready": True, "kind": "army.redeploy", "maximum_units": 12,
+                "backend": "journaled_native_army_v1", "atomic": False}
+
+    def army_redeploy(self, country: str, units: list[dict], target: int, expected_date: int, *,
+                      request_id: str, construct_only: bool = False) -> dict:
+        """Seal up to 64 explicit units, then post individually journaled orders.
+
+        All native constructions must pass before the first post. This is not
+        atomic: on rejection/unknown outcome, stop and reconcile the journal.
+        """
+        self._country(country); self._positive(target); self._positive(expected_date)
+        if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", request_id):
+            raise ValueError("batch request ID must contain 1..48 safe characters")
+        if not isinstance(units, list) or not 1 <= len(units) <= 64:
+            raise ValueError("redeployment requires 1..64 guarded units")
+        ids = set()
+        for unit in units:
+            if not isinstance(unit, dict) or set(unit) != {"unit_id", "source", "expected_path"}:
+                raise ValueError("redeployment unit needs unit_id, source and expected_path")
+            self._positive(unit["unit_id"]); self._positive(unit["source"]); self._path_csv(unit["expected_path"])
+            if unit["unit_id"] in ids or unit["source"] == target: raise ValueError("duplicate unit or target equals source")
+            ids.add(unit["unit_id"])
+        built = [self.army_replace(country, unit["unit_id"], unit["source"], unit["expected_path"], target, expected_date,
+                    request_id=f"{request_id}.build.{i:02d}", construct_only=True) for i, unit in enumerate(units)]
+        if any(row.get("constructed_verified") is not True for row in built):
+            raise RuntimeError("batch construction incomplete; no orders posted")
+        receipts = []
+        if not construct_only:
+            for i, unit in enumerate(units):
+                receipt = self.army_replace(country, unit["unit_id"], unit["source"], unit["expected_path"], target, expected_date,
+                            request_id=f"{request_id}.post.{i:02d}")
+                if receipt.get("queue_accepted") is not True or receipt.get("posted") is not True:
+                    raise RuntimeError("batch order rejected; reconcile individual request journals")
+                receipts.append({"unit_id": unit["unit_id"], "request_id": f"{request_id}.post.{i:02d}", "receipt": receipt})
+        return {"ok": True, "kind": "native_army_redeployment_batch", "constructed_count": len(built),
+                "posted_count": len(receipts), "effect_verified": False, "atomic": False, "orders": receipts}
+
+    def army_transport(self, country: str, unit_id: int, source: int, target: int, expected_date: int, *,
+                       request_id: str, construct_only: bool = False) -> dict:
+        """Request normal port-to-port transport, with no existing movement path."""
+        for value in (unit_id, source, target, expected_date): self._positive(value)
+        if source == target: raise ValueError("source equals target")
+        action = "build_transport" if construct_only else "post_transport"
+        return self.call("native_army_v1", f"{action} {expected_date} {self._country(country)} {unit_id} {source} - {target}", request_id=request_id)
+
+    @classmethod
+    def _path_csv(cls, values: list[int]) -> str:
+        if not isinstance(values, list) or len(values) > 8192:
+            raise ValueError("path must be a list of at most 8192 province IDs")
+        for value in values: cls._positive(value)
+        return ",".join(map(str, values)) or "-"
+
+    def management_status(self, module: str, *, request_id: str) -> dict:
+        return self.call(MANAGEMENT_MODULES[module], "status", request_id=request_id)
+
+    def management_state(self, module: str, country: str, *, request_id: str) -> dict:
+        verb = 'line_targets' if module == 'construction_add' else ("inspect" if module in {"research_focus", "progression", "research_replace"} else "list")
+        result = self.call(MANAGEMENT_MODULES[module], f"{verb} {self._country(country)}", request_id=request_id)
+        if module == lifecycle.MODULE:
+            result['catalog'] = self.call(lifecycle.OPERATION, 'models ' + self._country(country), request_id=request_id + '.models')
+        return result
+
+    def management_action(self, country: str, kind: str, args: dict, *, request_id: str,
+                          construct_only: bool = False, enable_management_actions: bool = False) -> dict:
+        if not enable_management_actions:
+            raise ValueError("management actions require explicit enable_management_actions")
+        op, payload = management_payload(self._country(country), kind, args, build=construct_only)
+        capability = self.management_status(management_module(kind), request_id=request_id + ".cap")
+        if not management_action_ready(kind, capability): raise RuntimeError("management backend is not live ready for this action")
+        return self.call(op, payload, request_id=request_id)
 
     @staticmethod
     def _country(value: str) -> str:
@@ -245,10 +594,47 @@ def main():
         action.add_argument("country")
         for field in ("unit_id", "source", "target"):
             action.add_argument(field, type=int)
+    stop = sub.add_parser("army-stop")
+    stop.add_argument("country")
+    stop.add_argument("expected_date", type=int)
+    stop.add_argument("units", type=json.loads, help='JSON [{"unit_id":1098,"source":611,"expected_path":[778]}]')
+    stop.add_argument("--construct-only", action="store_true")
+    replace = sub.add_parser("army-replace")
+    replace.add_argument("country")
+    for field in ("expected_date", "unit_id", "source", "target"): replace.add_argument(field, type=int)
+    replace.add_argument("expected_path", type=json.loads)
+    replace.add_argument("--construct-only", action="store_true")
+    transport = sub.add_parser("army-transport")
+    transport.add_argument("country")
+    for field in ("expected_date", "unit_id", "source", "target"): transport.add_argument(field, type=int)
+    transport.add_argument("--construct-only", action="store_true")
+    redeploy = sub.add_parser("army-redeploy")
+    redeploy.add_argument("country")
+    redeploy.add_argument("expected_date", type=int)
+    redeploy.add_argument("target", type=int)
+    redeploy.add_argument("units", type=json.loads)
+    redeploy.add_argument("--construct-only", action="store_true")
+    for command in ("management-status", "management-state", "management-action"):
+        action = sub.add_parser(command)
+        action.add_argument("module", choices=MANAGEMENT_MODULES)
+        if command != "management-status": action.add_argument("country")
+        if command == "management-action":
+            action.add_argument("kind", choices=MANAGEMENT_FIELDS)
+            action.add_argument("args", type=json.loads)
+            action.add_argument("--construct-only", action="store_true")
+            action.add_argument("--enable-management-actions", action="store_true")
     args = parser.parse_args()
     game = NativeGame(args.pid, args.journal)
     kwargs = {"request_id": args.request_id}
-    if args.command == "status":
+    if args.command == "management-status":
+        result = game.management_status(args.module, **kwargs)
+    elif args.command == "management-state":
+        result = game.management_state(args.module, args.country, **kwargs)
+    elif args.command == "management-action":
+        if management_module(args.kind) != args.module: parser.error("kind does not belong to module")
+        result = game.management_action(args.country, args.kind, args.args, construct_only=args.construct_only,
+                                        enable_management_actions=args.enable_management_actions, **kwargs)
+    elif args.command == "status":
         result = game.status(**kwargs)
     elif args.command == "clock":
         result = game.clock(**kwargs)
@@ -283,6 +669,17 @@ def main():
     elif args.command == "navy-regions":
         result = game.navy_regions(args.country, args.task_force_id, args.expected, args.target,
                                    construct_only=args.construct_only, **kwargs)
+    elif args.command == "army-stop":
+        result = game.army_stop(args.country, args.units, args.expected_date, construct_only=args.construct_only, **kwargs)
+    elif args.command == "army-replace":
+        result = game.army_replace(args.country, args.unit_id, args.source, args.expected_path, args.target,
+                                   args.expected_date, construct_only=args.construct_only, **kwargs)
+    elif args.command == "army-transport":
+        result = game.army_transport(args.country, args.unit_id, args.source, args.target,
+                                     args.expected_date, construct_only=args.construct_only, **kwargs)
+    elif args.command == "army-redeploy":
+        result = game.army_redeploy(args.country, args.units, args.target,
+                                    args.expected_date, construct_only=args.construct_only, **kwargs)
     elif args.command == "units":
         result = game.units(args.country, **kwargs)
     elif args.command == "inspect":

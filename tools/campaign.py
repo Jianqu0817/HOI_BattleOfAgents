@@ -31,11 +31,15 @@ def load_config(path):
     if "base_config" in config:
         config = {**read(resolve(config.pop("base_config"))), **config}
     tags = countries_from(config)
+    from show_context import validate_calendar
+    validate_calendar(config)
     for key, low, high in (("step_hours", 1, 360), ("turn_limit", 1, 100), ("action_limit", 1, 6), ("communication_rounds", 1, 3)):
         if type(config.get(key)) is not int or not low <= config[key] <= high:
             raise ValueError(f"{key} 必须在 {low}–{high} 之间")
     config["model"] = read(resolve(config["model_config"]))
     show = config.setdefault("show", {})
+    from active_player import settings as active_player_settings
+    active_player_settings(show)
     show.update(enabled=True, step_hours=config["step_hours"], action_limit=config["action_limit"])
     for key in ("common_rules", "guide"):
         if show.get(key + "_file"):
@@ -82,12 +86,32 @@ def load_config(path):
                     or not isinstance(cue, str) or not 0 < len(cue.strip()) <= 600 for turn, cue in cues.items()):
                 raise ValueError("public_host_cues requires turn numbers and short public hosting directions")
             show["public_host_cues"] = cues
-    if show.get("table_host") and (not show.get("strict_public_context") or config["communication_rounds"] != 2
+    if show.get("micro_diplomacy") and config["communication_rounds"] != 3:
+        raise ValueError("micro_diplomacy requires communication_rounds=3")
+    host_rounds = (2, 3) if show.get("micro_diplomacy") else (2,)
+    if show.get("table_host") and (not show.get("strict_public_context") or config["communication_rounds"] not in host_rounds
                                     or not config.get("performance", {}).get("enabled")
                                     or not config["performance"].get("public_host", True)):
-        raise ValueError("Table host requires a public performance and two public rounds")
+        raise ValueError("Table host requires public performance and two rounds (or opted-in three-round micro diplomacy)")
+    for key in ("turn_agenda", "publish_activity_counts"):
+        if key in show and type(show[key]) is not bool:
+            raise ValueError(key + " must be boolean")
+    if show.get("turn_agenda") and not show.get("active_player_tools"):
+        raise ValueError("turn_agenda requires active_player_tools")
+    if show.get("publish_activity_counts"):
+        rules += "\n本场每轮公开已确认、尝试与未确认的新操作数量及接口/资格问题数；只公布聚合数量，不公布对象、位置、方向或密令内容。"
     if "clock_policy" in config:
         rules = rules.replace(f"每回合{config['step_hours']}游戏小时", "每回合使用当轮公布的共同时间预算，重要事件可提前暂停")
+    if config.get('native_ending') is not None:
+        from native_campaign_ending import validate_ending, ending_rules
+        ending = validate_ending(config['native_ending'], participants=tags,
+                                 public_countries=config.get('observer_countries', ()))
+        rules = rules.replace(f"本场固定运行{config['turn_limit']}个回合", f"本场最多运行{config['turn_limit']}个回合")
+        rules = rules.replace(f"每回合{config['step_hours']}游戏小时",
+                              f"每回合至多{config['step_hours']}游戏小时，以当轮公布的共同时间预算为准")
+        if config.get('scenario'):
+            rules = rules.replace('》持续', '》至多持续')
+        rules += ending_rules(ending)
     show["common_rules"] = show.get("common_rules", "") + rules
     from production import configure_character_show
     configure_character_show(config)
@@ -220,6 +244,9 @@ def key_envs(config):
               *({**config["model"], **model} for model in config["show"]["models"].values())]
     if config.get("model_commentary", True):
         models.append(config["commentary_model"])
+    coach = config.get("show", {}).get("strategy_coach", {})
+    if isinstance(coach, dict) and coach.get("enabled"):
+        models.append(read(resolve(coach["model_config"])))
     return sorted({model["api_key_env"] for model in models})
 
 
@@ -288,9 +315,22 @@ def model_usage(trial):
     commentary = trial / "audience_commentary/model_call.json"
     if commentary.exists():
         paths.append(commentary)
-    totals = {"calls": len(paths), "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "calls_without_usage": 0}
-    for path in paths:
-        usage = read(path).get("metadata", {}).get("usage")
+    records = [read(path) for path in paths]
+    # Event decisions are real owner-model calls, while proven passive notices
+    # use the same durable format without invoking a provider.
+    records.extend(record for path in (trial / 'native_event_reviews').glob('*/*/model.json')
+                   if (record := read(path)).get('mode') == 'owner_model'
+                   and ('response' in record or 'error' in record))
+    # Historical records have no marker and retain their original count. V6
+    # derived decision/query projections explicitly declare that they are not
+    # provider calls, even when they carry source metadata for audit.
+    calls = [record for record in records if record.get("actual_model_call") is not False]
+    totals = {"calls": len(calls), "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "calls_without_usage": 0}
+    for record in calls:
+        usage = record.get("metadata", {}).get("usage")
+        if not isinstance(usage, dict) and record.get('mode') == 'owner_model':
+            # An incomplete/invalid response can still carry a real usage receipt.
+            usage = record.get('error', {}).get('metadata', {}).get('usage')
         if not isinstance(usage, dict) or type(usage.get("total_tokens")) is not int:
             totals["calls_without_usage"] += 1
             continue

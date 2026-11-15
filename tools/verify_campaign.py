@@ -351,6 +351,9 @@ def audit_turn(audit, root, campaign_dir, config, entry):
     if decisions is None or public is None:
         return
     calls = {path.stem: audit.read(path) for path in (trial / "model_calls").glob("*.json")}
+    from public_floor_audit import audit_public_floor, is_pass
+    optional = config["show"].get("optional_public_speech") is True
+    held = audit_public_floor(audit, trial, config["show"], decisions, public, calls, tags, config["communication_rounds"], prefix)
     intents, initial, requests, public_times, intent_times, execution_times = {}, [], {}, [], [], []
     for tag in tags:
         if config["show"].get("intents", True):
@@ -359,7 +362,7 @@ def audit_turn(audit, root, campaign_dir, config, entry):
         if initial_call:
             initial.append(initial_call["response"])
         required = ["private_" + tag, "decision_" + tag]
-        required += ["diplomacy" + ("_" + str(number) if number > 1 else "") + "_" + tag for number in range(1, config["communication_rounds"] + 1)]
+        required += ["diplomacy" + ("_" + str(number) if number > 1 else "") + "_" + tag for number in held]
         if config["show"].get("intents", True):
             required.append("intent_" + tag)
         for label in required:
@@ -380,7 +383,8 @@ def audit_turn(audit, root, campaign_dir, config, entry):
     audit.add(prefix + ":canonical_private_messages", private_file == all_private)
     commitment_file = audit.read(trial / "commitments.json", prefix + ":commitments")
     audit.add(prefix + ":literal_commitment_ledger", commitment_file == ledger(public, all_private, first["turn_id"]))
-    audit.add(prefix + ":public_round_membership", all(sum(row["country"] == tag and row["round"] == number for row in public) == 1
+    if not optional:
+        audit.add(prefix + ":public_round_membership", all(sum(row["country"] == tag and row["round"] == number for row in public) == 1
               for tag in tags for number in range(1, config["communication_rounds"] + 1)) and len(public) == len(tags) * config["communication_rounds"])
     for tag in tags:
         request = audit.read(trial / "private_decisions" / (tag + ".json"), prefix + ":sealed:" + tag)
@@ -419,7 +423,7 @@ def audit_turn(audit, root, campaign_dir, config, entry):
             number = 1 if label == "diplomacy_" + tag else int(label.split("_")[1])
             audit.add(prefix + ":synchronous:" + label, payload["public_diplomacy"] == [row for row in public if row["round"] < number])
             rows = [row for row in public if row["country"] == tag and row["round"] == number]
-            audit.add(prefix + ":original_public_response:" + label, len(rows) == 1 and {key: value for key, value in rows[0].items() if key != "round"} == record["response"])
+            audit.add(prefix + ":original_public_response:" + label, (rows == [] if optional and is_pass(record.get("response"), tag) else len(rows) == 1 and {key: value for key, value in rows[0].items() if key != "round"} == record["response"]))
             if start:
                 public_times.append(start)
         elif label.startswith("intent_"):

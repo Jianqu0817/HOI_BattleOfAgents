@@ -9,9 +9,36 @@ from test_native_turn import FakeGame, plan
 
 
 class ResumeTests(unittest.TestCase):
-    def interrupted(self, directory):
+    def test_confirmed_inventory_save_is_not_replayed_and_forged_ack_stops(self):
+        for valid in (True, False):
+            with self.subTest(valid=valid), tempfile.TemporaryDirectory() as folder:
+                game, candidate, output, gate, options, original = self.interrupted(Path(folder))
+                facts_path = output / 'audience_facts.jsonl'
+                facts = [json.loads(line) for line in facts_path.read_text(encoding='utf-8').splitlines()]
+                run_id = original['run_id']
+                sequence = max(int(row['request_id'].split('.')[1]) for row in facts if row['event'] == 'intent') + 1
+                rid = f'{run_id}.{sequence:05d}.template_inventory_save'
+                basename = 'iron_template_' + run_id + '_' + str(sequence - 1)
+                facts.extend([dict(event='intent', request_id=rid, operation='native_control_v1',
+                                   payload='save ' + basename, mutation=True),
+                              dict(event='receipt', request_id=rid, operation='native_control_v1',
+                                   result={'ok': True, 'kind': 'native_save_ack',
+                                           'basename': basename if valid else 'different'})])
+                facts_path.write_text(''.join(json.dumps(row) + '\n' for row in facts), encoding='utf-8')
+                gate['pending'] = False
+                before = list(game.calls)
+                if valid:
+                    result = NativeTurn(game, candidate, output, **options).resume_interrupted()
+                    self.assertEqual(result['status'], 'completed')
+                    self.assertFalse(any('save ' + basename == row[1] for row in game.calls[len(before):]))
+                else:
+                    with self.assertRaisesRegex(RuntimeError, 'unexpected mutation'):
+                        NativeTurn(game, candidate, output, **options).resume_interrupted()
+                    self.assertFalse(any(row[0] == 'native_clock_v1' and row[1].startswith('step ') for row in game.calls[len(before):]))
+
+    def interrupted(self, directory, *, step_hours=13):
         game, candidate = FakeGame(), plan()
-        candidate["step_hours"] = 13
+        candidate["step_hours"] = step_hours
         initial_date = game.date
         gate = {"pending": True, "unknown": False}
 
@@ -28,8 +55,20 @@ class ResumeTests(unittest.TestCase):
         options = dict(event_provider=pending, trajectory_provider=trajectory, poll_interval=0)
         result = NativeTurn(game, candidate, output, **options).run()
         self.assertEqual(result["status"], "interrupted")
-        self.assertEqual(result["clock_interruption"]["remaining_budget_hours"], 7)
+        self.assertEqual(result["clock_interruption"]["remaining_budget_hours"], step_hours - 6)
         return game, candidate, output, gate, options, result
+
+    def test_event_at_exact_budget_end_finishes_without_another_clock_step(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game, candidate, output, gate, options, interrupted = self.interrupted(folder, step_hours=6)
+            self.assertEqual(interrupted['clock_interruption']['remaining_budget_hours'], 0)
+            gate['pending'] = False
+            before = len(game.calls)
+            result = NativeTurn(game, candidate, output, **options).resume_interrupted()
+            self.assertEqual(result['status'], 'completed')
+            self.assertEqual(result['step_hours'], 6)
+            self.assertFalse(any(op == 'native_clock_v1' and payload.startswith('step ')
+                                 for op, payload, _ in game.calls[before:]))
 
     @staticmethod
     def facts(output):

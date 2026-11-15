@@ -69,7 +69,7 @@ def preview_loop(path, directory, scene, stop):
             client.close()
 
 
-def record(name, config_path, pid, save_dir, obs_config, *, resume=False, through_turn=50, switch_model=None):
+def record(name, config_path, pid, save_dir, obs_config, *, resume=False, through_turn=50, switch_model=None, before_turn=None, after_campaign=None, switch_reason=None, on_clock_boundary=None):
     if switch_model is not None:
         if not resume:
             raise ValueError("Recording model switches require --resume")
@@ -94,9 +94,14 @@ def record(name, config_path, pid, save_dir, obs_config, *, resume=False, throug
         previous_path = directory / "recording.json"
         if previous_path.is_file():
             previous = json.loads(previous_path.read_text(encoding="utf-8"))
-            if previous.get("ended_at") and previous.get("output_path") and not previous.get("active"):
+            if previous.get("ended_at") and not previous.get("active"):
                 stamp = datetime.fromisoformat(previous["ended_at"]).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
                 write_json(directory / ("recording.segment." + stamp + ".json"), previous)
+            elif previous.get("started_at"):
+                # A degraded or hard-killed receipt: preserve it instead of letting the
+                # new session's state overwrite the only record of that footage.
+                stamp = datetime.fromisoformat(previous["started_at"]).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+                write_json(directory / ("recording.segment." + stamp + ".json"), {**previous, "stale_receipt": True})
         output = ROOT / "recordings" / name
         output.mkdir(parents=True, exist_ok=True)
         client.call("SetRecordDirectory", {"recordDirectory": str(output)})
@@ -114,9 +119,15 @@ def record(name, config_path, pid, save_dir, obs_config, *, resume=False, throug
             write_json(directory / "recording.json", state)
             if not current["outputActive"] or current.get("outputPaused"):
                 raise RuntimeError("Recording stopped or paused; no new campaign turn was started")
+            if before_turn is not None:
+                before_turn(index)
 
         result = run_campaign(name, config_path, pid, save_dir, resume=resume, through_turn=through_turn,
-                              before_turn=require_recording, switch_model=switch_model)
+                              before_turn=require_recording, switch_model=switch_model,
+                              **({'on_clock_boundary':on_clock_boundary} if on_clock_boundary is not None else {}),
+                              **({'switch_reason': switch_reason} if switch_reason is not None else {}))
+        if after_campaign is not None:
+            after_campaign(result)
         state["status"] = "本轮录制完成" if result["status"] == "completed" else "阶段录制完成"
         return result
     except Exception as error:
@@ -128,9 +139,28 @@ def record(name, config_path, pid, save_dir, obs_config, *, resume=False, throug
             recorder.join(timeout=12)
         try:
             if started:
-                response = client.call("StopRecord")
-                state.update(active=False, output_path=response.get("outputPath"), ended_at=now(),
-                             elapsed_seconds=round(time.monotonic() - start, 3))
+                try:
+                    current = client.call("GetRecordStatus")
+                    if current.get("outputActive"):
+                        try:
+                            response = client.call("StopRecord")
+                            state.update(active=False, output_path=response.get("outputPath"), ended_at=now(),
+                                         elapsed_seconds=round(time.monotonic() - start, 3))
+                        except Exception as stop_error:
+                            # Independent read-back: never claim a stopped recording while OBS
+                            # may still be writing, and keep the receipt reconcilable.
+                            recheck = client.call("GetRecordStatus")
+                            still_active = bool(recheck.get("outputActive"))
+                            state.update(active=still_active, ended_at=now(), stop_error=str(stop_error),
+                                         stop_note="OBS still recording after a failed StopRecord" if still_active
+                                                   else "StopRecord failed but OBS reported the recording already inactive")
+                    else:
+                        # OBS may have stopped on its own; a 501 here must not mask
+                        # the campaign error that triggered this cleanup.
+                        state.update(active=False, ended_at=now(),
+                                     stop_note="OBS recording was already inactive at cleanup; output path unknown")
+                except Exception as stop_error:
+                    state.update(active=False, outcome_unknown=True, stop_error=str(stop_error))
         finally:
             write_json(directory / ("recording.json" if started else "recording_start_error.json"), state)
             client.close()

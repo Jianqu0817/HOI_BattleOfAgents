@@ -1,0 +1,556 @@
+{
+  "source": "Root normal native_battle_unit_modifiers_v1 reads raw60793850",
+  "native": {
+    "ITA": {
+      "ok": true,
+      "schema": "iron.native-own-battle-unit-modifiers.v1",
+      "country": "ITA",
+      "date_raw": 60793850,
+      "paused": true,
+      "scope": "played_country_own_participating_units_only",
+      "fixed_point_scale": 100000,
+      "source": "normal_unit_combat_tooltip_cached_modifier_rows",
+      "units": [
+        {
+          "unit_handle": "0x44200000033",
+          "battle_handle": "0xdf10000003e",
+          "province_id": 770,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": null
+          }
+        },
+        {
+          "unit_handle": "0x44300000033",
+          "battle_handle": "0xdf10000003e",
+          "province_id": 770,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": null
+          }
+        },
+        {
+          "unit_handle": "0x44400000033",
+          "battle_handle": "0xdd50000003e",
+          "province_id": 11891,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": null
+          }
+        },
+        {
+          "unit_handle": "0x44500000033",
+          "battle_handle": "0xdd50000003e",
+          "province_id": 11891,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": null
+          }
+        },
+        {
+          "unit_handle": "0x44600000033",
+          "battle_handle": "0xdd50000003e",
+          "province_id": 11891,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": null
+          }
+        },
+        {
+          "unit_handle": "0x44700000033",
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": 10000,
+              "defence_delta_raw": 10000
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5223,
+              "defence_delta_raw": -2238
+            }
+          }
+        },
+        {
+          "unit_handle": "0x44b00000033",
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "role": "attacker",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": -50000,
+              "defence_delta_raw": -50000
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5979,
+              "defence_delta_raw": -15545
+            }
+          }
+        },
+        {
+          "unit_handle": "0x44d00000033",
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "role": "attacker",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": -50000,
+              "defence_delta_raw": -50000
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5979,
+              "defence_delta_raw": -15546
+            }
+          }
+        },
+        {
+          "unit_handle": "0x44f00000033",
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "role": "attacker",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": -60000,
+              "defence_delta_raw": -60000
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5980,
+              "defence_delta_raw": -15549
+            }
+          }
+        },
+        {
+          "unit_handle": "0x45100000033",
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "role": "attacker",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": -58571,
+              "defence_delta_raw": -58571
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5979,
+              "defence_delta_raw": -15545
+            }
+          }
+        },
+        {
+          "unit_handle": "0x45200000033",
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "role": "attacker",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": -58571,
+              "defence_delta_raw": -58571
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5979,
+              "defence_delta_raw": -15545
+            }
+          }
+        },
+        {
+          "unit_handle": "0x45800000033",
+          "battle_handle": "0xddf0000003e",
+          "province_id": 7912,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -22681,
+              "defence_delta_raw": -9720
+            }
+          }
+        },
+        {
+          "unit_handle": "0x45d00000033",
+          "battle_handle": "0xddf0000003e",
+          "province_id": 7912,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -22683,
+              "defence_delta_raw": -9721
+            }
+          }
+        },
+        {
+          "unit_handle": "0x257e00001269",
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "role": "attacker",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": -50000,
+              "defence_delta_raw": -50000
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5979,
+              "defence_delta_raw": -15545
+            }
+          }
+        },
+        {
+          "unit_handle": "0x238a00001269",
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "role": "attacker",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": -50000,
+              "defence_delta_raw": -50000
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5979,
+              "defence_delta_raw": -15546
+            }
+          }
+        },
+        {
+          "unit_handle": "0x22f000001269",
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "role": "attacker",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": -50000,
+              "defence_delta_raw": -50000
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5979,
+              "defence_delta_raw": -15546
+            }
+          }
+        },
+        {
+          "unit_handle": "0x213300001269",
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "role": "attacker",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": -50000,
+              "defence_delta_raw": -50000
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5979,
+              "defence_delta_raw": -15545
+            }
+          }
+        },
+        {
+          "unit_handle": "0x268100001269",
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5223,
+              "defence_delta_raw": -2238
+            }
+          }
+        },
+        {
+          "unit_handle": "0x264000001269",
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5223,
+              "defence_delta_raw": -2238
+            }
+          }
+        },
+        {
+          "unit_handle": "0xf6300001269",
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5223,
+              "defence_delta_raw": -2238
+            }
+          }
+        },
+        {
+          "unit_handle": "0xf6700001269",
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -4908,
+              "defence_delta_raw": -2103
+            }
+          }
+        },
+        {
+          "unit_handle": "0x121b00001269",
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5223,
+              "defence_delta_raw": -2238
+            }
+          }
+        },
+        {
+          "unit_handle": "0x12ac00001269",
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5223,
+              "defence_delta_raw": -2238
+            }
+          }
+        },
+        {
+          "unit_handle": "0x12e800001269",
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5223,
+              "defence_delta_raw": -2238
+            }
+          }
+        },
+        {
+          "unit_handle": "0x15ea00001269",
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5223,
+              "defence_delta_raw": -2238
+            }
+          }
+        },
+        {
+          "unit_handle": "0x160100001269",
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5223,
+              "defence_delta_raw": -2238
+            }
+          }
+        },
+        {
+          "unit_handle": "0x160800001269",
+          "battle_handle": "0xdea0000003e",
+          "province_id": 9738,
+          "role": "defender",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": null,
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5223,
+              "defence_delta_raw": -2238
+            }
+          }
+        },
+        {
+          "unit_handle": "0x2cbd00001269",
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "role": "attacker",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": -50000,
+              "defence_delta_raw": -50000
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5979,
+              "defence_delta_raw": -15546
+            }
+          }
+        },
+        {
+          "unit_handle": "0x312f00001269",
+          "battle_handle": "0xd6c0000003e",
+          "province_id": 778,
+          "role": "attacker",
+          "cache_attribution": "single_current_battle",
+          "modifiers": {
+            "weather": null,
+            "terrain": {
+              "engine_modifier_id": 27,
+              "key": "BM_TERRAIN",
+              "attack_delta_raw": -50000,
+              "defence_delta_raw": -50000
+            },
+            "supply": {
+              "engine_modifier_id": 17,
+              "key": "BM_SUPPLY",
+              "attack_delta_raw": -5979,
+              "defence_delta_raw": -15545
+            }
+          }
+        }
+      ]
+    },
+    "GER": {
+      "ok": true,
+      "schema": "iron.native-own-battle-unit-modifiers.v1",
+      "country": "GER",
+      "date_raw": 60793850,
+      "paused": true,
+      "scope": "played_country_own_participating_units_only",
+      "fixed_point_scale": 100000,
+      "source": "normal_unit_combat_tooltip_cached_modifier_rows",
+      "units": []
+    }
+  }
+}

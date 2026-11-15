@@ -229,3 +229,113 @@ std::string command_move(std::uintptr_t base, std::string_view payload) {
     return out.str();
 }
 }
+// Guarded army orders use the same native constructors and queue as the game UI.
+// All expected fields are checked on the main thread before allocation/posting.
+namespace iron {
+std::string command_army(std::uintptr_t base, std::string_view payload) {
+    const auto words = split(payload);
+    const bool stop = !words.empty() && (words[0] == "build_stop" || words[0] == "post_stop");
+    const bool transport = !words.empty() && (words[0] == "build_transport" || words[0] == "post_transport");
+    const bool replace = !words.empty() && (words[0] == "build_replace" || words[0] == "post_replace" || transport);
+    const bool post = !words.empty() && words[0].starts_with("post_");
+    if ((!stop && !replace) || (replace ? words.size() != 7 : words.size() < 6 || (words.size() - 3) % 3 || words.size() > 195))
+        return error("expected build/post_stop DATE TAG [ID SOURCE PATH]... or build/post_replace DATE TAG ID SOURCE PATH TARGET");
+    std::uint64_t date{};
+    if (!number(words[1], date, 10) || date > INT32_MAX) return error("invalid expected date");
+    std::uintptr_t state{}, idler{}, idler_vtable{};
+    int actual_date{}; unsigned char paused{};
+    if (!read(base + 0x33dd6b0, state) || !state || !read(state + 0x468, actual_date) ||
+        !read(base + 0x33ddb08, idler) || !idler || !read(idler, idler_vtable) || idler_vtable != base + kIdlerVtable ||
+        !read(idler + 0x6c1, paused) || paused != 1 || actual_date != static_cast<int>(date))
+        return error("expected paused date changed or unavailable");
+    std::vector<std::uintptr_t> owned, selected;
+    std::vector<Snapshot> before;
+    if (!own_armies(base, words[2], owned)) return error("tag is not the current played country or army table unavailable");
+    const std::size_t requested = replace ? 1 : (words.size() - 3) / 3;
+    for (std::size_t i = 0; i < requested; ++i) {
+        std::uint64_t id{}, source{};
+        if (!number(words[3 + i*3], id, 10) || !id || id > UINT32_MAX ||
+            !number(words[4 + i*3], source, 10) || !source || source > 1000000) return error("invalid unit or source");
+        std::vector<int> expected;
+        auto path = words[5 + i*3];
+        if (path != "-") {
+            while (!path.empty()) {
+                const auto comma = path.find(','); std::uint64_t province{};
+                if (!number(path.substr(0, comma), province, 10) || !province || province > 1000000 || expected.size() >= 8192)
+                    return error("invalid expected path");
+                expected.push_back(static_cast<int>(province));
+                if (comma == path.npos) break;
+                path.remove_prefix(comma + 1); if (path.empty()) return error("invalid expected path");
+            }
+        }
+        bool found = false;
+        for (auto army : owned) {
+            Snapshot current;
+            if (!snapshot(base, army, current)) return error("owned division snapshot unavailable");
+            if (static_cast<std::uint32_t>(current.handle >> 32) != id) continue;
+            // The low 32 bits select the engine handle registry and are not a
+            // fixed CArmy kind: newly trained armies use the dynamic registry.
+            using ResolveHandle = void* (__fastcall*)(const std::uint64_t*);
+            const auto resolved = reinterpret_cast<std::uintptr_t>(reinterpret_cast<ResolveHandle>(base + 0x2284870)(&current.handle));
+            if (resolved != army + 0x10) return error("complete division handle no longer resolves to owned army");
+            if (current.province != static_cast<int>(source) || current.path != expected)
+                return error("division source or expected path changed");
+            for (auto existing : selected) if (existing == army) return error("duplicate unit");
+            selected.push_back(army); before.push_back(current); found = true; break;
+        }
+        if (!found) return error("unit is not owned by the current played country");
+    }
+    std::uint64_t target{};
+    if (replace && (!number(words[6], target, 10) || !target || target > 1000000 || target == static_cast<std::uint64_t>(before[0].province)))
+        return error("invalid replacement target");
+    auto queue = reinterpret_cast<GetQueue>(base + kGetQueue)(reinterpret_cast<void*>(idler));
+    if (!queue) return error("command queue unavailable");
+    if (transport && !before[0].path.empty()) return error("stop existing orders before transport");
+    auto command = reinterpret_cast<Allocate>(base + kNew)(stop ? 0x48 : transport ? 0x58 : 0x88);
+    if (!command) return error("game allocator returned null");
+    std::uintptr_t destructor{};
+    bool verified{};
+    const auto address = reinterpret_cast<std::uintptr_t>(command);
+    if (stop) {
+        // CPdxArray<CArmy*> layout is read by the vanilla multi-unit ctor.
+        struct ArmyArray { std::uintptr_t* data; int capacity; int count; void* allocator; };
+        ArmyArray armies{selected.data(), static_cast<int>(selected.size()), static_cast<int>(selected.size()), nullptr};
+        using CancelCtor = void* (__fastcall*)(void*, const ArmyArray*);
+        reinterpret_cast<CancelCtor>(base + 0x13f6030)(command, &armies);
+        std::uintptr_t vtable{}, handles{}; int capacity{}, count{}; unsigned char flag{};
+        verified = read(address, vtable) && vtable == base + 0x2a2d020 &&
+            read(address + 0x28, handles) && handles && read(address + 0x30, capacity) &&
+            read(address + 0x34, count) && count == static_cast<int>(selected.size()) && capacity >= count &&
+            read(address + 0x40, flag) && flag == 0;
+        for (std::size_t i=0; verified && i<before.size(); ++i) {
+            std::uint64_t handle{}; verified = read(handles + i*8, handle) && handle == before[i].handle;
+        }
+        destructor = 0xf012e0;
+    } else if (transport) {
+        using TransportCtor = void* (__fastcall*)(void*, void*, int, int, unsigned char, unsigned char);
+        reinterpret_cast<TransportCtor>(base + 0x13f8300)(command, reinterpret_cast<void*>(selected[0]), before[0].province, static_cast<int>(target), 0, 0);
+        std::uintptr_t vt{}, action{}; std::uint64_t handle{}; int token{}, source{}, destination{}; unsigned char flag{};
+        verified = read(address, vt) && vt == base + 0x2a2de60 && read(address + 0x28, action) && action == base + 0x2a1fb98 &&
+            read(address + 0x30, token) && token == 0x3649 && read(address + 0x38, handle) && handle == before[0].handle &&
+            read(address + 0x40, destination) && destination == target && read(address + 0x44, source) && source == before[0].province &&
+            read(address + 0x48, flag) && flag == 0;
+        destructor = 0x13f8780;
+    } else {
+        reinterpret_cast<MoveCtor>(base + kMoveCtor)(command, reinterpret_cast<void*>(selected[0]), static_cast<int>(target), 1, 2, 1, 0, 0, 0, 0);
+        std::uintptr_t vt{}, action{}, path{}; std::uint64_t handle{}; int count{}, first{}, token{};
+        verified = read(address, vt) && vt == base + kMoveVtable && read(address + 0x28, action) && action == base + kMoveActionVtable &&
+            read(address + 0x30, token) && token == 0x3648 && read(address + 0x38, handle) && handle == before[0].handle &&
+            read(address + 0x40, path) && path && read(address + 0x4c, count) && count == 1 && read(path, first) && first == target;
+        destructor = kMoveDelete;
+    }
+    if (!verified) { reinterpret_cast<DeleteMove>(base + destructor)(command, 1); return error("constructed army command failed field verification"); }
+    const bool accepted = post && reinterpret_cast<Post>(base + kPost)(queue, command, 0);
+    if (!post) reinterpret_cast<DeleteMove>(base + destructor)(command, 1);
+    std::ostringstream out;
+    out << "{\"ok\":" << ((!post || accepted) ? "true" : "false") << ",\"kind\":\"native_army_" << (stop ? "stop" : transport ? "transport" : "replace")
+        << "\",\"constructed_verified\":true,\"posted\":" << (post ? "true" : "false") << ",\"queue_accepted\":" << (accepted ? "true" : "false")
+        << ",\"effect_verified\":false,\"date_raw\":" << actual_date << ",\"before\":[";
+    for (std::size_t i=0; i<before.size(); ++i) { if (i) out << ','; out << '{'; append_snapshot(out, before[i]); out << '}'; }
+    out << "]}"; return out.str();
+}
+}

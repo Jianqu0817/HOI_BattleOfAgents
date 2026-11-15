@@ -1,5 +1,7 @@
 """Offline tests for the auditable resume-time provider/model switch."""
 import json
+import copy
+from datetime import datetime, timezone
 import tempfile
 import unittest
 from pathlib import Path
@@ -211,6 +213,153 @@ class CachedCallReuseTests(unittest.TestCase):
 
 
 class DecideResumeTests(unittest.TestCase):
+    def test_partial_intent_resume_changes_only_future_cast_and_model(self):
+        from native_campaign import decision_model_switch
+        from model_trial import call_country, decide, NATIVE_BRIEF_V4
+        from m0_probe import write_json
+        from showrunner import settings, public_cast, country_model
+        from test_showrunner import intent
+        from test_native_observation import observe
+        from verify_native_campaign import audit_players
+        from performance import post_seal
+        tags=['GER','ITA']
+        old={'countries':tags,'turn_limit':2,'communication_rounds':2,'model':dict(OLD),
+             'performance':{'enabled':True,'interviews_per_turn':0},
+             'show':settings({'strict_public_context':True,'native_projection_version':NATIVE_BRIEF_V4,
+                 'referee_model':dict(OLD),'table_host':True,'public_cast':[
+                    {'country':'GER','role':'player','name':'Author GPT','character_model':'GPT','execution_model':OLD['model']},
+                    {'country':'ITA','role':'player','name':'Author Claude','character_model':'Claude','execution_model':OLD['model']},
+                    {'country':None,'role':'host','name':'Author Host','character_model':'GLM','execution_model':OLD['model']}]},tags)}
+        spec={**SPEC,'country':'ITA'}
+        seen=[]
+        should_fail=[True]
+        private_timeout=[True]
+        timeouts=[]
+        def complete(config,messages):
+            start=datetime.now(timezone.utc).isoformat()
+            payload=json.loads(messages[1]['content'])
+            if payload.get('visibility')=='public':
+                tag,phase=None,'public_host'
+                value={'commentary':[]}
+            elif 'countries' in payload:
+                tag,phase=None,'referee'
+                value={'reviews':[{'country':row['country'],'request_sha256':row['request_sha256'],
+                    'approved':True,'reason':'legal','concerns':[]} for row in payload['countries']]}
+            else:
+                tag=payload['own_observation']['identity']['country']
+                task=payload['task']
+                if '记录一份简短私密决策摘要' in task:
+                    phase='intent'
+                    value=intent(tag)
+                elif '提交密封决定' in task:
+                    phase='decision'
+                    value={**payload['own_observation']['identity'],'actions':[],'reason':'保持计划'}
+                elif '可主动私下联系' in task:
+                    phase='private'
+                    value={'country':tag,'to':None,'message':'','commitments':[]}
+                else:
+                    phase='diplomacy'
+                    value={'country':tag,'message':'公开通报','commitments':[]}
+                seen.append((tag,phase,config['model'],payload['public_cast']))
+                timeouts.append((tag,phase,config['timeout_seconds']))
+                if tag=='GER' and phase=='private' and private_timeout[0]:
+                    private_timeout[0]=False
+                    raise RuntimeError('GPT socket timeout')
+                if tag=='ITA' and phase=='intent' and should_fail[0]:
+                    should_fail[0]=False
+                    raise RuntimeError('provider 429')
+            return value,{'requested_model':config['model'],'returned_model':config['model'],
+                'response_id':str(len(seen))+phase,'usage':{'prompt_tokens':1,'completion_tokens':1,'total_tokens':2},
+                'elapsed_seconds':0.1,'started_at':start,'ended_at':datetime.now(timezone.utc).isoformat()}
+        with tempfile.TemporaryDirectory() as folder, mock.patch('model_trial.complete',side_effect=complete):
+            root=Path(folder)
+            observed={tag:observe(tag) for tag in tags}
+            for tag,obs in observed.items(): write_json(root/'observations'/f'{tag}.json',obs)
+            with self.assertRaisesRegex(RuntimeError,'provider 429'):
+                decide(root,old['model'],tags,communication_rounds=2,private_diplomacy=True,show_config=old['show'])
+            cache=root/'model_calls/intent_GER.json'
+            original_bytes=cache.read_bytes()
+            record=build_switch_record(old,spec,reason='429 fallback',source='test')
+            record.update(first_affected_turn=1,applied_at=datetime.now(timezone.utc).isoformat())
+            manifest={'config':old,'model_switches':[record]}
+            switch=decision_model_switch(manifest,1)
+            self.assertNotIn('public_cast_transition',record)  # Legacy ledger remains untouched.
+            new=apply_model_switch(old,spec)
+            # Cast updates are derived; authored identities/rules may not change on resume.
+            for mutate in ('rules','persona','cast'):
+                changed=copy.deepcopy(new['show'])
+                if mutate=='rules': changed['common_rules']='different rules'
+                elif mutate=='persona': changed['profiles']={'GER':{'persona':'different persona'}}
+                else: changed['public_cast'][0]['name']='different authored actor'
+                with self.assertRaisesRegex(ValueError,'Cannot change rules|Public cast does not match'):
+                    decide(root,new['model'],tags,resume=True,communication_rounds=2,private_diplomacy=True,
+                           show_config=changed,model_switch=switch)
+                self.assertEqual(cache.read_bytes(),original_bytes)
+            with self.assertRaisesRegex(RuntimeError,'GPT socket timeout'):
+                decide(root,new['model'],tags,resume=True,communication_rounds=2,private_diplomacy=True,
+                       show_config=new['show'],model_switch=switch)
+            successful={path.name:path.read_bytes() for path in (root/'model_calls').glob('*.json')}
+            self.assertIn('private_ITA.json',successful)
+            timeout_spec={'country':'GER','base_url':OLD['base_url'],'model':OLD['model'],'timeout_seconds':240}
+            second=build_switch_record(new,timeout_spec,reason='GPT socket timeout',source='test')
+            second.update(first_affected_turn=1,applied_at=datetime.now(timezone.utc).isoformat())
+            manifest['model_switches'].append(second)
+            chained=decision_model_switch(manifest,1)
+            self.assertEqual(len(chained['history']),2)
+            forged=copy.deepcopy(manifest)
+            forged['model_switches'][0]['from']['player_models']['GER']['model']='unrecorded provider'
+            with self.assertRaisesRegex(ValueError,'history does not match'):
+                decision_model_switch(forged,1)
+            new=apply_model_switch(new,timeout_spec)
+            altered=copy.deepcopy(new['show']);altered['common_rules']='different rules'
+            with self.assertRaisesRegex(ValueError,'Cannot change rules'):
+                decide(root,new['model'],tags,resume=True,communication_rounds=2,private_diplomacy=True,
+                       show_config=altered,model_switch=chained)
+            decide(root,new['model'],tags,resume=True,communication_rounds=2,private_diplomacy=True,
+                   show_config=new['show'],model_switch=chained)
+            self.assertEqual(cache.read_bytes(),original_bytes)
+            for name,original in successful.items():
+                self.assertEqual((root/'model_calls'/name).read_bytes(),original)
+            self.assertEqual([timeout for tag,phase,timeout in timeouts if tag=='GER' and phase=='private'],[90,240])
+            # Keeping only the latest switch cannot authorize the earlier Haiku cast.
+            switch_path=root/'model_switch.json'
+            saved_switch=switch_path.read_bytes()
+            truncated=json.loads(saved_switch);truncated['history']=truncated['history'][-1:]
+            write_json(switch_path,truncated)
+            with self.assertRaisesRegex(ValueError,'Saved model call does not match'):
+                call_country(root,country_model(new['model'],new['show'],'GER'),observed['GER'],
+                             'intent',[],tags=tags,show_config=new['show'])
+            switch_path.write_bytes(saved_switch)
+            post_seal(root,observed,new['model'],new['show'],new['performance'])
+            result=json.loads((root/'decision_result.json').read_text(encoding='utf-8'))
+            self.assertEqual(result['status'],'approved')
+            self.assertEqual(sum(tag=='GER' and phase=='intent' for tag,phase,_,_ in seen),1)
+            later=[row for row in seen if not (row[1]=='intent' and row[2]==OLD['model'])]
+            self.assertTrue(later)
+            for tag,phase,model,cast in later:
+                self.assertEqual(cast,public_cast(new['show']))
+                if tag=='ITA': self.assertEqual(model,SPEC['model'])
+                else: self.assertEqual(model,OLD['model'])
+            cached=json.loads(original_bytes)
+            self.assertEqual(json.loads(cached['messages'][1]['content'])['public_cast'],public_cast(old['show']))
+            self.assertEqual(cached['request_config']['model'],OLD['model'])
+            audit=Audit(root)
+            steps=audit_model_switches(audit,manifest)
+            with mock.patch('verify_native_campaign.audit_model',side_effect=lambda a,r,*args:(r['metadata']['started_at'],r['metadata']['ended_at'])):
+                audit_players(audit,root,old,observed,result,'turn',steps,projection_version=NATIVE_BRIEF_V4)
+            self.assertEqual([row for row in audit.checks if row['status']=='failed'],[])
+            # Strict-public speech also verifies its actual, time-specific cast.
+            path=root/'model_calls/diplomacy_ITA.json'
+            modified=json.loads(path.read_text(encoding='utf-8'))
+            payload=json.loads(modified['messages'][1]['content'])
+            payload['public_cast']=public_cast(old['show'])
+            modified['messages'][1]['content']=json.dumps(payload,ensure_ascii=False)
+            write_json(path,modified)
+            bad=Audit(root)
+            with mock.patch('verify_native_campaign.audit_model',side_effect=lambda a,r,*args:(r['metadata']['started_at'],r['metadata']['ended_at'])):
+                audit_players(bad,root,old,observed,result,'turn',steps,projection_version=NATIVE_BRIEF_V4)
+            self.assertIn({'check':'turn:authored_public_cast_only:diplomacy_ITA','status':'failed'},bad.checks)
+
     def test_previous_setup_digest_reconstructs_the_frozen_decision_setup(self):
         from showrunner import country_model, referee_model
         from model_trial import digest
@@ -225,6 +374,30 @@ class DecideResumeTests(unittest.TestCase):
         switch = build_switch_record(config, SPEC, reason="balance", source="resume")
         self.assertEqual(previous_setup_digest(setup_new, switch["from"]), stored)
         self.assertNotEqual(digest(setup_new), stored)
+
+    def test_previous_setup_digest_restores_fallback_referee_and_derived_cast(self):
+        from showrunner import country_model, referee_model
+        from model_trial import digest
+        show_old = {"public_cast": [{"country": "GER", "role": "player", "name": "One",
+                                     "character_model": "GPT", "execution_model": OLD["model"]}]}
+        setup_old = {"countries": ["GER"], "communication_rounds": 1, "private_diplomacy": False,
+                     "models": {tag: model_settings(country_model(dict(OLD), show_old, tag)) for tag in ("GER",)},
+                     "referee_model": model_settings(referee_model(dict(OLD), show_old)), "show": show_old}
+        stored = digest(setup_old)
+        new_default = {**OLD, **SPEC}
+        cast_new = [{**show_old["public_cast"][0], "execution_model": SPEC["model"]}]
+        show_new = {"public_cast": cast_new}
+        setup_new = {**setup_old, "models": {tag: model_settings(country_model(new_default, show_new, tag)) for tag in ("GER",)},
+                     "referee_model": model_settings(referee_model(new_default, show_new)), "show": show_new}
+        fingerprints = model_slot_fingerprints({"countries": ["GER"], "model": dict(OLD), "show": {"models": {}}})
+        self.assertNotIn("referee_model", fingerprints)  # fallback-referee shape carries no referee slot
+        transition = {"from": show_old["public_cast"], "to": cast_new}
+        rebuilt = previous_setup_digest(setup_new, fingerprints, cast_transition=transition,
+                                        referee_from_settings=model_settings(referee_model(dict(OLD), show_old)))
+        self.assertEqual(rebuilt, stored)
+        with self.assertRaisesRegex(ValueError, "Public cast does not match"):
+            previous_setup_digest(setup_new, fingerprints, cast_transition={"from": show_old["public_cast"], "to": [{**cast_new[0], "name": "different authored actor"}]},
+                                  referee_from_settings=model_settings(referee_model(dict(OLD), show_old)))
 
 
 class VerifierLedgerTests(unittest.TestCase):

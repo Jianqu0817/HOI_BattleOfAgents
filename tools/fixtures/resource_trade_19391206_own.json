@@ -1,0 +1,119 @@
+{
+  "source_date": "1939.12.6.21",
+  "source_save": "runs\\full_api_20261112\\sandbox\\userdata\\save games\\IRON_access_v3_accepted_rejected.hoi4",
+  "countries": {
+    "GER": {
+      "resources": {
+        "imported": {
+          "oil": 10
+        },
+        "export": {
+          "id": {
+            "id": 7450,
+            "type": 4713
+          },
+          "country": "ITA",
+          "efficiency": 1,
+          "efficiency_due_to_lost_convoys": 1,
+          "request": 0,
+          "receiver": "ITA",
+          "resource": "coal",
+          "delivered": 16,
+          "start_date": "1936.1.1.12",
+          "last_recalc_date": "1937.11.3.5",
+          "required_cic": 2,
+          "lended_cic": 2
+        },
+        "produced": {
+          "oil": 12,
+          "aluminium": 201,
+          "rubber": 77,
+          "tungsten": 12,
+          "steel": 528,
+          "chromium": 12,
+          "coal": 452
+        },
+        "exported": {
+          "aluminium": 16,
+          "steel": 24,
+          "coal": 16
+        },
+        "to_export": {
+          "oil": 2,
+          "aluminium": 30,
+          "rubber": 12,
+          "tungsten": 2,
+          "steel": 79,
+          "chromium": 2,
+          "coal": 68
+        },
+        "base_export": {
+          "oil": 2,
+          "aluminium": 30,
+          "rubber": 12,
+          "tungsten": 2,
+          "steel": 79,
+          "chromium": 2,
+          "coal": 68
+        },
+        "auto_import_enabled": false,
+        "max_factories_for_auto_import": 0
+      }
+    },
+    "ITA": {
+      "resources": {
+        "imported": {
+          "tungsten": 7.30424,
+          "chromium": 21.91272,
+          "coal": 16
+        },
+        "export": {
+          "id": {
+            "id": 4410,
+            "type": 4713
+          },
+          "convoys_subscriber": {
+            "convoys": 2,
+            "total": 2
+          },
+          "country": "D01",
+          "efficiency": 1,
+          "efficiency_due_to_lost_convoys": 1,
+          "request": 2,
+          "receiver": "D01",
+          "resource": "aluminium",
+          "delivered": 8,
+          "start_date": "1936.8.6.11",
+          "last_recalc_date": "1936.8.6.11",
+          "required_cic": 1,
+          "lended_cic": 1
+        },
+        "produced": {
+          "aluminium": 116,
+          "rubber": 2,
+          "tungsten": 2,
+          "steel": 121,
+          "chromium": 4,
+          "coal": 6
+        },
+        "exported": {
+          "aluminium": 8
+        },
+        "to_export": {
+          "aluminium": 29,
+          "steel": 30,
+          "chromium": 1,
+          "coal": 1
+        },
+        "base_export": {
+          "aluminium": 29,
+          "steel": 30,
+          "chromium": 1,
+          "coal": 1
+        },
+        "auto_import_enabled": false,
+        "max_factories_for_auto_import": 0
+      }
+    }
+  }
+}
