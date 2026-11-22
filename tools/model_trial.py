@@ -114,7 +114,9 @@ def digest(value):
 def normalize_request(value, *, allow_review=False, observed=None):
     """Flatten identity; optionally remove whitespace that recovers the exact observation identity."""
     if isinstance(value, dict) and "identity" in value:
-        optional = {"review_after_hours"} if allow_review else set()
+        optional = {"wait_condition", "review_on"}
+        if allow_review:
+            optional.add("review_after_hours")
         if set(value) - optional != {"identity", "actions", "reason"} or not isinstance(value["identity"], dict) or set(value["identity"]) != set(IDENTITY):
             raise ValueError("Identity envelope has conflicting or unexpected fields")
         value = {**value["identity"], **{key: item for key, item in value.items() if key != "identity"}}
@@ -130,6 +132,20 @@ def normalize_request(value, *, allow_review=False, observed=None):
 def match_identity_repair_messages(value, observed):
     return [{"role": "system", "content": "你原先提交的密封决定中，只有match_id与本次观察不符。其余四项身份已与本次观察完全一致。只确认并修正场次标识，不重新决策：actions、reason、其他身份和可选字段必须逐字保留。返回原请求JSON，仅将match_id替换为给定原值。"},
             {"role": "user", "content": json.dumps({"original_request": value, "expected_match_id": observed["match_id"]}, ensure_ascii=False)}]
+
+
+def identity_envelope_error(value):
+    """True when the sealed-decision envelope shape itself violates the contract."""
+    if not isinstance(value, dict) or "identity" not in value:
+        return False
+    return (set(value) - {"review_after_hours", "wait_condition", "review_on"} != {"identity", "actions", "reason"}
+            or not isinstance(value["identity"], dict)
+            or set(value["identity"]) != set(IDENTITY))
+
+
+def identity_envelope_repair_messages(value, observed):
+    return [{"role": "system", "content": "你原先提交的密封决定里，identity 信封不符合合同：顶层保留 identity/actions/reason 及原有的可选计时或变化提醒字段，identity 必须是恰好含 match_id/turn_id/country/date/observation_id 五键的对象。只把 identity 信封替换为给定的期望对象：actions、reason 和所有可选字段必须逐字保留，不重新决策。返回完整的原请求 JSON：一个裸 JSON 对象，不要代码围栏，不要任何解释或围栏外的文字。"},
+            {"role": "user", "content": json.dumps({"original_request": value, "expected_identity": {key: observed[key] for key in IDENTITY}}, ensure_ascii=False)}]
 
 
 def observation_id_copy_error(value, observed):
@@ -644,6 +660,9 @@ def own_history(previous_trial, previous_turn, tag):
                                for item in previous_turn.get("public_notices", []) if item.get("proof", {}).get("major") == "yes"]
     record["factual_feedback"] = factual_notes(decision, old)
     previous_result = read(previous_trial / "decision_result.json")
+    from command_review import FIELD, VERSION, own_review
+    if previous_result.get("show", {}).get("command_review_version") == VERSION:
+        record[FIELD] = own_review(previous_turn, decision, old.get("date_raw"))
     referee = previous_result.get("referee", {})
     record["referee_feedback"] = [private_feedback(row, tag) if previous_result.get("show", {}).get("strict_public_context") else row
                                    for row in referee.get("reviews", []) if row.get("country") == tag]
@@ -672,6 +691,27 @@ def own_history(previous_trial, previous_turn, tag):
     choices = confirmed_event_choices(previous_trial / "native_event_reviews", tag)
     if choices:
         record["own_event_choices"] = choices
+    if previous_result.get("show", {}).get("player_change_review"):
+        from player_change_review import OUTCOME, own_result
+        outcome = own_result(previous_turn.get("native_result", {}), tag)
+        if outcome is not None:
+            record[OUTCOME] = outcome
+    own_reviews = previous_turn.get("native_result", {}).get("private_review_batches", {}).get(tag, [])
+    if own_reviews:
+        if any(row["decision"]["country"] != tag or any(e["country"] != tag for e in row["actions"])
+               for row in own_reviews):
+            raise ValueError("Private review history belongs to another country")
+        record["own_private_reviews"] = copy.deepcopy(own_reviews)
+    if previous_result.get("show", {}).get("maneuver_review"):
+        from maneuver_review import sealed_anchor, last_anchor
+        # A hold never erases the most recent real order.
+        anchor = next((candidate for review in reversed(own_reviews)
+                       if (candidate := sealed_anchor({"private_decision": review["decision"],
+                                                       "turn_id": old["turn_id"]}, review["actions"])) is not None), None)
+        anchor = anchor or sealed_anchor(record, [e for e in previous_turn["actions"] if e["country"] == tag])
+        anchor = anchor or last_anchor(old.get("recent_history", []), tag)
+        if anchor:
+            record["maneuver_anchor"] = anchor
     check_history([record], tag)
     return (old.get("recent_history", []) + [record])[-2:]
 
@@ -999,20 +1039,18 @@ def optional_query_complete(directory, label, config, messages, phase, observed,
 def optional_native_request_complete(directory, label, config, messages, observed, show_config,
                                      proposal_handler, observation_sink, *, project=None):
     """Run one opt-in v6 query/proposal pass, then ask once for the final decision."""
-    from native_information import query_bundle
+    from native_information import native_request_queries
     from native_proposals import validate_proposals
 
     tag = observed["country"]
     request_label = "native_request_" + tag
     request_path = directory / "model_calls" / (request_label + ".json")
     decision_path = directory / "model_calls" / (label + ".json")
-    if request_path.exists():
-        request_record = recorded_complete(directory, request_label, config, messages, "native_request", tag, True)
-    else:
-        request_record = recorded_complete(directory, request_label, config, messages, "native_request", tag, True)
-    request_record["record_kind"] = "actual_model_call"
-    request_record["actual_model_call"] = True
-    write_json(request_path, request_record)
+    request_record = recorded_complete(directory, request_label, config, messages, "native_request", tag, True)
+    if request_record.get("record_kind") != "actual_model_call" or request_record.get("actual_model_call") is not True:
+        request_record["record_kind"] = "actual_model_call"
+        request_record["actual_model_call"] = True
+        write_json(request_path, request_record)
     request = request_record.get("response")
     if not isinstance(request, dict) or not ({"queries", "proposals"} & set(request)):
         direct = copy.deepcopy(request_record)
@@ -1029,7 +1067,7 @@ def optional_native_request_complete(directory, label, config, messages, observe
 
     query_results = None
     if "queries" in request:
-        query_results = query_bundle(observed, request["queries"])
+        query_results = native_request_queries(observed, request["queries"], show_config)
         query_label = "query_decision_" + tag
         query_path = directory / "model_calls" / (query_label + ".json")
         query_record = {"schema": "iron.frozen-query-record.v1", "phase": "frozen_query", "country": tag,
@@ -1047,6 +1085,9 @@ def optional_native_request_complete(directory, label, config, messages, observe
 
     proposal_results = None
     proposed = observed
+    from player_change_review import maneuver_only
+    if "proposals" in request and maneuver_only(show_config):
+        raise ValueError("maneuver-only field does not build proposals")
     if "proposals" in request:
         targets = validate_proposals(request["proposals"])
         if targets:
@@ -1067,13 +1108,19 @@ def optional_native_request_complete(directory, label, config, messages, observe
     payload = json.loads(continuation[1]["content"])
     from native_information import information_brief
     payload["own_observation"] = (project or information_brief)(proposed, "decision")
-    payload["own_observation"]["proposal_targets"] = native_proposal_targets(proposed)
+    if not maneuver_only(show_config):
+        payload["own_observation"]["proposal_targets"] = native_proposal_targets(proposed)
     if query_results is not None:
         payload["own_query_results"] = query_results
     if proposal_results is not None:
         payload["own_proposal_results"] = proposal_results
+    from battle_review_brief import KEY as battle_review_key
+    import battle_stop_selection as battle_stop
+    sources = "当前action_options或own_proposal_results.accepted_candidates"
+    if battle_review_key in payload["own_observation"]:
+        sources += "、本轮actions查询返回的候选或own_observation.battle_review.related_actions"
     payload["task"] += (" 软件已处理本轮唯一的查询／提议请求。现在提交最终密封决定，使用own_observation中的新identity；"
-                        "actions只能逐字复制当前action_options或own_proposal_results.accepted_candidates中的完整候选。"
+                        f"{'普通动作' if battle_stop.KEY in proposed else 'actions'}只能逐字复制{sources}中的完整候选。"
                         "不要再次返回queries或proposals，不可修改候选参数。")
     continuation[1]["content"] = json.dumps(payload, ensure_ascii=False)
     if show_config.get("player_prompt_bytes"):
@@ -1093,6 +1140,8 @@ def optional_native_request_complete(directory, label, config, messages, observe
 
 def call_country(directory, config, observed, phase, public, private=None, public_round=1, tags=None,
                  show_config=None, intent=None, proposal_handler=None, observation_sink=None):
+    from player_change_review import maneuver_only
+    field_only = maneuver_only(show_config)
     frozen_input = observed
     tag = frozen_input["country"]
     if show_config:
@@ -1122,12 +1171,14 @@ def call_country(directory, config, observed, phase, public, private=None, publi
             and (show_config or {}).get("native_projection_version") in (NATIVE_BRIEF_V5, NATIVE_BRIEF_V6)):
         from native_information import information_brief
         payload = json.loads(messages[1]["content"])
-        payload["own_observation"] = information_brief(observed, phase)
-        if ((show_config or {}).get("native_projection_version") == NATIVE_BRIEF_V6 and phase == "decision"):
+        payload["own_observation"] = information_brief(observed, phase, maneuver_review=show_config.get("maneuver_review", False))
+        if ((show_config or {}).get("native_projection_version") == NATIVE_BRIEF_V6 and phase == "decision" and not field_only):
             payload["own_observation"]["proposal_targets"] = native_proposal_targets(observed)
         messages[1]["content"] = json.dumps(payload, ensure_ascii=False)
     tactical = (show_config or {}).get("review_mode") == "tactical"
     briefing = tactical and (show_config or {}).get("tactical_briefings") is True
+    private_review = (show_config or {}).get("own_private_review")
+    battle_policy = {}
     if observed.get("execution_backend") == "native":
         payload = json.loads(messages[1]["content"])
         if show_config and show_config.get("table_host") and phase in ("private", "reply", "decision"):
@@ -1151,6 +1202,14 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                                "不要改写为旧版army.move/air.assign接口。只控制本国，不能新增目标或参数。"
                                "输出{identity:原样复制本国identity,actions:[候选项],reason:简短中文理由}。"
                                "对外发言和承诺不会自动执行；不能看到他国密封决定。理由不超过100字。")
+            if private_review is not None:
+                if private_review.get("country") != tag:
+                    raise ValueError("Private review context belongs to another country")
+                payload["own_private_review"] = copy.deepcopy(private_review)
+                payload["task"] = payload["task"].replace("外交结束。", "本国私人复议。")
+                payload["task"] += (" 这次只请你复议：不发言、不修改台面既有承诺。"
+                                    "先看触发原因、昔日命令回执与此刻实际路径。有效军令不用重发，"
+                                    "没有调整就交actions=[]；你的新期限不会覆盖其他国家的期限。")
             if tactical:
                 payload["task"] = payload["task"].replace("外交结束。", "战术复议。")
                 payload["task"] += " 延续own_operation_plan的战役任务，以sealed_decision为外交协商后本国最终密封决定、goal与plan为会前摘要；按新实证可调整，不是不可改的硬命令。有效作战应继续，只有本国观察支持调整时才改令，不必每轮产生新动作。"
@@ -1161,9 +1220,15 @@ def call_country(directory, config, observed, phase, public, private=None, publi
             if observed.get("review_options_hours"):
                 choices = observed["review_options_hours"]
                 default_review = observed.get("review_default_hours", choices[0]) if current_military_contract else choices[0]
-                payload["task"] += (f" 可在顶层填review_after_hours，从{choices}中选多久后需要再次决策。"
-                                    f"若部署稳定，可授权已有命令持续到下次复议。省略按{default_review}小时，"
-                                    "全场按最早请求或新局势提前暂停。")
+                selection_text = (f"在1至{choices[-1]}之间选一个整数作为最晚复议小时数。"
+                                  if (show_config or {}).get("player_change_review")
+                                  and choices == list(range(1, choices[-1] + 1)) else f"从{choices}中选多久后需要再次决策。")
+                payload["task"] += (f" 可在顶层填review_after_hours，{selection_text}"
+                                    + (f"按时复核时，省略按{default_review}小时，" if observed.get("review_policy_options")
+                                       else f"若部署稳定，可授权已有命令持续到下次复议。省略按{default_review}小时，")
+                                    + ("只唤醒你，不改变其他玩家的时限；重大公开变化仍召开全桌。"
+                                       if (show_config or {}).get("private_player_reviews")
+                                       else "全场按最早请求或新局势提前暂停。"))
             if current_military_contract:
                 payload["task"] += (
                     " 先区分正在进攻、正在防守、行军、已结束战斗和状态未知；位置未变不代表没有作战。"
@@ -1174,7 +1239,20 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                     "菜单没有停止、改令或远程调兵时，说明能力缺口，勿承诺已经撤退或已经到达。")
             elif show_config and show_config.get("move_candidate_limit"):
                 payload["task"] += " 若上次调动仍在途中或生效未知，先看本国读回；没有新目的可以按兵不动。"
-            if (show_config or {}).get("native_projection_version") == NATIVE_BRIEF_V6:
+            from player_change_review import OFFER, PROMPT, POLICIES, policy_prompt
+            if observed.get(POLICIES):
+                payload["task"] += policy_prompt(observed[POLICIES])
+            if OFFER in observed:
+                payload["task"] += PROMPT
+            if (show_config or {}).get("maneuver_review"):
+                payload["task"] += (" move_context按action_id说明候选的起点、目的地、控制方与作用；move_units是这些师现在的位置、路径和交战状态。"
+                                    "actions查询也按页返回这些资料；只复制原动作，不复制旁注。"
+                                    "复议时看maneuver_review中的本人方针、上次密令和对应部队现状。回执ordered不等于抵达，抵达不等于占领。"
+                                    "自行决定延续、调整或另作打算，不为复议而重发军令。")
+            if field_only:
+                payload["task"] += (" 本场只开放本国机动候选。需更多明细时单独返回 {queries:[{collection,ids?,province_id?,action_type?,offset?,limit?}]}，等回执再决定；"
+                                    "不自建命令。信息足够时直接提交一个密封决定，不和查询拼在一起。")
+            elif (show_config or {}).get("native_projection_version") == NATIVE_BRIEF_V6:
                 payload["task"] += (
                     " 若现有action_options不足，可在最终决定前提出一份可选的只读查询和／或原生候选提议。"
                     "查询最多3项，字段为{collection,ids?,province_id?,action_type?,offset?,limit?}；"
@@ -1270,6 +1348,17 @@ def call_country(directory, config, observed, phase, public, private=None, publi
             if phase == 'decision':
                 payload['task'] += ' 同一师、联队或特遣队本轮只选一条候选命令；查看order_context的影响范围，地区分配不自动开启任务。'
                 payload['task'] += ' army.redeploy是一条包含明确名单的高层命令；整项复制，不拆成多条顶层动作，也不要给组内成员再选单师命令。'
+        from battle_review_brief import KEY as battle_review_key, TASK as battle_task, ACTION_TASK, enabled as battle_enabled, project as battle_project
+        if battle_enabled(show_config or {}, phase, private_review):
+            battle_policy = {"private": private_review, "intent": payload.get("own_pre_diplomacy_intent"),
+                             "operation": payload.get("own_operation_plan"),
+                             "previous": show_config.get("previous_own_battle_observation")}
+            payload["own_observation"] = battle_project(payload["own_observation"], observed, phase, show_config, **battle_policy)
+            if battle_review_key in payload["own_observation"]:
+                payload["task"] = battle_task + (ACTION_TASK if phase == "decision" else "") + " " + payload["task"]
+        from battle_stop_selection import KEY as stop_options, TASK as stop_task
+        if phase == "decision" and stop_options in observed:
+            payload["task"] += " " + stop_task
         if show_config and show_config.get("compact_native_context", False):
             payload = compact_native_context(payload)
         messages[1]["content"] = json.dumps(payload, ensure_ascii=False)
@@ -1345,7 +1434,11 @@ def call_country(directory, config, observed, phase, public, private=None, publi
         from show_context import with_show_events
         # Derived program facts render in prompts without changing the object
         # whose identity guards queries, native builds and sealed execution.
-        return information_brief(with_show_events(current, show_config or {}, public), current_phase)
+        projected = with_show_events(current, show_config or {}, public)
+        result = information_brief(projected, current_phase, maneuver_review=(show_config or {}).get("maneuver_review", False))
+        if battle_policy:
+            return battle_project(result, projected, current_phase, show_config, **battle_policy)
+        return result
 
     if ((show_config or {}).get("native_projection_version") == NATIVE_BRIEF_V5
             and phase in ("intent", "decision")):
@@ -1558,7 +1651,23 @@ def call_country(directory, config, observed, phase, public, private=None, publi
     elif phase == "private":
         validate_private(value, tag, tags)
     else:
-        value = normalize_request(value, allow_review=bool(observed.get("review_options_hours")))
+        try:
+            value = normalize_request(value, allow_review=bool(observed.get("review_options_hours")))
+        except ValueError as error:
+            # One formal re-answer for a mis-shaped identity envelope (e.g. the
+            # model collapsing the identity object to a country tag). The sealed
+            # actions and reason are echoed back verbatim and verified.
+            if not identity_envelope_error(value) or observed.get("execution_backend") != "native":
+                raise
+            repair_label = label + "_" + tag + "_identity_envelope_repair1"
+            repair = recorded_complete(directory, repair_label, {**config, "max_tokens": min(config["max_tokens"], 900)},
+                                       identity_envelope_repair_messages(value, observed), "decision_identity_repair", tag, bool(show_config))
+            confirmed = normalize_request(repair["response"], allow_review=bool(observed.get("review_options_hours")))
+            if ({k: v for k, v in confirmed.items() if k not in IDENTITY}
+                    != {k: v for k, v in value.items() if k != "identity"}):
+                raise ValueError("Identity envelope repair changed sealed actions, reason or review") from error
+            value = confirmed
+            record["identity_envelope_repair"] = repair_label
         if observed.get("execution_backend") == "native":
             normalized = normalize_request(value, allow_review=bool(observed.get("review_options_hours")), observed=observed)
             fields = [key for key in IDENTITY if value.get(key) != normalized.get(key)]
@@ -1582,6 +1691,9 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                     raise ValueError('Player did not confirm the exact observation-ID-only correction')
                 value = {**value, 'observation_id': observed['observation_id']}
                 record['observation_id_confirmation'] = repair_label
+        if observed.get("execution_backend") == "native":
+            from battle_stop_selection import bind
+            value = bind(value, observed)
         validate_trial_request(value, observed, show_config["action_limit"] if show_config else 1)
         record["validated_request"] = value
         record["factual_notes"] = factual_notes(value, observed)
@@ -1674,7 +1786,7 @@ def decide(directory, config, tags, resume=False, communication_rounds=1, privat
                                   "previous_error": previous_result.get("error")}
     if show_config:
         result["show"] = {key: show_config[key] for key in ("intents", "private_replies", "action_limit", "step_hours")}
-        for key in ("strict_public_context", "performance", "game_time_commitments", "review_mode", "operation_window_hours", "operation_anchor_turn", "tactical_briefings", "micro_diplomacy", "optional_public_speech", "meeting_prompt_version", "audience_asides"):
+        for key in ("strict_public_context", "performance", "game_time_commitments", "review_mode", "operation_window_hours", "operation_anchor_turn", "tactical_briefings", "micro_diplomacy", "optional_public_speech", "meeting_prompt_version", "audience_asides", "maneuver_review", "player_change_review", "player_change_review_countries", "command_review_version"):
             if key in show_config:
                 result["show"][key] = show_config[key]
         result["player_models"] = {tag: model_settings(model) for tag, model in models.items()}
@@ -1808,6 +1920,11 @@ def decide(directory, config, tags, resume=False, communication_rounds=1, privat
                                                             "government": observed[tag]["government"]},
                                          "factual_notes": factual_notes(decisions[tag], observed[tag]),
                                          "action_options": options(observed[tag])} for tag in tags]}
+        from battle_stop_selection import KIND as stop_kind
+        for row in referee_prompt["countries"]:
+            groups = [a for a in row["request"]["actions"] if a["type"] == stop_kind]
+            if groups:  # These exact subset bindings already passed native observation validation.
+                row["action_options"] = {**row["action_options"], stop_kind: groups}
         messages = [{"role": "system", "content": "你是IRON比赛裁判，只检查规则和执行接口，不参与国家决策。只输出JSON。"},
                     {"role": "user", "content": json.dumps(referee_prompt, ensure_ascii=False)}]
         record = recorded_complete(directory, "referee", judge, messages, "referee", require_settings=bool(show_config))

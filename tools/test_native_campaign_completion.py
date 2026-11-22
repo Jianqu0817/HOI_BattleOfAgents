@@ -128,6 +128,18 @@ class CampaignCompletionTests(unittest.TestCase):
                 self.assertEqual(result['ending']['winners'], [])
                 self.assertEqual(fake.decide.call_count, 1)
 
+    def test_episode_export_reads_the_final_result_bytes_for_both_turns(self):
+        seen = {}
+        def export(_trial, turn, _output, **_kwargs):
+            source = turn / 'result.json'
+            seen[source] = source.read_bytes()
+        with tempfile.TemporaryDirectory() as folder, CompletionFixture(Path(folder), ending={'deadline_date_raw': 148}), \
+                patch('native_campaign.export_episode', side_effect=export):
+            manifest = run_campaign('stable_result', 'unused', 1, 'unused')
+            self.assertEqual([row['final_date_raw'] for row in manifest['turns']], [124, 148])
+            self.assertEqual([json.loads(data)['ending']['finished'] for data in seen.values()], [False, True])
+            self.assertTrue(all(path.read_bytes() == data for path, data in seen.items()))
+
     def test_through_turn_is_checkpoint_not_match_end_with_or_without_optin(self):
         for ending in [None, self.objective]:
             with self.subTest(ending=ending), tempfile.TemporaryDirectory() as folder, \

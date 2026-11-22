@@ -18,6 +18,23 @@ from verify_native_campaign import (audit_annotation, audit_clock, audit_comment
 
 
 class NativeCampaignAuditTests(unittest.TestCase):
+    def test_private_mail_audits_disabled_replies_without_inventing_sidecars(self):
+        from m0_probe import write_json
+        from verify_native_campaign import audit_private_mail
+        tags = ["GER", "ITA"]
+        mail = [{"country": "GER", "to": "ITA", "message": "真实私信", "commitments": []}]
+        write_json(self.path / "private_messages.json", mail)
+        audit = Audit(self.path)
+        self.assertEqual(audit_private_mail(audit, self.path, tags, 1, mail, {}, {"private_replies": False},
+                                            "off", tactical=False), mail)
+        self.assertTrue(all(row["status"] == "passed" for row in audit.checks))
+        unexpected = {"reply_ITA": {"response": {"country": "ITA", "replies": []}}}
+        audit = Audit(self.path)
+        audit_private_mail(audit, self.path, tags, 1, mail, unexpected, {"private_replies": False},
+                           "off", tactical=False)
+        self.assertEqual([row["check"] for row in audit.checks if row["status"] == "failed"],
+                         ["off:replies_disabled:ITA"])
+
     def test_full_stop_audit_rebuilds_only_explicit_opt_in_from_frozen_snapshot(self):
         from test_native_observation import active_order_snapshot, observe
         from verify_native_campaign import audit_full_stop_candidates
@@ -291,6 +308,47 @@ class NativeCampaignAuditTests(unittest.TestCase):
         self.result["requests"]["AUS"]["actions"] = [{"id": "invented", "type": "division.move", "args": {}}]
         audit = self.sealed_audit()
         self.assertTrue(any(row["status"] == "failed" for row in audit.checks))
+
+    def test_native_deadline_before_turn_cap_requires_matching_save_and_ending(self):
+        from native_campaign_ending import evaluate_ending
+        from show_context import native_date_hours
+        from verify_native_campaign import audit_native_ending_at_turn
+
+        date = '1939.11.20.14'
+        raw = native_date_hours(date)
+        spec = {'deadline_date_raw': raw}
+        world = {'date_raw': raw, 'provinces': {}}
+        captured = {'manifest': {'date_raw': raw}, 'world': world}
+        ending = evaluate_ending(spec, world=world, date_raw=raw, turn_index=2, turn_limit=8)
+        manifest = {'config': {'turn_limit': 8}, 'status': 'completed', 'ending': ending}
+        entry = {'index': 2, 'final_date_raw': raw, 'final_date': date}
+        checkpoint = self.path / 'boundary.hoi4'
+        checkpoint.write_text(f'HOI4txt\ndate="{date}"\n', encoding='ascii')
+        native = {'date_raw': raw, 'save': {'path': str(checkpoint), 'basename': 'boundary',
+                                           'file_verified': True, 'handler_ack': {'ok': True}}}
+        result = {'ending': ending, 'final_save': {'name': 'boundary', 'path': str(checkpoint),
+                                                  'parsed_date': date, 'file_verified': True}}
+        self.write('ending.json', ending)
+        self.write('turn/ending.json', ending)
+
+        def check():
+            audit = Audit(self.path)
+            finished = audit_native_ending_at_turn(audit, self.path, self.path / 'turn', manifest, entry,
+                result, native, captured, spec, None, 'turn_2', last=True)
+            return finished, audit.checks
+
+        finished, checks = check()
+        self.assertTrue(finished)
+        self.assertTrue(all(row['status'] == 'passed' for row in checks), checks)
+        checkpoint.write_text('HOI4txt\ndate="1939.11.20.13"\n', encoding='ascii')
+        finished, checks = check()
+        self.assertFalse(finished)
+        self.assertIn({'check': 'turn_2:ending_same_date_native_save', 'status': 'failed'}, checks)
+        checkpoint.write_text(f'HOI4txt\ndate="{date}"\n', encoding='ascii')
+        self.write('ending.json', {**ending, 'reason': 'turn_limit'})
+        finished, checks = check()
+        self.assertFalse(finished)
+        self.assertIn({'check': 'turn_2:ending_matches_campaign_commit', 'status': 'failed'}, checks)
 
     def test_one_extra_native_hour_rejected(self):
         audit = Audit(self.path)

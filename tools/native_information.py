@@ -256,7 +256,7 @@ def _collections(observed):
     return result
 
 
-def frozen_query(observed, identity, query):
+def frozen_query(observed, identity, query, *, maneuver_review=False):
     if set(identity) != set(IDENTITY) or any(identity[k] != observed[k] for k in IDENTITY):
         raise ValueError('Frozen query identity does not match bound observation')
     if not isinstance(query, dict): raise ValueError('Query must be an object')
@@ -279,23 +279,41 @@ def frozen_query(observed, identity, query):
         if 'action_type' in query:
             values = [r for r in values if r.get('type') == query['action_type']]
     total = len(values) if values is not None else None
-    return {'identity': copy.deepcopy(identity), 'source': 'frozen_own_observation', 'collection': collection,
+    result = {'identity': copy.deepcopy(identity), 'source': 'frozen_own_observation', 'collection': collection,
             'availability': 'available' if values is not None else 'unknown', 'total': total,
             'offset': offset, 'limit': limit, 'rows': values[offset:offset+limit] if values is not None else None,
             'next_offset': offset+limit if total is not None and offset+limit < total else None}
+    if maneuver_review and collection == 'actions':
+        from maneuver_review import add_route_notes
+        add_route_notes(result, observed, result['rows'], rows['units'])
+    return result
 
 
-def query_bundle(observed, queries):
+def query_bundle(observed, queries, *, maneuver_review=False):
     if not isinstance(queries, list) or len(queries) > 3:
         raise ValueError('Frozen query round requires at most three queries')
     identity = {key: observed[key] for key in IDENTITY}
     return {'identity': identity, 'requests': copy.deepcopy(queries),
-            'results': [frozen_query(observed, identity, query) for query in queries],
+            'results': [frozen_query(observed, identity, query, maneuver_review=maneuver_review) for query in queries],
             'notice': '仅供本国的冻结只读明细；未执行任何动作。后续页可用冻结查询CLI完整取得。'}
 
 
-def execution_summary(entry):
+def native_request_queries(observed, queries, show):
+    """Bound v2 maneuver query recovery to the first three frozen reads."""
+    from player_change_review import maneuver_only
+    bounded = maneuver_only(show) and show.get('command_review_version') == 'v2'
+    overflow = isinstance(queries, list) and len(queries) > 3 and bounded
+    bundle = query_bundle(observed, queries[:3] if overflow else queries,
+                          maneuver_review=show.get('maneuver_review', False))
+    if overflow:
+        bundle['not_executed'] = copy.deepcopy(queries[3:])
+        bundle['notice'] += ' 本轮只读查询最多三项，已按原顺序执行前三项；not_executed 列出未执行项，不代表查询无结果。'
+    return bundle
+
+
+def execution_summary(entry, *, observed=None):
     """Keep the nested order identity and effect state, not its guard snapshots."""
+    from command_review import STOP_KIND, selected_stop_receipt
     action = entry.get('action', {})
     args = {k: copy.deepcopy(v) for k, v in action.get('args', {}).items()
             if not k.startswith('expected_')}
@@ -303,6 +321,11 @@ def execution_summary(entry):
         args['units'] = [{k: row[k] for k in ('unit_id', 'source') if k in row}
                          for row in args['units']]
     resources={}
+    if action.get('type') == STOP_KIND:
+        resources = selected_stop_receipt(action, entry)
+        if observed is not None:
+            from battle_review_brief import add_selected_stop_combat
+            add_selected_stop_combat(resources, observed)
     if action.get('type') in logistics_build.FIELDS:
         args={k:copy.deepcopy(action.get('args',{}).get(k))for k in logistics_build.PROPOSALS[action['type']]}
         resources=dict(created_logistics=copy.deepcopy(entry.get('created_logistics')),completed=False,cost=None,refund=None,
@@ -337,7 +360,27 @@ def execution_summary(entry):
             **{k: entry.get(k) for k in ('status', 'effect_status', 'effect_verified', 'submission_verified', 'submission_scope', 'delivery_status', 'recipient_decision', 'access_effect_verified')}}
 
 
-def information_brief(observed, phase='decision'):
+def recent_outcomes(observed, phase):
+    from command_review import FIELD, STOP_KIND, project
+    result = []
+    for record in observed.get('recent_history', [])[-2:]:
+        decision = record.get('private_decision') or {}
+        row = {'turn_id': record.get('turn_id'), 'reason': decision.get('reason')}
+        if FIELD in record:
+            if phase not in ('intent', 'decision'):
+                continue
+            row['execution'] = project(record[FIELD], decision, observed['country'])
+            for receipt in row['execution']:
+                if receipt['type'] == STOP_KIND:
+                    from battle_review_brief import add_selected_stop_combat
+                    add_selected_stop_combat(receipt, observed)
+        else:
+            row['execution'] = [execution_summary(e) for e in record.get('execution', [])]
+        result.append(row)
+    return result
+
+
+def information_brief(observed, phase='decision', *, maneuver_review=False):
     rows = _collections(observed)
     units = rows['units']
     info = observed.get('information_context') or {}
@@ -368,10 +411,37 @@ def information_brief(observed, phase='decision'):
                                'notice': '完整本国清单、战斗、资源、动作可分页查询；摘要预览不代表全集；只读，不下令。'},
             'action_options': {k: copy.deepcopy(v[:4]) for k,v in menu.items() if v} if phase == 'decision' else {},
             'action_menu_notice': '仅展示每类前4条完整候选；actions查询可取得其余完整{id,type,args}。只复制已取得候选。',
-            'recent_outcomes': [{'turn_id': r.get('turn_id'), 'reason': (r.get('private_decision') or {}).get('reason'),
-                                 'execution': [execution_summary(e) for e in r.get('execution', [])]}
-                                for r in observed.get('recent_history', [])[-2:]],
+            'recent_outcomes': recent_outcomes(observed, phase),
             'unavailable': copy.deepcopy(observed.get('unavailable')), 'units_notice': (observed.get('information_context') or {}).get('units_notice')}
+    if phase in ('intent', 'decision'):
+        import player_change_review as change_review
+        from battle_stop_selection import KEY as stop_options
+        if phase == 'decision' and stop_options in observed:
+            result[stop_options] = copy.deepcopy(observed[stop_options])
+        if phase == 'decision' and change_review.OFFER in observed:
+            result[change_review.OFFER] = change_review.offer_brief(observed[change_review.OFFER])
+        own_reviews = [row for record in observed.get("recent_history", [])[-2:]
+                       for row in record.get("own_private_reviews", [])][-6:]
+        if own_reviews:
+            tag = observed["country"]
+            if any(row["decision"]["country"] != tag or any(e["country"] != tag for e in row["actions"])
+                   for row in own_reviews):
+                raise ValueError("Private review history belongs to another country")
+            result["own_private_reviews"] = [
+                {"start_raw": row["start_raw"], "reason": row["reason"],
+                 "execution": [execution_summary(e, observed=observed) for e in row["actions"]]} for row in own_reviews]
+        if change_review.OUTCOME in observed:
+            result[change_review.OUTCOME] = change_review.own_result(
+                {change_review.REPORT: {observed['country']: observed[change_review.OUTCOME]}}, observed['country'])
+    if maneuver_review and phase in ('intent', 'decision'):
+        from maneuver_review import previous_review, add_route_notes
+        review = previous_review(observed, units)
+        if review:
+            result['maneuver_review'] = review
+        if phase == 'decision':
+            added = set(observed.get('proposal_revision', {}).get('added_candidate_ids', []))
+            visible = [a for choices in menu.values() for i, a in enumerate(choices) if i < 4 or a['id'] in added]
+            add_route_notes(result, observed, visible, units)
     # Preserve only this player's bounded confirmed event digest, including the
     # older own-memory records that the ordinary recent-outcomes preview omits.
     event_choices = {}
@@ -449,9 +519,10 @@ def main():
     parser.add_argument('observation', type=Path)
     parser.add_argument('--identity', required=True, help='Exact identity JSON, including country/date/observation_id')
     parser.add_argument('--query', required=True, help='Query JSON')
+    parser.add_argument('--maneuver-review', action='store_true', help='Include player-view maneuver notes beside queried game actions')
     args = parser.parse_args()
     observed = json.loads(args.observation.read_text(encoding='utf-8'))
-    print(json.dumps(frozen_query(observed, json.loads(args.identity), json.loads(args.query)), ensure_ascii=False, indent=2))
+    print(json.dumps(frozen_query(observed, json.loads(args.identity), json.loads(args.query), maneuver_review=args.maneuver_review), ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__': main()

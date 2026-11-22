@@ -92,6 +92,17 @@ class ModelClientTests(unittest.TestCase):
                     recorded_complete(root, 'player_tools_ITA_1', CONFIG, messages, 'player_tools', 'ITA', True)
             self.assertFalse((root/'model_calls/player_tools_ITA_1.json').exists())
 
+    def test_one_complete_speech_and_dangling_closer_preserves_text(self):
+        raw = '<invoke name="noop">\n</invoke>\n{"country":"ITA","message":"原话","commitments":[]}\n```'
+        value, receipt = parse_json_content(raw)
+        self.assertEqual(value, {"country":"ITA","message":"原话","commitments":[]})
+        self.assertEqual(receipt["raw_content"], raw)
+        self.assertEqual(receipt["json_normalization"]["method"], "json_with_closing_fence.v1")
+        for bad in (raw + " trailing words", raw.replace('\n```', '\n{"country":"GER"}\n```'),
+                    raw.replace('</invoke>', 'do something</invoke>')):
+            with self.assertRaises(ValueError):
+                parse_json_content(bad)
+
     def test_empty_gateway_no_tool_marker_keeps_only_complete_json(self):
         raw = '\n<invoke name="none">\n</invoke>\n{"queries":[]}'
         value, receipt = parse_json_content(raw)

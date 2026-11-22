@@ -195,6 +195,8 @@ def management_payload(tag, kind, args, *, build=False, production_adapter=lifec
 
 
 class NativeGame:
+    ARMY_STOP_LIMIT = 64
+
     def __init__(self, pid: int, journal: Path):
         if type(pid) is not int or pid <= 0:
             raise ValueError("pid must be a positive integer")
@@ -422,19 +424,24 @@ class NativeGame:
         Each unit requires unit_id, source and expected_path. An accepted queue
         receipt must be followed by observation; it is not a verified stop.
         """
-        self._positive(expected_date)
-        if not isinstance(units, list) or not 1 <= len(units) <= 64:
-            raise ValueError("stop requires 1..64 guarded units")
+        op, payload = self.army_stop_command(country, units, expected_date, build=construct_only)
+        return self.call(op, payload, request_id=request_id)
+
+    @classmethod
+    def army_stop_command(cls, country: str, units: list[dict], expected_date: int, *, build=False):
+        cls._positive(expected_date)
+        if not isinstance(units, list) or not 1 <= len(units) <= cls.ARMY_STOP_LIMIT:
+            raise ValueError(f"stop requires 1..{cls.ARMY_STOP_LIMIT} guarded units")
         rows, ids = [], set()
         for unit in units:
             if not isinstance(unit, dict) or set(unit) != {"unit_id", "source", "expected_path"}:
                 raise ValueError("stop unit needs unit_id, source and expected_path")
-            self._positive(unit["unit_id"]); self._positive(unit["source"])
+            cls._positive(unit["unit_id"]); cls._positive(unit["source"])
             if unit["unit_id"] in ids: raise ValueError("duplicate unit")
             ids.add(unit["unit_id"])
-            rows.append(f"{unit['unit_id']} {unit['source']} {self._path_csv(unit['expected_path'])}")
-        action = "build_stop" if construct_only else "post_stop"
-        return self.call("native_army_v1", f"{action} {expected_date} {self._country(country)} " + " ".join(rows), request_id=request_id)
+            rows.append(f"{unit['unit_id']} {unit['source']} {cls._path_csv(unit['expected_path'])}")
+        verb = "build_stop" if build else "post_stop"
+        return "native_army_v1", f"{verb} {expected_date} {cls._country(country)} " + " ".join(rows)
 
     def army_replace(self, country: str, unit_id: int, source: int, expected_path: list[int],
                      target: int, expected_date: int, *, request_id: str,

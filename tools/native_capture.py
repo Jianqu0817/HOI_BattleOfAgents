@@ -125,7 +125,7 @@ def read_trajectories(game, main_status, controls, countries, *, reader_factory=
                 relations[index] = set(_array(reader, diplomacy + 0x20, maximum=20000))
             return relations[index]
 
-        from native_turn import action_units, ARMY_KINDS, GROUP_KIND
+        from native_turn import action_units, ARMY_KINDS, ROSTER_KINDS
         for country_plan in countries:
             tag = country_plan["tag"]
             army_actions = [a for a in country_plan["actions"] if a["kind"] in ARMY_KINDS]
@@ -169,7 +169,7 @@ def read_trajectories(game, main_status, controls, countries, *, reader_factory=
                               "handle": hex(handle)}
             for action in army_actions:
                 members = action_units(action)
-                if action["kind"] == GROUP_KIND:
+                if action["kind"] in ROSTER_KINDS:
                     observed = {"units": [{"unit_id": unit["unit_id"], **found.get(unit["unit_id"], {"available":False})} for unit in members]}
                     available = all(unit["unit_id"] in found for unit in members)
                 else:

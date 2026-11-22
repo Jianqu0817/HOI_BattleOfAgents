@@ -177,6 +177,39 @@ def camera_track_binding(track, track_path, part, segment_for):
                 camera_binding_note='镜头位置按各样本日期和录制时间码追溯；本区间不绑定单一固定省份。')
 
 
+def turn_clock_parts(directory, segment_for, *, private_reviews, final_date_raw):
+    def from_journal(journal):
+        events = [json.loads(line) for line in journal.read_text(encoding='utf-8').splitlines()]
+        has_step = any(row.get('event') == 'intent' and row.get('operation') == 'native_clock_v1'
+                       and row.get('payload', '').startswith('step ') for row in events)
+        has_chunk = any(row.get('event') == 'clock_chunk' for row in events)
+        parts = clock_recording_parts(events, segment_for) if has_chunk and has_step else []
+        return [dict(part, source=str(journal.resolve())) for part in parts]
+
+    opening = directory / 'audience_facts.jsonl'
+    if not private_reviews:
+        return from_journal(opening)
+
+    from private_review_clock import segment_paths
+    parts = []
+    previous_end = None
+    for number, row in enumerate(read(directory / 'private_review_timeline.json')):
+        journal = segment_paths(directory, directory, number)[0] / opening.name
+        segment = from_journal(journal)
+        if (row['number'] != number or not segment or
+                segment[0]['date_raw'] != row['start_raw'] or segment[-1]['end_date_raw'] != row['end_raw']
+                or sum(part['game_hours'] for part in segment) != row['end_raw'] - row['start_raw']
+                or (previous_end is not None and previous_end != row['start_raw'])):
+            raise ValueError(f'Private review clock footage does not match its settled segment: {journal}')
+        previous_end = row['end_raw']
+        # A private deliberation may take minutes of wall time with the map
+        # paused. Never join footage across that gap, even in one OBS file.
+        parts.extend(dict(part, private_review_segment=number) for part in segment)
+    if not parts or previous_end != final_date_raw:
+        raise ValueError(f'Private review clock footage does not end at the completed turn: {directory}')
+    return parts
+
+
 def build_index(campaign, raw_shots, output, *, camera_track=None):
     manifest = read(campaign / 'manifest.json')
     track = load_camera_track(camera_track, manifest.get('game_identity')) if camera_track is not None else None
@@ -213,18 +246,13 @@ def build_index(campaign, raw_shots, output, *, camera_track=None):
     folder = output.parent / 'battlefield_frames'
     folder.mkdir(parents=True, exist_ok=True)
     ffmpeg = Path('D:/Shotcut/ffmpeg.exe')
+    private_reviews = manifest.get('config', {}).get('show', {}).get('private_player_reviews', False)
     for entry in manifest['turns']:
         if entry['status'] != 'completed':
             continue
         turn = entry['index']
-        journal = campaign / 'native_turns' / f'turn_{turn:03d}' / 'audience_facts.jsonl'
-        events = [json.loads(line) for line in journal.read_text(encoding='utf-8').splitlines()]
-        steps = [r for r in events if r.get('event') == 'intent' and r.get('operation') == 'native_clock_v1'
-                 and r.get('payload', '').startswith('step ')]
-        chunks = [r for r in events if r.get('event') == 'clock_chunk']
-        if not steps or not chunks:
-            continue
-        parts = clock_recording_parts(events, segment_for)
+        parts = turn_clock_parts(campaign / 'native_turns' / f'turn_{turn:03d}', segment_for,
+                                 private_reviews=private_reviews, final_date_raw=entry.get('final_date_raw'))
         for part_index, part in enumerate(parts, 1):
             begin, end, segment = part['begin'], part['end'], part['segment']
             start = max(0, (begin - instant(segment['started_at'])).total_seconds() - .3)
@@ -245,7 +273,8 @@ def build_index(campaign, raw_shots, output, *, camera_track=None):
                            **camera, 'camera_plate_date_raw': plate_date,
                            'image': str(image.resolve()), 'video_path': segment['output_path'],
                            'start_seconds': start, 'duration': duration,
-                           'source': str(journal.resolve()), 'game_hours': part['game_hours'],
+                           'source': part['source'], 'game_hours': part['game_hours'],
+                           **({'private_review_segment': part['private_review_segment']} if private_reviews else {}),
                            **({'part_index': part_index, 'part_count': len(parts)} if len(parts) > 1 else {})})
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in result), encoding='utf-8')

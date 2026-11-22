@@ -150,6 +150,49 @@ class NativeCameraTrackTests(unittest.TestCase):
             path.write_text('\n'.join(map(json.dumps,[failed,row])),encoding='utf-8')
             with self.assertRaisesRegex(ValueError,'chronological'):load_camera_track(path,self.identity)
 
+    def test_build_index_keeps_private_clock_segments_separate_in_one_obs_file(self):
+        from war_recordings import build_index
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            video = root / 'real.mkv'
+            video.touch()
+            manifest = {'config': {'show': {'private_player_reviews': True}},
+                        'turns': [{'index': 1, 'status': 'completed', 'final_date_raw': 112}]}
+            (root / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+            recording = {'output_path': str(video), 'active': False,
+                         'started_at': '2026-11-14T00:00:00+00:00', 'ended_at': '2026-11-14T00:05:00+00:00'}
+            (root / 'recording.json').write_text(json.dumps(recording), encoding='utf-8')
+            shots = root / 'map_shots.jsonl'
+            shot = {'turn': 1, 'phase': 'before', 'date_raw': 100, 'image': 'plate.png',
+                    'utc_start': '2026-11-14T00:00:01+00:00', 'utc_end': '2026-11-14T00:00:02+00:00',
+                    'recording_timecode_start': '00:00:01.000', 'recording_timecode_end': '00:00:02.000'}
+            shots.write_text(json.dumps(shot), encoding='utf-8')
+            turn = root / 'native_turns' / 'turn_001'
+            private = turn / 'private_reviews' / 'review_001'
+            private.mkdir(parents=True)
+            timeline = [{'number': 0, 'start_raw': 100, 'end_raw': 104},
+                        {'number': 1, 'start_raw': 104, 'end_raw': 112}]
+            (turn / 'private_review_timeline.json').write_text(json.dumps(timeline), encoding='utf-8')
+            for directory, minute, start_raw, end_raw in [(turn, 0, 100, 104), (private, 4, 104, 112)]:
+                start = f'2026-11-14T00:{minute:02d}:10+00:00'
+                end = f'2026-11-14T00:{minute:02d}:20+00:00'
+                hours = end_raw - start_raw
+                events = [dict(event='intent', operation='native_clock_v1', payload=f'step {hours}', utc=start),
+                          dict(event='clock_chunk', utc=end, observed_hour_delta=hours,
+                               state=dict(date_raw=end_raw, date=f'1939-09-21T{end_raw - 100:02d}:00:00'))]
+                (directory / 'audience_facts.jsonl').write_text('\n'.join(map(json.dumps, events)), encoding='utf-8')
+            with patch('war_recordings.subprocess.run') as render:
+                rows = build_index(root, shots, root / 'index.jsonl')
+                self.assertEqual(render.call_count, 2)
+                moving = [row for row in rows if row['phase'] == 'battlefield']
+                self.assertEqual([(row['private_review_segment'], row['game_hours']) for row in moving], [(0, 4), (1, 8)])
+                self.assertLess(moving[0]['start_seconds'] + moving[0]['duration'], moving[1]['start_seconds'])
+                self.assertEqual(Path(moving[1]['source']).parent, private.resolve())
+                (private / 'audience_facts.jsonl').unlink()
+                with self.assertRaises(FileNotFoundError):
+                    build_index(root, shots, root / 'missing.jsonl')
+
     def test_build_index_explicit_track_does_not_use_static_action_camera(self):
         from war_recordings import build_index
         from unittest.mock import patch

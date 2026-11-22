@@ -84,6 +84,7 @@
     "optional_public_speech": true,
     "meeting_prompt_version": "interest_v1",
     "native_projection_version": "iron.native-brief.v6",
+    "command_review_version": "v2",
     "full_stop_candidates": true,
     "public_opening": "白龙酱统筹德国，克莱德统筹意大利，智谱娘主持。战略会最多三轮，战术短报一次；有事可提，没有也可跳过。每轮公开操作聚合数量，不公开密令。日期和局势以本场观察为准。",
     "active_player_tools": true,

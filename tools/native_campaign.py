@@ -27,7 +27,9 @@ from native_capture import capture, static_context, read_world, read_campaign_wo
 from native_game import NativeGame
 from native_observation import build_observation, to_native_plan
 from native_turn import NativeTurn, MOVEMENT_KINDS, action_arrival
-from native_pacing import select_step_hours, war_review_options
+from native_pacing import select_step_hours
+import player_change_review as change_review
+import private_review_clock as private_clock
 from show_context import select_show_step, war_capture_kwargs, apply_war_stage, turn_show_context, deal_show, with_show_events
 from story_channels import build_public_events, compress_own_memory, settle_commitments
 from performance import post_seal
@@ -249,9 +251,8 @@ def decision_model_switch(manifest, index):
     return {**selected, "history": history} if selected else None
 
 
-def adapt_result(native, execution, trial, observed, after):
-    """Preserve sealed requests verbatim while attaching native effect evidence."""
-    requests = {tag: read(trial / "requests" / (tag + ".json")) for tag in observed}
+def adapt_actions(native, execution, requests):
+    """Bind original sealed actions to the effects of this exact native segment."""
     facts = [json.loads(line) for line in (execution / "audience_facts.jsonl").read_text(encoding="utf-8").splitlines()]
     effects = {(row["country"], row["action"]["id"]): row for row in facts if row["event"] == "action_effect"}
     actions = []
@@ -266,6 +267,10 @@ def adapt_result(native, execution, trial, observed, after):
                             "ended_at": effect["utc"],
                             "verification": {"verified": verified, "checks": {"native_effect_observed": verified},
                                              "observations": effect["observed"]}})
+            if action["type"] == "army.stop_selected":
+                from private_review_clock import attach_stop_evidence
+                final = next(r for r in native["effects"] if (r["country"], r["action_id"]) == (tag, action["id"]))
+                attach_stop_evidence(actions[-1], effect, final, native.get("opening_effects_date_raw", native["date_raw"]))
     import native_diplomacy_actions as diplomacy_actions
     for entry in actions:
         if entry['action']['type']==diplomacy_actions.SEND:
@@ -334,6 +339,13 @@ def adapt_result(native, execution, trial, observed, after):
                 entry.update(logistics_terminal=terminal, construction_status=terminal['status'],
                              completed=terminal['completed'],
                              effect_scope='queue_and_verified_final_saved_building_level')
+    return actions
+
+
+def adapt_result(native, execution, trial, observed, after):
+    """Preserve sealed requests verbatim while attaching native effect evidence."""
+    requests = {tag: read(trial / "requests" / (tag + ".json")) for tag in observed}
+    actions = adapt_actions(native, execution, requests)
     first = next(iter(observed.values()))
     final_date = after["snapshots"][first["country"]]["date"]
     return {"execution_backend": "native", "status": "completed_native_turn", "countries": list(observed),
@@ -481,6 +493,93 @@ def campaign_proposal_handler(game, capture, trial, turn_index, tags):
     return handle
 
 
+def private_turn_decisions(game, config, tags, trial, show, initial, previous, name, index,
+                           context, capture_management, selection, model_dir, start, end, due, orders, native):
+    """Capture the same paused hour before calling any of the due players."""
+    from model_trial import call_country, validate_trial_request
+    from native_observation import _digest
+    from showrunner import country_model, settings
+    capture_dir = model_dir / "capture"
+    if (capture_dir / "capture.json").exists():
+        snapshot = load_capture(capture_dir, context)
+    else:
+        if not native["save"].get("file_verified"):
+            raise RuntimeError("Private review needs the verified save of its settled boundary")
+        snapshot = capture_after_event(game, tags, capture_dir, name, index, context, config,
+            matching_save=native["save"]["path"], previous=previous, capture_management=capture_management)
+    if snapshot["manifest"]["date_raw"] != start:
+        raise RuntimeError("Private review capture differs from the settled native clock")
+    public = read(trial / "public_diplomacy.json")
+    published = {**selection, "step_hours": end - start}
+    # A private call has no table, public floor, new host cues, or new inbox.
+    quiet = {key: value for key, value in show.items()
+             if key not in {"review_mode", "tactical_briefings", "table_host", "backstage_gm",
+                            "war_milestone", "turn_agenda", "turn_agendas"}}
+    quiet = settings({**quiet, "step_hours": end - start}, tags)
+    available_hours = list(range(1, end - start + 1))
+    observed, requests = {}, {}
+    battle_v2 = quiet.get("command_review_version") == "v2"
+    if battle_v2:
+        from battle_review_brief import CONTROL_KEY, frozen_controls, previous_for_private
+    for tag in due:
+        own = initial[tag]
+        details = private_clock.owner_context(tag, start, end, due, orders)
+        if battle_v2:
+            previous_battle = previous_for_private(model_dir, own, tag)
+        path = model_dir / "observations" / (tag + ".json")
+        if path.exists():
+            observation = read(path)
+        else:
+            observation = build_observation(tag, snapshot["snapshots"][tag], name, index,
+                {"kind": "native_capture", "capture": snapshot["manifest"]}, state=snapshot["state"],
+                map_context=context, history=own.get("recent_history", []),
+                move_limit=show.get("move_candidate_limit", 2), review_options=available_hours,
+                review_default=change_review.review_default(quiet, published) or end - start,
+                force_orders=config.get("native_force_orders", False),
+                maneuver_review=show.get("maneuver_review", False),
+                player_change_review=change_review.enabled_for(show, tag),
+                own_change_review=due[tag]["condition_outcome"],
+                full_stop_candidates=show.get("full_stop_candidates", False),
+                enable_management_actions=capture_management)
+            if battle_v2:
+                observation[CONTROL_KEY] = frozen_controls(observation, snapshot["state"], private=details,
+                                                           previous=previous_battle)
+            observation = change_review.limit_scope(observation, show)
+            policies = change_review.private_policies(show, observation)
+            if policies:
+                observation[change_review.POLICIES] = policies
+            for key in ("public_board", "own_memory"):
+                if key in own:
+                    observation[key] = own[key]
+            observation["observation_id"] = _digest({k: v for k, v in observation.items() if k != "observation_id"})
+            write_json(path, observation)
+        observed[tag] = observation
+        inbox = trial / "private_diplomacy" / (tag + ".json")
+        intent = trial / "private_intents" / (tag + ".json")
+        sealed = model_dir / "requests" / (tag + ".json")
+        if sealed.exists():
+            request = read(sealed)
+        else:
+            # Model call journaling reuses the exact archived response if this call was already made.
+            call_show = {**quiet, "own_private_review": details}
+            if battle_v2:
+                call_show["previous_own_battle_observation"] = previous_battle
+            request = call_country(model_dir, country_model(config["model"], quiet, tag), observation,
+                "decision", public, private=read(inbox) if inbox.exists() else None, tags=tags,
+                intent=read(intent) if intent.exists() else None,
+                show_config=call_show,
+                proposal_handler=(campaign_proposal_handler(game, snapshot, model_dir, index, tags)
+                                  if show["native_projection_version"] == NATIVE_BRIEF_V6
+                                  and not change_review.maneuver_only(show) else None),
+                observation_sink=observed)
+            observation = observed[tag]
+            validate_trial_request(request, observation, quiet["action_limit"])
+            write_json(sealed, request)
+        validate_trial_request(request, observation, quiet["action_limit"])
+        requests[tag] = request
+    return requests, observed
+
+
 def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn=None,
                  provider_check=False, switch_model=None, switch_reason=None, before_turn=None, on_clock_boundary=None):
     directory = ROOT / "runs" / "campaigns" / name_ok(name)
@@ -563,7 +662,10 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
         raise ValueError('native_production_lifecycle must be boolean')
     if type(config.get('native_research_replace', False)) is not bool:
         raise ValueError('native_research_replace must be boolean')
-    capture_management = config.get("enable_management_actions", False) or v6_enabled or any(config.get(key, False) for key in ('native_construction', 'native_decisions', 'native_progression', 'native_construction_enqueue', 'native_research_replace', 'native_production_lifecycle', 'native_production_extended','native_production_active_naval'))
+    field_only = change_review.maneuver_only(config.get("show"))
+    capture_management = config.get("enable_management_actions", False) or (v6_enabled and not field_only) or any(config.get(key, False) for key in ('native_construction', 'native_decisions', 'native_progression', 'native_construction_enqueue', 'native_research_replace', 'native_production_lifecycle', 'native_production_extended','native_production_active_naval'))
+    if field_only and capture_management:
+        raise ValueError("maneuver scope cannot enable management actions")
     if type(config.get('enable_management_actions', False)) is not bool:
         raise ValueError('enable_management_actions must be boolean')
     from management_candidates import validate_proposals
@@ -648,7 +750,7 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
         write_json(manifest_path, manifest)
     else:
         baseline = load_capture(initial, context)
-    if v6_enabled and any("management_native" not in baseline["snapshots"].get(tag, {}) for tag in tags):
+    if v6_enabled and not field_only and any("management_native" not in baseline["snapshots"].get(tag, {}) for tag in tags):
         raise RuntimeError("iron.native-brief.v6 needs a campaign capture with same-date native management state")
     manifest["initial_date_raw"] = baseline["manifest"]["date_raw"]
     manifest["initial_date"] = baseline["snapshots"][tags[0]]["date"]
@@ -794,21 +896,25 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                 apply_operation_review(turn_show, directory, review, tags)
             turn_show = deal_show(turn_show, [], index, tags)
             observed = {}
+            review_options = change_review.review_options(turn_show, selection)
             for tag in tags:
                 path = trial / "observations" / (tag + ".json")
                 if path.exists():
                     observed[tag] = read(path)
                 else:
-                    review_options = war_review_options(selection, turn_show.get("default_war_review_hours"))
                     observed[tag] = build_observation(tag, baseline["snapshots"][tag], name, index,
                                                       {"kind": "native_capture", "capture": baseline["manifest"]},
                                                       state=baseline["state"], map_context=context, history=history.get(tag, []),
                                                       move_limit=turn_show.get("move_candidate_limit", 2),
                                                       review_options=review_options,
-                                                      review_default=selection["step_hours"] if review_options and turn_show["native_projection_version"] in (NATIVE_BRIEF_V3, NATIVE_BRIEF_V4, NATIVE_BRIEF_V5, NATIVE_BRIEF_V6) else None,
+                                                      review_default=change_review.review_default(turn_show, selection) if review_options and turn_show["native_projection_version"] in (NATIVE_BRIEF_V3, NATIVE_BRIEF_V4, NATIVE_BRIEF_V5, NATIVE_BRIEF_V6) else None,
                                                       force_orders=config.get('native_force_orders', False),
+                                                      maneuver_review=turn_show.get("maneuver_review", False),
+                                                      player_change_review=change_review.enabled_for(turn_show, tag),
+                                                      own_change_review=(history.get(tag) or [{}])[-1].get(change_review.OUTCOME),
                                                       full_stop_candidates=turn_show.get('full_stop_candidates', False),
                                                       **({'enable_management_actions': True} if capture_management else {}))
+                    change_review.limit_scope(observed[tag], turn_show)
                     if config["show"].get("strict_public_context"):
                         observed[tag]["public_board"] = public_board[-256:]
                         observed[tag]["public_host_messages"] = host_messages
@@ -827,7 +933,11 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                         from native_observation import _digest
                         observed[tag]["observation_id"] = _digest({key: value for key, value in observed[tag].items() if key != "observation_id"})
                     observed[tag] = with_show_events(observed[tag], turn_show)
-                    if any(turn_show.get(k) for k in ('deal_gavel','backstage_gm','war_milestone')):
+                    battle_v2 = turn_show.get("command_review_version") == "v2" and turn_show.get("review_mode") == "tactical"
+                    if battle_v2:
+                        from battle_review_brief import CONTROL_KEY, frozen_controls
+                        observed[tag][CONTROL_KEY] = frozen_controls(observed[tag], baseline["state"])
+                    if battle_v2 or any(turn_show.get(k) for k in ('deal_gavel','backstage_gm','war_milestone')):
                         from native_observation import _digest
                         observed[tag]['observation_id'] = _digest({k:v for k,v in observed[tag].items() if k!='observation_id'})
                     write_json(path, observed[tag])
@@ -846,7 +956,7 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                 model_start = time.monotonic()
                 turn_switch = decision_model_switch(manifest, index)
                 proposal_handler = (campaign_proposal_handler(game, baseline, trial, index, tags)
-                                    if turn_show["native_projection_version"] == NATIVE_BRIEF_V6 else None)
+                                    if turn_show["native_projection_version"] == NATIVE_BRIEF_V6 and not field_only else None)
                 decide(trial, config["model"], tags, resume=(trial / "decision_result.json").exists(),
                        communication_rounds=config["communication_rounds"], private_diplomacy=True,
                        show_config=turn_show, model_switch=turn_switch, proposal_handler=proposal_handler)
@@ -890,25 +1000,56 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                     value = game_boundary(runner, controls)
                     on_clock_boundary(index, runner, controls)
                     return value
-            runner = None
-            if (execution / "result.json").exists():
-                native = read(execution / "result.json")
-                if read(execution / "plan.json") != plan:
-                    raise ValueError("existing native execution differs from sealed decisions")
-            else:
-                if execution.exists():
-                    raise ValueError("native execution has no final receipt; reconcile without replaying orders")
+            if turn_show.get(private_clock.FLAG):
+                def execute_segment(path, segment, samples):
+                    nonlocal event_text
+                    runner = None
+                    if (path / "result.json").exists():
+                        native = read(path / "result.json")
+                        if read(path / "plan.json") != segment:
+                            raise ValueError("Existing private segment differs from its sealed plan and deadlines")
+                    else:
+                        if path.exists():
+                            raise ValueError("Private segment has no final receipt; reconcile without replaying orders")
+                        runner = NativeTurn(game, segment, path, save_dir=save_dir, poll_interval=0.5,
+                                            boundary_observer=boundary, prior_change_samples=samples)
+                        native = runner.run()
+                    if native["status"] != "completed" and config.get("native_event_review"):
+                        event_text = event_text or event_text_provider()
+                        runner = runner or NativeTurn(game, segment, path, save_dir=save_dir, poll_interval=0.5,
+                                                       boundary_observer=boundary, prior_change_samples=samples)
+                        native = resume_event_turn(game, runner, native, config, tags, trial, text_provider=event_text)
+                    return native
+
+                def decide_segment(path, start, end, due, orders, last):
+                    return private_turn_decisions(game, config, tags, trial, turn_show, observed,
+                        baseline.get("observations"), name, index, context, capture_management,
+                        selection, path, start, end, due, orders, last)
+
                 entry["status"] = "executing"; write_json(manifest_path, manifest)
-                runner = NativeTurn(game, plan, execution, save_dir=save_dir, poll_interval=0.5,
-                                    boundary_observer=boundary if "clock_policy" in config else None)
-                native = runner.run()
-            if native.get('status') != 'completed' and config.get('native_event_review'):
-                if event_text is None:
-                    event_text = event_text_provider()
-                if runner is None:
+                native = private_clock.run_review_loop(execution, trial, requests, observed, plan,
+                    selection["step_hours"], execute=execute_segment, decide=decide_segment)
+                plan["step_hours"] = selection["step_hours"]
+            else:
+                runner = None
+                if (execution / "result.json").exists():
+                    native = read(execution / "result.json")
+                    if read(execution / "plan.json") != plan:
+                        raise ValueError("existing native execution differs from sealed decisions")
+                else:
+                    if execution.exists():
+                        raise ValueError("native execution has no final receipt; reconcile without replaying orders")
+                    entry["status"] = "executing"; write_json(manifest_path, manifest)
                     runner = NativeTurn(game, plan, execution, save_dir=save_dir, poll_interval=0.5,
-                                        boundary_observer=boundary if 'clock_policy' in config else None)
-                native = resume_event_turn(game, runner, native, config, tags, trial, text_provider=event_text)
+                                        boundary_observer=boundary if "clock_policy" in config else None)
+                    native = runner.run()
+                if native.get('status') != 'completed' and config.get('native_event_review'):
+                    if event_text is None:
+                        event_text = event_text_provider()
+                    if runner is None:
+                        runner = NativeTurn(game, plan, execution, save_dir=save_dir, poll_interval=0.5,
+                                            boundary_observer=boundary if 'clock_policy' in config else None)
+                    native = resume_event_turn(game, runner, native, config, tags, trial, text_provider=event_text)
             if native.get("status") != "completed":
                 entry.update(status="interrupted", interruption=native.get("clock_interruption"))
                 raise RuntimeError("native turn interrupted; preserve sealed orders and reconcile its remaining clock budget")
@@ -975,6 +1116,11 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                     activity = public_activity_event(compatibility, tags, issue_counts)
                 public_board.append(activity)
             compatibility["public_events"] = public_board
+            ending_result = evaluate_ending(ending_spec, world=after['state'], date_raw=native['date_raw'],
+                turn_index=index, turn_limit=config['turn_limit'], scenario_deadline_raw=deadline)
+            if ending_result is not None:
+                compatibility['ending'] = ending_result
+                write_json(turn / 'ending.json', ending_result)
             write_json(turn / "public_events.json", public_board)
             write_json(turn / "result.json", compatibility)
             commentary = generate_commentary(trial, turn, config["commentary_model"], show=turn_show) if config.get("model_commentary", True) and not deferred else None
@@ -999,14 +1145,9 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
             from scoreboard import score
             origin = load_capture(initial, context)["state"]
             finished = native["date_raw"] == deadline if scenario else index == config["turn_limit"]
-            ending_result = evaluate_ending(ending_spec, world=after['state'], date_raw=native['date_raw'],
-                turn_index=index, turn_limit=config['turn_limit'], scenario_deadline_raw=deadline)
             if ending_result is not None:
                 finished = ending_result['finished']
                 manifest['ending'] = ending_result
-                compatibility['ending'] = ending_result
-                write_json(turn / 'ending.json', ending_result)
-                write_json(turn / 'result.json', compatibility)
                 write_json(directory / 'ending.json', ending_result)
             manifest["scoreboard"] = score({**origin, "date": manifest["initial_date"]},
                 {**after["state"], "date": compatibility["final_save"]["parsed_date"]}, tags,
@@ -1015,8 +1156,10 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
             completed_at = now()
             wall_seconds = (datetime.fromisoformat(completed_at) - datetime.fromisoformat(entry["started_at"])).total_seconds()
             entry.update(status="completed", final_date=compatibility["final_save"]["parsed_date"],
-                         final_date_raw=native["date_raw"], action_counts={tag: len(requests[tag]["actions"]) for tag in tags},
-                         usage=model_usage(trial), elapsed_seconds=round(wall_seconds, 3),
+                         final_date_raw=native["date_raw"],
+                         action_counts={tag: len(requests[tag]["actions"]) + sum(len(row["actions"])
+                             for row in native.get("private_review_batches", {}).get(tag, [])) for tag in tags},
+                         usage=private_clock.model_usage(trial, model_usage), elapsed_seconds=round(wall_seconds, 3),
                          last_attempt_seconds=round(time.monotonic() - turn_start, 3), completed_at=completed_at)
             manifest["usage"] = {key: sum(row.get("usage", {}).get(key, 0) for row in manifest["turns"])
                                  for key in ("calls", "prompt_tokens", "completion_tokens", "total_tokens", "calls_without_usage")}
@@ -1030,7 +1173,7 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
             if finished:
                 break
     except Exception as error:
-        if config.get("show", {}).get("active_player_tools") and "trial" in locals():
+        if config.get("show", {}).get("active_player_tools") and not config.get("show", {}).get(private_clock.FLAG) and "trial" in locals():
             from player_incidents import notify_execution_failure
             from model_trial import recorded_complete
             from showrunner import country_model
@@ -1085,7 +1228,7 @@ def complete_audience(name, *, through_turn=None):
         if config.get("production"):
             from production import export_production
             export_production(output, config["production"])
-        entry["usage"] = model_usage(trial)
+        entry["usage"] = private_clock.model_usage(trial, model_usage)
         entry["audience_completed_at"] = now()
         entry["audience_seconds"] = round(time.monotonic() - audience_start, 3)
         entry["audience_episode"] = str(output)

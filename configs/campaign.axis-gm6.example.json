@@ -84,6 +84,7 @@
     "optional_public_speech": true,
     "meeting_prompt_version": "interest_v1",
     "native_projection_version": "iron.native-brief.v6",
+    "command_review_version": "v2",
     "full_stop_candidates": true,
     "public_opening": "德意双人展演，原局从1939年8月14日开始，共六个游戏回合。9月1日1时德国对波兰宣战是本桌预设，经正常游戏检查执行；是否已开战看公开战况。怎么打由德国决定，意大利独立决定是否参战。战略会最多三轮，战术短报一次；玩家可以提议、接话或跳过。只有明说才算表态。",
     "active_player_tools": true,

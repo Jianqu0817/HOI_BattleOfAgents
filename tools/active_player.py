@@ -200,7 +200,7 @@ def complete_active_turn(directory, label, config, messages, observed, show, pro
                 report("strategy_coach", str(error), f"round{number + 1}.quota")
         if "queries" in response:
             try:
-                entry["results"]["queries"] = query_bundle(current, response["queries"])
+                entry["results"]["queries"] = query_bundle(current, response["queries"], maneuver_review=show.get("maneuver_review", False))
             except (ValueError, KeyError, TypeError) as error:
                 report("query", str(error), f"round{number + 1}.query")
         if "proposals" in response:

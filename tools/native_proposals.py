@@ -113,13 +113,14 @@ def _confirmed_build_rejection(error, request_id):
     if not isinstance(envelope, dict):
         return None
     result = envelope.get('result')
+    error_text = str(result.get('error') or '') if isinstance(result, dict) else ''
     if (envelope.get('id') != request_id or envelope.get('ok') is not True
             or envelope.get('kind') != 'registered_operation'
             or not envelope.get('main_thread_id')
             or envelope.get('thread_id') != envelope['main_thread_id']
             or not isinstance(result, dict) or result.get('ok') is not False
             or result.get('posted') is not False
-            or result.get('error') != 'engine CanExecute rejected target'):
+            or not error_text.startswith('engine CanExecute rejected')):
         return None
     return copy.deepcopy(result)
 

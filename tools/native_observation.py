@@ -16,6 +16,7 @@ import re
 import native_production_backend as production_backend
 import native_production_active_naval_actions as active_naval
 from native_game import MANAGEMENT_FIELDS, MANAGEMENT_MODULES, management_module, management_payload, management_resources, management_ready, management_action_ready, management_snapshot, validate_management_order, MANAGEMENT_ORDER_CONSTRAINT
+import battle_stop_selection as battle_stop
 from native_turn import FIELDS, SCHEMA, validate_plan, GROUP_KIND, GROUP_LIMIT, ARMY_KINDS, action_units
 from showrunner import check_history
 import native_army_receipts as army_receipts
@@ -27,6 +28,8 @@ import native_trade_actions as trade
 import native_trade_backend as trade_backend
 import native_advisor_actions as advisor
 import native_diplomacy_actions as diplomacy_actions
+
+import player_change_review as change_review
 
 IDENTITY = ("match_id", "turn_id", "country", "date", "observation_id")
 
@@ -206,7 +209,8 @@ def military_projection(tag, snapshots, divisions):
 
 def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
                       map_context=None, history=None, move_limit=2, review_options=(), review_default=None,
-                      force_orders=False, full_stop_candidates=False, enable_management_actions=False):
+                      force_orders=False, full_stop_candidates=False, enable_management_actions=False, maneuver_review=False,
+                      player_change_review=False, own_change_review=None):
     """Build bounded candidates without reading or changing the running game.
 
     `snapshots` contains control, divisions, air, navy, optional goals/diplomacy.
@@ -240,7 +244,7 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
     group_capability = order_capability.get("army_redeploy", {})
     groups_ready = orders_ready and group_capability.get("ready") is True and group_capability.get("kind") == GROUP_KIND and group_capability.get("maximum_units") == GROUP_LIMIT
     trade = trade_backend.for_block(snapshots.get('trade_native', {}))
-    menu = {kind: [] for kind in FIELDS if (kind not in justification.FIELDS or justification.BLOCK in snapshots) and (kind not in access_revoke.FIELDS or access_revoke.BLOCK in snapshots) and (kind not in sea_air.FIELDS or sea_air.domain(kind)['block']in snapshots) and (kind not in diplomacy_actions.FIELDS or diplomacy_actions.enabled(snapshots.get('diplomacy_actions_native',{}),kind)) and (kind not in advisor.FIELDS or 'advisor_native' in snapshots) and (kind not in trade.FIELDS or trade.enabled(snapshots.get('trade_native', {}), kind)) and ((kind == GROUP_KIND and groups_ready) or (kind != GROUP_KIND and (orders_ready or kind not in {"division.stop", "division.replace", "division.transport"})))}
+    menu = {kind: [] for kind in FIELDS if kind != battle_stop.KIND and (kind not in justification.FIELDS or justification.BLOCK in snapshots) and (kind not in access_revoke.FIELDS or access_revoke.BLOCK in snapshots) and (kind not in sea_air.FIELDS or sea_air.domain(kind)['block']in snapshots) and (kind not in diplomacy_actions.FIELDS or diplomacy_actions.enabled(snapshots.get('diplomacy_actions_native',{}),kind)) and (kind not in advisor.FIELDS or 'advisor_native' in snapshots) and (kind not in trade.FIELDS or trade.enabled(snapshots.get('trade_native', {}), kind)) and ((kind == GROUP_KIND and groups_ready) or (kind != GROUP_KIND and (orders_ready or kind not in {"division.stop", "division.replace", "division.transport"})))}
 
     if type(enable_management_actions) is not bool: raise ValueError("enable_management_actions must be boolean")
     if enable_management_actions:
@@ -579,8 +583,18 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
         if route_context:
             data["army"]["supply_route_context"] = copy.deepcopy(route_context)
 
+    if maneuver_review and fresh_state and context.get("map"):
+        from maneuver_review import capture_places
+        capture_places(data["army"], menu, data["divisions"], recent, state, context)
     if move_context:
         data["army"]["move_context"] = move_context
+    if player_change_review:
+        data[change_review.OFFER] = change_review.make_offer(
+            data, snapshots.get("military", {}), state if fresh_state else {}, recent, ARMY_KINDS)
+        if own_change_review is not None:
+            if own_change_review.get("country") != tag:
+                raise ValueError("change review outcome belongs to another country")
+            data[change_review.OUTCOME] = copy.deepcopy(own_change_review)
     if review_options:
         data["review_options_hours"] = list(review_options)
     if review_default is not None:
@@ -595,7 +609,7 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
 def validate_request(request, observed):
     """Only exact published candidates can reach the native executor."""
     required = set(IDENTITY) | {"actions", "reason"}
-    if not isinstance(request, dict) or set(request) - {"review_after_hours"} != required:
+    if not isinstance(request, dict) or set(request) - {"review_after_hours", change_review.FIELD, change_review.POLICY} != required:
         raise ValueError("Request requires exactly identity, actions and reason")
     if "review_after_hours" in request and (type(request["review_after_hours"]) is not int
             or request["review_after_hours"] not in observed.get("review_options_hours", [])):
@@ -608,6 +622,9 @@ def validate_request(request, observed):
     candidate = dict(observed); claimed = candidate.pop("observation_id")
     if _digest(candidate) != claimed:
         raise ValueError("Observation content changed after identity was frozen")
+    change_review.review_policy(request, observed)
+    if change_review.FIELD in request:
+        change_review.seal(request, observed)
     actions = request["actions"]
     if not isinstance(actions, list) or len(actions) > 6 or not isinstance(request["reason"], str):
         raise ValueError("Request permits a reason and zero to six actions")
@@ -617,7 +634,8 @@ def validate_request(request, observed):
             raise ValueError("Action requires exactly id, type and args")
         kind = action["type"]
         if (not isinstance(kind, str) or kind not in {**FIELDS, **MANAGEMENT_FIELDS}
-                or _digest(action) not in {_digest(row) for row in observed["action_options"].get(kind, [])}):
+                or not (battle_stop.is_bound(action, observed) if kind == battle_stop.KIND else
+                        _digest(action) in {_digest(row) for row in observed["action_options"].get(kind, [])})):
             raise ValueError("Action is not an exact observed native candidate")
         args = action["args"]
         identity = args.get("unit_id", args.get("wing_id", args.get("task_force_id", args.get("recipient"))))
@@ -701,7 +719,7 @@ def merge_proposal_candidates(observed, proposal_record):
     native_region_ids = set(proposal_record.get("native_region_ids", []))
     for candidate in built:
         kind, args = candidate["type"], candidate["args"]
-        if kind not in {**FIELDS, **MANAGEMENT_FIELDS}:
+        if kind == battle_stop.KIND or kind not in {**FIELDS, **MANAGEMENT_FIELDS}:
             raise ValueError("proposal build returned an unsupported action type")
         if not isinstance(candidate["id"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", candidate["id"]):
             raise ValueError("proposal candidate has an invalid action ID")
@@ -913,7 +931,7 @@ def merge_proposal_candidates(observed, proposal_record):
     return result
 
 
-def to_native_plan(requests, observations, *, step_hours=24, label="native-model-turn", save_basename=None):
+def to_native_plan(requests, observations, *, step_hours=24, label="native-model-turn", save_basename=None, shared_players=None):
     """Translate validated sealed requests; ordering follows observations."""
     if set(requests) != set(observations):
         raise ValueError("Requests and observations must cover the same countries")
@@ -930,6 +948,8 @@ def to_native_plan(requests, observations, *, step_hours=24, label="native-model
         if observed["country"] != tag:
             raise ValueError("Observation key does not match country")
         actions = validate_request(requests[tag], observed)
+        if shared_players is None and requests[tag].get(change_review.POLICY, "timed") != "timed":
+            raise ValueError("an untimed review needs the private clock")
         countries.append({"tag": tag, "actions": [{"id": row["id"], "kind": row["type"], **row["args"]} for row in actions]})
     if review_options:
         defaults = {row.get("review_default_hours", review_options[0]) for row in observations.values()}
@@ -937,7 +957,16 @@ def to_native_plan(requests, observations, *, step_hours=24, label="native-model
             raise ValueError("Countries must share a valid default review window")
         default = next(iter(defaults))
         step_hours = min(request.get("review_after_hours", default) for request in requests.values())
+    if shared_players is not None:
+        if not set(observations) <= set(shared_players):
+            raise ValueError("A private decision must be from a participant")
+        by_tag = {row["tag"]: row for row in countries}
+        countries = [by_tag.get(tag, {"tag": tag, "actions": []}) for tag in shared_players]
     plan = {"schema": SCHEMA, "label": label, "step_hours": step_hours, "disable_ai": True, "countries": countries}
+    conditions = {tag: change_review.seal(requests[tag], observed)
+                  for tag, observed in observations.items() if change_review.FIELD in requests[tag]}
+    if conditions:
+        plan[change_review.PLAN] = conditions
     if save_basename is not None:
         plan["save_basename"] = save_basename
     if any(action["kind"] in MANAGEMENT_FIELDS for country in countries for action in country["actions"]): plan["enable_management_actions"] = True

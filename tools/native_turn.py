@@ -21,6 +21,8 @@ import uuid
 from native_game import NativeGame, MANAGEMENT_FIELDS, MANAGEMENT_MODULES, management_module, management_payload, management_resources, management_action_ready, management_snapshot, construction_target_amount, validate_management_order, MANAGEMENT_ORDER_CONSTRAINT
 from native_rpc import NativeRpcError
 from native_pacing import event_requires_review, validate_policy
+import player_change_review as change_review
+import private_review_clock as private_clock
 import native_organization_actions as organization
 import native_army_actions as army_org
 import native_army_tree_actions as army_tree
@@ -39,8 +41,11 @@ AIR = "native_air_navy_v2"
 WAR = "native_diplomacy_v2"
 GROUP_KIND = "army.redeploy"
 GROUP_LIMIT = 12
+STOP_KIND = "army.stop_selected"
+STOP_LIMIT = NativeGame.ARMY_STOP_LIMIT
+ROSTER_KINDS = {GROUP_KIND, STOP_KIND}
 MOVEMENT_KINDS = frozenset({GROUP_KIND, "division.move", "division.replace", "division.transport"})
-ARMY_KINDS = MOVEMENT_KINDS | {"division.stop"}
+ARMY_KINDS = MOVEMENT_KINDS | {"division.stop", STOP_KIND}
 FIELDS = {
     organization.KIND: organization.FIELDS,
     **army_org.FIELDS,
@@ -57,6 +62,7 @@ FIELDS = {
     **advisor.FIELDS,
     **diplomacy_actions.FIELDS,
     GROUP_KIND: {"units", "target", "expected_date"},
+    STOP_KIND: {"units", "expected_date"},
     "division.move": {"unit_id", "source", "target"},
     "division.stop": {"unit_id", "source", "expected_path", "expected_date"},
     "division.replace": {"unit_id", "source", "target", "expected_path", "expected_date"},
@@ -81,7 +87,7 @@ def _tag(value):
 
 def action_units(action):
     """The complete explicitly selected roster, never an inferred army membership."""
-    if action["kind"] == GROUP_KIND: return action["units"]
+    if action["kind"] in ROSTER_KINDS: return action["units"]
     return [{key: action[key] for key in ("unit_id", "source", "expected_path") if key in action}] if action["kind"] in ARMY_KINDS else []
 
 
@@ -109,13 +115,49 @@ def action_arrival(action, state):
     return arrival_status(action, state)["all_arrived"]
 
 
+def stop_status(action, state):
+    rows = {row["unit_id"]: row for row in state.get("units", [])}
+    stopped, unconfirmed, unknown = [], [], []
+    for unit in action_units(action):
+        uid = unit["unit_id"]
+        row = rows.get(uid)
+        if not row or row.get("available") is False or type(row.get("province")) is not int or not isinstance(row.get("path"), list):
+            unknown.append(uid)
+        elif row["province"] == unit["source"] and not row["path"]:
+            stopped.append(uid)
+        else:
+            unconfirmed.append(uid)
+    return {"stopped_unit_ids": stopped, "unconfirmed_unit_ids": unconfirmed, "unknown_unit_ids": unknown}
+
+
+def stop_receipt_verified(receipt, action, *, posted):
+    """Bind the native constructor's verified handle list to the complete sealed roster."""
+    if (receipt.get("kind") != "native_army_stop" or receipt.get("constructed_verified") is not True
+            or receipt.get("posted") is not posted or receipt.get("queue_accepted") is not posted
+            or receipt.get("date_raw") != action["expected_date"]):
+        return False
+    before = receipt.get("before")
+    units = action_units(action)
+    if not isinstance(before, list) or len(before) != len(units):
+        return False
+    for row, unit in zip(before, units):
+        if not isinstance(row, dict):
+            return False
+        handle = row.get("handle")
+        if (not isinstance(handle, str) or not re.fullmatch(r"0x[0-9a-fA-F]{1,16}", handle)
+                or int(handle, 16) >> 32 != unit["unit_id"]
+                or row.get("province") != unit["source"] or row.get("path") != unit["expected_path"]):
+            return False
+    return True
+
+
 def action_commands(tag, action, *, build=False, trade_adapter=trade, production_adapter=lifecycle):
     return [NativeTurn.payload(tag, member, build=build, trade_adapter=trade_adapter, production_adapter=production_adapter) for member in member_actions(action)]
 
 
 def validate_plan(plan: dict) -> dict:
     """Validate the entire schema before connecting to or changing the game."""
-    if not isinstance(plan, dict) or set(plan) - {"schema", "label", "countries", "step_hours", "disable_ai", "save_basename", "clock_policy", "clock_selection", "enable_management_actions", "native_army_tree", templates.FLAG, recruitment.FLAG, logistics.FLAG, *template_edit.FLAGS, access_revoke.FLAG, justification.FLAG, "native_production_extended", "native_production_active_naval", "native_resource_trade", "native_resource_trade_lifecycle", "native_resource_trade_all_resources", "native_advisors", "native_diplomacy_send", "native_diplomacy_reply", *sea_air.FLAGS, *army_ef.FLAGS}:
+    if not isinstance(plan, dict) or set(plan) - {"schema", "label", "countries", "step_hours", "disable_ai", "save_basename", "clock_policy", "clock_selection", change_review.PLAN, private_clock.PLAN, "enable_management_actions", "native_army_tree", templates.FLAG, recruitment.FLAG, logistics.FLAG, *template_edit.FLAGS, access_revoke.FLAG, justification.FLAG, "native_production_extended", "native_production_active_naval", "native_resource_trade", "native_resource_trade_lifecycle", "native_resource_trade_all_resources", "native_advisors", "native_diplomacy_send", "native_diplomacy_reply", *sea_air.FLAGS, *army_ef.FLAGS}:
         raise ValueError("unknown plan fields")
     if plan.get("schema") != SCHEMA:
         raise ValueError(f"schema must be {SCHEMA}")
@@ -192,7 +234,7 @@ def validate_plan(plan: dict) -> dict:
                 if field in action: _integer(action[field], minimum=0, maximum=0xffffffff)
             if kind in MOVEMENT_KINDS - {GROUP_KIND} and action["source"] == action["target"]:
                 raise ValueError("move source equals target")
-            if kind in ARMY_KINDS - {"division.move", GROUP_KIND}:
+            if kind in ARMY_KINDS - (ROSTER_KINDS | {"division.move"}):
                 _integer(action["expected_date"])
                 NativeGame._path_csv(action["expected_path"])
                 if kind == "division.transport" and action["expected_path"]:
@@ -206,6 +248,13 @@ def validate_plan(plan: dict) -> dict:
                         raise ValueError("group unit requires unit_id/source/expected_path")
                     _integer(unit["unit_id"]); _integer(unit["source"]); NativeGame._path_csv(unit["expected_path"])
                     if unit["source"] == action["target"]: raise ValueError("group target equals member source")
+            if kind == STOP_KIND:
+                units = action["units"]
+                if not isinstance(units, list) or not 2 <= len(units) <= STOP_LIMIT:
+                    raise ValueError(f"selected stop requires 2..{STOP_LIMIT} explicit units")
+                NativeGame.army_stop_command(tag, units, action["expected_date"], build=True)
+                if any(not unit["expected_path"] for unit in units):
+                    raise ValueError("each selected stop unit requires an existing order path")
             if kind == "diplomacy.declare_war":
                 _tag(action["recipient"])
                 if action["recipient"] == tag or not isinstance(action["goal_handle"], str) or not re.fullmatch(r"0x[0-9a-fA-F]{1,16}", action["goal_handle"]) or int(action["goal_handle"], 16) == 0:
@@ -295,18 +344,35 @@ def validate_plan(plan: dict) -> dict:
         if any(a['kind'] == advisor.KIND for a in actions) and any(a['kind'] == 'focus.select' for a in actions):
             raise ValueError('advisor change conflicts with focus PP/CP side effects in the same frozen batch')
         validate_management_order([action["kind"] for action in actions])
+    if change_review.PLAN in plan:
+        change_review.validate_plan_conditions(plan[change_review.PLAN], tags)
+    if private_clock.PLAN in plan:
+        if change_review.PLAN in plan:
+            raise ValueError("A private schedule owns all change conditions")
+        private_clock.validate_window(plan[private_clock.PLAN], tags, plan["step_hours"])
     return plan
 
 
 class NativeTurn:
     def __init__(self, game, plan, output: Path, *, save_dir: Path | None = None,
                  timeout: float = 900, poll_interval: float = 0.1,
-                 trajectory_provider=None, event_provider=None, boundary_observer=None, save_parser=None):
+                 trajectory_provider=None, event_provider=None, boundary_observer=None, save_parser=None,
+                 change_sampler=None, prior_change_samples=()):
         self.plan = validate_plan(plan)
         self.trade = trade_backend.for_plan(self.plan)
         self.production=production_backend.for_plan(self.plan)
         self.game, self.output, self.save_dir = game, Path(output), save_dir
         self.save_parser=save_parser
+        self.private_clock = self.plan.get(private_clock.PLAN)
+        self.change_conditions = (private_clock.active_conditions(self.private_clock) if self.private_clock
+                                  else self.plan.get(change_review.PLAN, {}))
+        self.prior_change_samples = list(prior_change_samples)
+        self.boundary_reason, self.boundary_details = None, None
+        self.change_sampler = change_sampler or change_review.sample_native
+        if change_sampler is None and change_review.needs_save(self.change_conditions) and save_dir is None:
+            raise ValueError("organisation and battle review need a verified normal save destination")
+        self.change_samples = []
+        self.change_reports = {}
         if any(a['kind'] in {**templates.FIELDS,**template_edit.FIELDS,**recruitment.FIELDS,**logistics.FIELDS} for c in self.plan['countries'] for a in c['actions']) and save_dir is None:
             raise ValueError('template lifecycle requires a verified same-date normal save destination')
         self.template_save_cache = {}
@@ -403,7 +469,9 @@ class NativeTurn:
         if kind == GROUP_KIND: raise ValueError("group orders use action_commands, not one payload")
         if kind == "division.move":
             return "native_move", f"{stage}_unit {tag} {action['unit_id']} {action['source']} {action['target']}"
-        if kind in ARMY_KINDS - {"division.move", GROUP_KIND}:
+        if kind in {"division.stop", STOP_KIND}:
+            return NativeGame.army_stop_command(tag, action_units(action), action["expected_date"], build=build)
+        if kind in {"division.replace", "division.transport"}:
             expected = NativeGame._path_csv(action["expected_path"])
             verb = kind.split(".")[1]
             payload = f"{stage}_{verb} {action['expected_date']} {tag} {action['unit_id']} {action['source']} {expected}"
@@ -482,6 +550,8 @@ class NativeTurn:
             state = management_snapshot(module, raw)
             if state.get("country") != tag or type(state.get("date_raw")) is not int: raise RuntimeError("management readback country/date is invalid")
             return state
+        if kind == STOP_KIND:
+            return self.observe_selected_stop(tag, action)
         if kind == GROUP_KIND:
             return {"units": [{"unit_id": unit["unit_id"], **self.call("native_move", f"inspect_unit {tag} {unit['unit_id']}")} for unit in action["units"]]}
         if kind.startswith("division."):
@@ -494,6 +564,25 @@ class NativeTurn:
         selected = [unit for unit in rows if unit["id"] == wanted]
         if len(selected) != 1: raise RuntimeError("unit ID is absent, ambiguous, or not owned by the requested country")
         return selected[0]
+
+    def observe_selected_stop(self, tag, action, *, tolerate_missing=False):
+        rows = []
+        transport_available = True
+        for unit in action_units(action):
+            uid = unit["unit_id"]
+            raw = {"available": False}
+            if transport_available:
+                try:
+                    raw = self.call("native_move", f"inspect_unit {tag} {uid}")
+                except NativeRpcError:
+                    if not tolerate_missing: raise
+                    # Avoid one timeout per remaining member when the bridge is unavailable.
+                    transport_available = False
+                except RuntimeError:
+                    if not tolerate_missing: raise
+                    # Losing a single division must not discard the other readbacks.
+            rows.append({**raw, "unit_id": uid})
+        return {"units": rows}
 
     def observe_templates(self, tag, action, *, after_clock=False, adapter=templates):
         """Save-backed immediate evidence; never reuse a cache just by date.
@@ -644,12 +733,15 @@ class NativeTurn:
                 laws = {r["id"]: r for r in state.get("laws", [])}
                 old, new = laws.get(action["expected_idea"], {}), laws.get(action["idea"], {})
                 valid = valid and state.get("political_power_raw") == action["expected_pp_raw"] and old.get("owned") is True and new.get("owned") is False and old.get("slot") == new.get("slot") and old.get("slot") in {"economy", "trade_laws", "mobilization_laws"}
-        elif kind == GROUP_KIND:
+        elif kind in ROSTER_KINDS:
             rows = {row["unit_id"]: row for row in state["units"]}
-            valid = len(rows) == len(action["units"]) and all(unit["unit_id"] in rows and rows[unit["unit_id"]]["province"] == unit["source"] and rows[unit["unit_id"]]["path"] == unit["expected_path"] for unit in action["units"])
+            valid = len(rows) == len(action["units"]) and all(
+                rows.get(unit["unit_id"], {}).get("province") == unit["source"]
+                and rows.get(unit["unit_id"], {}).get("path") == unit["expected_path"]
+                for unit in action["units"])
         elif kind == "division.move":
             valid = state["province"] == action["source"] and not state["path"]
-        elif kind in ARMY_KINDS - {"division.move", GROUP_KIND}:
+        elif kind in ARMY_KINDS:
             valid = state["province"] == action["source"] and state["path"] == action["expected_path"]
         elif kind == "diplomacy.declare_war":
             valid = not state["at_war"] and any(int(goal["handle"], 16) == int(action["goal_handle"], 16) and goal["available"] and goal["actor_index"] == state["actor_index"] and goal["recipient_index"] == state["recipient_index"] for goal in state["goals"])
@@ -726,6 +818,8 @@ class NativeTurn:
             return state["province"] == action["target"] if after_clock else bool(state["path"]) or state["province"] == action["target"]
         if kind in MOVEMENT_KINDS:
             return state["province"] == action["target"] if after_clock else state["province"] == action["target"] or action["target"] in state["path"]
+        if kind == STOP_KIND:
+            return len(stop_status(action, state)["stopped_unit_ids"]) == len(action_units(action))
         if kind == "division.stop": return state["province"] == action["source"] and not state["path"]
         if kind == "diplomacy.declare_war": return state["at_war"] and state["shared_war_relation_count"] > 0
         if kind == "air.mission":
@@ -750,6 +844,10 @@ class NativeTurn:
         if len({state["country_index"] for state in states.values()}) != len(states):
             raise RuntimeError("country tags resolved to duplicate native identities")
         self.date_raw = dates.pop()
+        if self.private_clock and self.date_raw != self.private_clock["start_raw"]:
+            raise ValueError("Private review segment no longer matches its settled game date")
+        if not self.private_clock and any(row["date_raw"] != self.date_raw for row in self.change_conditions.values()):
+            raise ValueError("wait_condition does not match the frozen native turn date")
         initial = [tag for tag, state in states.items() if state["country_index"] == next(iter(played))]
         if len(initial) != 1: raise RuntimeError("initial played country must appear exactly once in the plan")
         self.current = self.initial = initial[0]
@@ -758,6 +856,8 @@ class NativeTurn:
             raise RuntimeError("all planned countries must have AI disabled")
         fleet_regions = set()
         for country in self.plan["countries"]:
+            if self.private_clock and not country["actions"]:
+                continue
             tag = country["tag"]; self.control(tag)
             inputs = {"divisions": self.call("native_move", "units " + tag),
                       "air": self.call(AIR, "air_list " + tag), "navy": self.call(AIR, "navy_list " + tag)}
@@ -822,6 +922,9 @@ class NativeTurn:
                         if not logistics.build_ready(built,action['kind'],action):raise RuntimeError('logistics build differs from sealed source')
                     elif action['kind'] in templates.FIELDS:
                         if not templates.build_ready(built,action['kind'],action):raise RuntimeError('template build differs from sealed exact quote')
+                    elif action['kind'] == STOP_KIND:
+                        if not stop_receipt_verified(built, action, posted=False):
+                            raise RuntimeError('native stop construction differs from the sealed roster')
                     elif not built.get("constructed_verified") or ("can_execute" in built and not built["can_execute"]):
                         raise RuntimeError(f"native construction or CanExecute rejected {action['id']}")
                 self.event("preflight_action", country=tag, action=action, observed=observed)
@@ -838,6 +941,8 @@ class NativeTurn:
 
     def execute_actions(self):
         for country in self.plan["countries"]:
+            if self.private_clock and not country["actions"]:
+                continue
             tag = country["tag"]; self.control(tag)
             for action in country["actions"]:
                 self.country(tag, ai_off=True)
@@ -845,6 +950,9 @@ class NativeTurn:
                 self.check_baseline(action, before, trade_adapter=self.trade, production_adapter=self.production)
                 if action["kind"] == GROUP_KIND:
                     self.execute_group(tag, action)
+                    continue
+                if action["kind"] == STOP_KIND:
+                    self.execute_selected_stop(tag, action)
                     continue
                 op, payload = self.payload(tag, action, trade_adapter=self.trade, production_adapter=self.production)
                 receipt = self.call(op, payload, mutation=True, purpose="order")
@@ -986,6 +1094,31 @@ class NativeTurn:
                     raise RuntimeError(f"order effect was not observed: {action['id']}")
         self.control(self.initial)
 
+    def execute_selected_stop(self, tag, action):
+        op, payload = self.payload(tag, action)
+        error = None
+        try:
+            receipt = self.call(op, payload, mutation=True, purpose="order")
+        except RuntimeError as exc:
+            error = exc
+            receipt = {}
+        queue_acknowledged = stop_receipt_verified(receipt, action, posted=True)
+        deadline = time.monotonic() + 3
+        while True:
+            observed = self.observe_selected_stop(tag, action, tolerate_missing=True)
+            status = stop_status(action, observed)
+            verified = queue_acknowledged and len(status["stopped_unit_ids"]) == len(action_units(action))
+            if verified or not queue_acknowledged or time.monotonic() >= deadline:
+                break
+            time.sleep(self.poll_interval)
+        outcome = ("full" if verified else "partial" if queue_acknowledged and status["stopped_unit_ids"] else "unknown")
+        self.event("action_effect", durable=True, country=tag, action=action, queue_acknowledged=queue_acknowledged,
+                   effect_verified=verified, observed=observed, stop_status=status, stop_outcome=outcome)
+        if error is not None:
+            raise error
+        if not verified:
+            raise RuntimeError(f"selected stop {outcome}; reconcile the original request: {action['id']}")
+
     def execute_group(self, tag, action):
         posted = []
         for index, member in enumerate(member_actions(action)):
@@ -1024,7 +1157,7 @@ class NativeTurn:
                        posted_unit_ids=posted, failed_unit_id=failed, outcome="aggregate_effect_unobserved", reconcile_required=True)
             raise RuntimeError("group aggregate effect changed before clock; reconcile members")
 
-    def clock_boundary(self, state):
+    def clock_boundary(self, state, *, track_changes=False):
         """Cheap native-only observations; no planning/model call per chunk.
 
         boundary_observer(turn, controls) may report combat_started=True (or a
@@ -1085,6 +1218,7 @@ class NativeTurn:
         if wars_changed:
             return "public_state_changed", {"war_changed": True, "public_wars": trajectory["public_wars"],
                                              "scope": trajectory.get("war_scope")}
+        public_review = None
         if self.boundary_observer is not None:
             public = self.boundary_observer(self, controls)
             self.event("public_boundary_observation", observation=public)
@@ -1094,8 +1228,21 @@ class NativeTurn:
             policy = validate_policy(self.plan.get("clock_policy", {}))
             if (event_requires_review(public, policy)
                     or any(event_requires_review(event, policy) for event in public.get("public_events", []))):
-                return "public_state_changed", public
-        return None
+                public_review = ("public_state_changed", public)
+        if track_changes and self.change_conditions:
+            values, evidence = self.change_sampler(self, controls, self.change_conditions)
+            sample = {"date_raw": self.date_raw, "values": values, "evidence": evidence}
+            self.change_samples.append(sample)
+            self.change_reports = self.settled_change_reports()
+            self.event(change_review.SAMPLE_EVENT, durable=True, visibility="clock_private", **sample)
+            if not public_review and any(row["status"] == "triggered" for row in self.change_reports.values()):
+                return change_review.BOUNDARY, None
+        return public_review
+
+    def settled_change_reports(self):
+        if self.private_clock:
+            return private_clock.reports(self.change_conditions, self.prior_change_samples + self.change_samples)
+        return change_review.settled_samples(self.change_conditions, self.change_samples)
 
     def interrupt_clock(self, reason, *, start, state, clock=None, details=None):
         self.date_raw = state["date_raw"]
@@ -1107,15 +1254,17 @@ class NativeTurn:
         return False
 
     def finish_boundary(self, reason, *, start, state, clock, details=None):
-        """Complete a shorter turn only at a settled, known public boundary."""
+        """Complete a shorter turn only at a settled, known review boundary."""
         elapsed = state["date_raw"] - start
-        if (reason in {"war_changed", "public_state_changed"}
+        if (reason in {"war_changed", "public_state_changed", change_review.BOUNDARY}
                 and 0 < elapsed <= self.plan["step_hours"]
                 and state.get("paused") is True and clock.get("paused") is True
                 and clock.get("remaining_hours") == 0
                 and state["played_index"] == state["country_index"]
                 and not (details or {}).get("controller_changed")):
             self.actual_step_hours = elapsed
+            self.boundary_reason = reason
+            self.boundary_details = {"reason": reason, "details": details, "state": state, "clock": clock}
             remaining = self.plan["step_hours"] - elapsed
             if remaining:
                 self.early_end = {"reason": reason, "remaining_budget_hours": remaining,
@@ -1123,13 +1272,16 @@ class NativeTurn:
                 self.event("clock_early_end", requested_hours=self.plan["step_hours"],
                            observed_hour_delta=elapsed, **self.early_end)
             self.event("clock_effect", requested_hours=self.plan["step_hours"],
-                       observed_hour_delta=elapsed, early_end=self.early_end, state=state)
+                       observed_hour_delta=elapsed, early_end=self.early_end, state=state,
+                       **({"boundary": self.boundary_details} if self.private_clock else {}))
             return True
         return self.interrupt_clock(reason, start=start, state=state, clock=clock, details=details)
 
     def advance(self, *, start=None):
         hours, start = self.plan["step_hours"], self.date_raw if start is None else start
-        chunk_hours = validate_policy(self.plan.get("clock_policy", {}))["chunk_hours"]
+        chunk_hours = 1 if self.change_conditions else validate_policy(self.plan.get("clock_policy", {}))["chunk_hours"]
+        if not self.private_clock and any(row["date_raw"] != start for row in self.change_conditions.values()):
+            raise ValueError("wait_condition does not match the frozen native turn date")
         state = self.country(self.initial, ai_off=True)
         boundary = self.clock_boundary(state)
         if boundary:
@@ -1155,7 +1307,10 @@ class NativeTurn:
                     self.date_raw = state["date_raw"]
                     self.event("clock_chunk", requested_hours=chunk, observed_hour_delta=delta,
                                cumulative_hours=self.date_raw - start, remaining_budget_hours=hours - (self.date_raw - start), state=state)
-                    boundary = self.clock_boundary(state)
+                    sample_started = time.monotonic()
+                    boundary = self.clock_boundary(state, track_changes=bool(self.change_conditions))
+                    if self.change_conditions:
+                        deadline += time.monotonic() - sample_started
                     if boundary:
                         return self.finish_boundary(boundary[0], start=start, state=state, clock=clock, details=boundary[1])
                     break
@@ -1183,13 +1338,17 @@ class NativeTurn:
                 stat = path.stat() if path.is_file() else None
                 current = (stat.st_size, stat.st_mtime_ns) if stat else None
                 if current and current[0] > 0 and current == prior:
-                    digest = hashlib.sha256()
-                    with path.open("rb") as stream:
-                        for block in iter(lambda: stream.read(1048576), b""): digest.update(block)
-                    file_result.update(file_verified=True, path=str(path.resolve()), bytes=current[0], sha256=digest.hexdigest()); break
+                    file_result.update(file_verified=True, path=str(path.resolve()), bytes=current[0])
+                    if purpose != change_review.SAVE_PURPOSE:
+                        digest = hashlib.sha256()
+                        with path.open("rb") as stream:
+                            for block in iter(lambda: stream.read(1048576), b""): digest.update(block)
+                        file_result["sha256"] = digest.hexdigest()
+                    break
                 prior = current; time.sleep(0.2)
             if not file_result["file_verified"]: raise RuntimeError("save acknowledged but output file was not verified")
-        self.event("save_observation" if purpose == "save" else "template_inventory_save" if purpose == "template_inventory_save" else "air_inventory_save", **file_result)
+        self.event("save_observation" if purpose == "save" else purpose if purpose in (
+            "template_inventory_save", change_review.SAVE_PURPOSE) else "air_inventory_save", **file_result)
         return file_result
 
     def verify_supply_save(self,tag,action):
@@ -1255,6 +1414,8 @@ class NativeTurn:
             terminal_parsed = parser(Path(file_result['path']), sorted({tag for tag, _ in logistics_actions}), logistics=True)
         results = []
         for country in self.plan["countries"]:
+            if self.private_clock and not country["actions"]:
+                continue
             tag = country["tag"]; self.control(tag)
             self.country(tag, ai_off=True)
             for action in country["actions"]:
@@ -1360,6 +1521,7 @@ class NativeTurn:
                     result["arrival_observed_during_clock"] = action["id"] in self.first_arrivals
                     result["first_arrival"] = self.first_arrivals.get(action["id"])
                 if action["kind"] == GROUP_KIND: result["arrival_status"] = arrival_status(action, observed)
+                if action["kind"] == STOP_KIND: result["stop_status"] = stop_status(action, observed)
                 results.append(result); self.event("after_clock_effect", **result)
         self.control(self.initial)
         basename = self.plan.get("save_basename", "iron_turn") + "_" + self.run_id
@@ -1370,7 +1532,10 @@ class NativeTurn:
                 "step_hours": self.actual_step_hours, "requested_step_hours": self.plan["step_hours"],
                 "early_end": self.early_end,
                 "remaining_budget_hours": self.plan["step_hours"] - self.actual_step_hours,
-                "date_raw": self.date_raw, "effects": results, "save": file_result}
+                "date_raw": self.date_raw, "effects": results, "save": file_result,
+                **({"boundary_reason": self.boundary_reason, "boundary": self.boundary_details}
+                   if self.private_clock else {}),
+                **({change_review.REPORT: self.change_reports} if self.change_conditions else {})}
 
     def resume_interrupted(self):
         """Reconcile a settled interrupted turn, then spend only its clock remainder.
@@ -1442,7 +1607,7 @@ class NativeTurn:
                            and row.get("country") == country["tag"] and row.get("action") == action]
                 # Mirror the execution path: movement orders legitimately wait past the
                 # effect poll and are journaled unverified; only their posted receipt is required.
-                observed_effect = (effects[0].get("submission_verified") if action["kind"] == diplomacy_actions.SEND
+                observed_effect = len(effects) == 1 and (effects[0].get("submission_verified") if action["kind"] == diplomacy_actions.SEND
                                    else True if action["kind"] in MOVEMENT_KINDS else effects[0].get("effect_verified"))
                 if (len(orders) != len(commands) or len(effects) != 1 or not effects[0].get("queue_acknowledged")
                         or not observed_effect):
@@ -1465,7 +1630,8 @@ class NativeTurn:
             saved_receipt = receipts[intent['request_id']]['result']
             purpose = intent['request_id'].rsplit('.', 1)[-1]
             prefixes = ('iron_template_',) if purpose == 'template_inventory_save' else (
-                ('iron_supply_inventory_', 'iron_home_inventory_', 'iron_air_inventory_') if purpose == 'inventory_save' else ())
+                ('iron_supply_inventory_', 'iron_home_inventory_', 'iron_air_inventory_') if purpose == 'inventory_save' else
+                (change_review.SAVE_PREFIX,) if purpose == change_review.SAVE_PURPOSE and self.change_conditions else ())
             known_inventory_save = (intent['operation'] == 'native_control_v1' and len(words) == 2
                 and words[0] == 'save' and any(words[1].startswith(prefix + self.run_id + '_') for prefix in prefixes)
                 and saved_receipt.get('kind') == 'native_save_ack' and saved_receipt.get('basename') == words[1])
@@ -1488,6 +1654,9 @@ class NativeTurn:
                 or interruption.get("state", {}).get("date_raw") != expected_date):
             raise RuntimeError("interrupted clock budget does not match the original frozen date")
         self.date_raw = expected_date
+        self.change_samples = [row for row in facts if row["event"] == change_review.SAMPLE_EVENT]
+        if self.change_samples:
+            self.change_reports = self.settled_change_reports()
         self.first_arrivals = result.get("first_arrivals", {}).copy()
         for row in facts:
             if row["event"] == "first_arrival":

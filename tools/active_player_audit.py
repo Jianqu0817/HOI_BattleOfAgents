@@ -71,8 +71,12 @@ def audit_active_player(audit, trial, country, config, show, base, final_observe
             return {"observation": copy.deepcopy(record["proposed_observation"]), "results": record}
 
         def project(current, phase):
+            from battle_review_brief import project as battle_project
             from show_context import with_show_events
-            return information_brief(with_show_events(current, show, public), phase)
+            projected = with_show_events(current, show, public)
+            result = information_brief(projected, phase, maneuver_review=show.get("maneuver_review", False))
+            return battle_project(result, projected, phase, show, intent=payload.get("own_pre_diplomacy_intent"),
+                                  operation=payload.get("own_operation_plan"))
 
         def fit(messages):
             if show.get("player_prompt_bytes"):

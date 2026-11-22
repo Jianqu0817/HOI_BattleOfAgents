@@ -31,6 +31,40 @@ def settings(value, tags):
     for key in ("strict_public_context", "performance", "game_time_commitments", "micro_diplomacy", "optional_public_speech", "audience_asides", "cooperation_agenda", "deal_gavel", "backstage_gm", "march_support", "priced_deals", "topic_refusals"):
         if key in result and type(result[key]) is not bool:
             raise ValueError(key + " must be boolean")
+    if "command_review_version" in result and (result["command_review_version"] != "v2"
+            or result.get("native_projection_version") != "iron.native-brief.v6"):
+        raise ValueError("command_review_version=v2 requires iron.native-brief.v6")
+    if "player_change_review" in result:
+        if type(result["player_change_review"]) is not bool:
+            raise ValueError("player_change_review must be boolean")
+        if result["player_change_review"] and result.get("native_projection_version") != "iron.native-brief.v6":
+            raise ValueError("player_change_review requires iron.native-brief.v6")
+    if "private_player_reviews" in result:
+        if type(result["private_player_reviews"]) is not bool:
+            raise ValueError("private_player_reviews must be boolean")
+        if result["private_player_reviews"] and result.get("player_change_review") is not True:
+            raise ValueError("private_player_reviews requires player_change_review=true")
+    if "private_review_scope" in result:
+        if result["private_review_scope"] != "maneuver" or result.get("private_player_reviews") is not True:
+            raise ValueError("private_review_scope=maneuver requires private_player_reviews=true")
+        if result.get("active_player_tools"):
+            raise ValueError("the maneuver field only offers frozen orders and read-only queries, not active proposals")
+    if "battle_stop_selection" in result:
+        if type(result["battle_stop_selection"]) is not bool:
+            raise ValueError("battle_stop_selection must be boolean")
+        if result["battle_stop_selection"] and not (result.get("private_review_scope") == "maneuver"
+                and result.get("command_review_version") == "v2" and result.get("full_stop_candidates") is True):
+            raise ValueError("battle_stop_selection requires maneuver scope, v2 receipts and full_stop_candidates")
+    if "player_change_review_countries" in result:
+        roster = result["player_change_review_countries"]
+        if (result.get("player_change_review") is not True or not isinstance(roster, list) or not roster
+                or not all(isinstance(tag, str) and tag in tags for tag in roster) or len(roster) != len(set(roster))):
+            raise ValueError("player_change_review_countries must name distinct enabled player countries")
+    if "maneuver_review" in result:
+        if type(result["maneuver_review"]) is not bool:
+            raise ValueError("maneuver_review must be boolean")
+        if result["maneuver_review"] and result.get("native_projection_version") != "iron.native-brief.v6":
+            raise ValueError("maneuver_review requires iron.native-brief.v6")
     if "meeting_prompt_version" in result:
         if result["meeting_prompt_version"] not in ("legacy_v1", "interest_v1"):
             raise ValueError("meeting_prompt_version must be legacy_v1 or interest_v1")
