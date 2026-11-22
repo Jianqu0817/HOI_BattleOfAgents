@@ -60,7 +60,7 @@
     "player_prompt_bytes": 1100000,
     "player_prompt_limits": {
       "gpt-6.1-terra": {"max_bytes": 1480000},
-      "claude-haiku-5-5": {"max_bytes": 1130000},
+      "claude-sonnet-5-5": {"max_bytes": 1130000},
       "gemini-3.8-flash": {"max_bytes": 1420000},
       "deepseek-v4.1-flash": {"max_bytes": 1600000},
       "qwen3.8-27b": {"trim_bytes": 600000, "max_bytes": 735000}

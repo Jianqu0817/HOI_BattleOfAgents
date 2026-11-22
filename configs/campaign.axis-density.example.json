@@ -60,7 +60,7 @@
       "gpt-6.1-terra": {
         "max_bytes": 1480000
       },
-      "claude-haiku-5-5": {
+      "claude-sonnet-5-5": {
         "max_bytes": 1130000
       },
       "gemini-3.8-flash": {

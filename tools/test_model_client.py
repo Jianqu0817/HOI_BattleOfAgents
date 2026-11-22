@@ -469,6 +469,8 @@ class ModelClientTests(unittest.TestCase):
 
     def test_optional_parameters_fingerprint_preserves_legacy_and_rejects_changes(self):
         self.assertEqual(model_settings(CONFIG), {key: CONFIG[key] for key in MODEL_FIELDS})
+        without = {key: value for key, value in CONFIG.items() if key != "enable_thinking"}
+        self.assertEqual(model_settings(without), model_settings({**without, "enable_thinking": False}))
         metadata = {"requested_model": "test-model", "response_id": "once"}
         with tempfile.TemporaryDirectory() as path, patch("model_trial.complete", return_value=({"ok": True}, metadata)) as mocked:
             root = Path(path)

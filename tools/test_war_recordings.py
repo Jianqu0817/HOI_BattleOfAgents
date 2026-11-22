@@ -223,5 +223,29 @@ class NativeCameraTrackTests(unittest.TestCase):
             self.assertEqual([r['province'] for r in moving['camera_track']],[6521,778])
             self.assertEqual(moving['game_hours'],12)
 
+    def test_iron_ffmpeg_env_overrides_the_default_shotcut_path(self):
+        import os
+        from war_recordings import build_index
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);video=root/'real.mkv';video.touch()
+            manifest=dict(turns=[dict(index=1,status='completed')])
+            (root/'manifest.json').write_text(json.dumps(manifest),encoding='utf-8')
+            (root/'recording.json').write_text(json.dumps(dict(output_path=str(video),active=False,
+                started_at='2026-11-14T00:00:00+00:00',ended_at='2026-11-14T00:01:00+00:00')),encoding='utf-8')
+            shots=root/'map_shots.jsonl';shots.write_text(json.dumps(dict(turn=1,phase='before',date_raw=100,
+                utc_start='2026-11-14T00:00:01+00:00',utc_end='2026-11-14T00:00:02+00:00',
+                recording_timecode_start='00:00:01.000',recording_timecode_end='00:00:02.000',
+                image='plate.png')),encoding='utf-8')
+            journal=root/'native_turns/turn_001';journal.mkdir(parents=True)
+            events=[dict(event='intent',operation='native_clock_v1',payload='step 12',utc='2026-11-14T00:00:10+00:00'),
+                    dict(event='clock_chunk',utc='2026-11-14T00:00:40+00:00',observed_hour_delta=12,
+                         state=dict(date_raw=112,date='1939-09-21T12:00:00'))]
+            (journal/'audience_facts.jsonl').write_text('\n'.join(map(json.dumps,events)),encoding='utf-8')
+            custom=root/'portable-ffmpeg.exe'
+            with patch('war_recordings.subprocess.run') as render,patch.dict(os.environ,{'IRON_FFMPEG':str(custom)}):
+                build_index(root,shots,root/'index.jsonl')
+            self.assertEqual(render.call_args.args[0][0],str(custom))
+
 
 if __name__=='__main__':unittest.main()

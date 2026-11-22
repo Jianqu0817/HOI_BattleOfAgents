@@ -98,7 +98,10 @@ def request(pid: int, op: str, payload: str = "", *, request_id: str | None = No
                     raise NativeRpcError("receipt read failed", request_id=request_id, outcome="unknown")
                 chunks.extend(buffer.raw[:count.value])
                 if b"\n" in chunks:
-                    response = json.loads(chunks.split(b"\n", 1)[0])
+                    try:
+                        response = json.loads(chunks.split(b"\n", 1)[0])
+                    except json.JSONDecodeError as error:
+                        raise NativeRpcError(f"receipt is not valid JSON: {error}", request_id=request_id, outcome="unknown") from None
                     if response.get("id") != request_id:
                         raise NativeRpcError("receipt ID mismatch", request_id=request_id, outcome="unknown")
                     return response

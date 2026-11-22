@@ -160,6 +160,20 @@ class CampaignEventsTests(unittest.TestCase):
         self.assertEqual(self.world.controller, 'GER')
         self.assertEqual(len(self.requests), 1)
 
+    def test_failed_restore_chains_instead_of_masking_the_original_error(self):
+        world = self.world
+        def control(expected, target, *, request_id):
+            if target == 'GER':
+                raise RuntimeError('restore refused')
+            world.controller = target
+            world.switches.append((expected, target))
+            return {'ok': True}
+        with patch.object(world, 'control', side_effect=control):
+            with patch.object(EventReview, 'choose', side_effect=RuntimeError('crash before choose')):
+                with self.assertRaisesRegex(RuntimeError, 'crash before choose') as caught:
+                    self.run_events()
+        self.assertIn('restore refused', str(caught.exception.__cause__))
+
     def test_can_execute_false_is_not_a_legal_option(self):
         original = self.world.call
         def call(operation, payload='', **kwargs):

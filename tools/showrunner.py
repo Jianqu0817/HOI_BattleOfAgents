@@ -205,7 +205,8 @@ def model_settings(config):
     """Only non-secret configuration belongs in a cache fingerprint or a manifest."""
     from model_client import generation_parameters
     parameters = generation_parameters(config)
-    values = {key: config[key] for key in MODEL_FIELDS}
+    # Only the glm cast base ships enable_thinking; a missing key defaults to False like model_client.
+    values = {key: config.get(key, False) if key == "enable_thinking" else config[key] for key in MODEL_FIELDS}
     # Missing optional controls retain the existing SiliconFlow cache fingerprint.
     for key in ("include_thinking_parameter", "json_mode", "api_format", "omit_temperature"):
         if key in config:

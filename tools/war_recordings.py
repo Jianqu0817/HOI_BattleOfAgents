@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -245,7 +246,8 @@ def build_index(campaign, raw_shots, output, *, camera_track=None):
     # speed and interval; the editor may hold the last frame, never loop combat.
     folder = output.parent / 'battlefield_frames'
     folder.mkdir(parents=True, exist_ok=True)
-    ffmpeg = Path('D:/Shotcut/ffmpeg.exe')
+    # Default is the ffmpeg bundled with the Shotcut install on the recording rig; IRON_FFMPEG relocates it.
+    ffmpeg = Path(os.environ.get('IRON_FFMPEG', 'D:/Shotcut/ffmpeg.exe'))
     private_reviews = manifest.get('config', {}).get('show', {}).get('private_player_reviews', False)
     for entry in manifest['turns']:
         if entry['status'] != 'completed':

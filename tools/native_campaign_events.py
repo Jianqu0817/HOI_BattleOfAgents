@@ -173,6 +173,7 @@ def process_pending(game, countries, directory, config, model_complete, *,
             raise RuntimeError("event accepted but still unresolved; retain original transaction")
         handled.append({"owner": tag, "choice": tx.get("option"), "receipt_path": str(path), "result": result})
 
+    pending = None
     try:
         # A missing current row never proves an earlier unknown mutation succeeded.
         for path in sorted(root.glob("*/choice.json")):
@@ -264,5 +265,14 @@ def process_pending(game, countries, directory, config, model_complete, *,
             tx = _read(journal)
             handled.append({"owner": tag, "choice": tx.get("option"), "receipt_path": str(journal), "result": result})
         raise RuntimeError("event queue did not settle within 256 instances")
+    except BaseException as error:
+        pending = error
+        raise
     finally:
-        switch(original)
+        try:
+            switch(original)
+        except Exception as restore_error:
+            if pending is not None:
+                # The coordination failure stays primary; the restore failure rides with it.
+                raise pending from restore_error
+            raise

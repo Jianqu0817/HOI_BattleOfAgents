@@ -27,7 +27,6 @@ from native_capture import capture, static_context, read_world, read_campaign_wo
 from native_game import NativeGame
 from native_observation import build_observation, to_native_plan
 from native_turn import NativeTurn, MOVEMENT_KINDS, action_arrival
-from native_pacing import select_step_hours
 import player_change_review as change_review
 import private_review_clock as private_clock
 from show_context import select_show_step, war_capture_kwargs, apply_war_stage, turn_show_context, deal_show, with_show_events

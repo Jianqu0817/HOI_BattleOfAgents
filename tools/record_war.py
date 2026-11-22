@@ -46,6 +46,7 @@ def suppress_recording_tooltips(game, *, enabled=False, request_prefix=None):
     if before['hud_hidden']:
         raise RuntimeError('Tooltip suppression requires the full HUD to remain visible')
     original = before['tooltip_enabled']
+    body_error = None
     try:
         # Enter the recovery scope before submitting: a failed reply may follow a
         # successful toggle. Cleanup reconciles fresh state, never repeats toggle.
@@ -53,6 +54,9 @@ def suppress_recording_tooltips(game, *, enabled=False, request_prefix=None):
         if disabled['tooltip_enabled'] or disabled['tooltip_window_visible'] or disabled['hud_hidden']:
             raise RuntimeError('Native tooltip suppression was not observed with the full HUD preserved')
         yield
+    except BaseException as error:
+        body_error = error
+        raise
     finally:
         try:
             current = call('status', 'restore-status')
@@ -61,10 +65,13 @@ def suppress_recording_tooltips(game, *, enabled=False, request_prefix=None):
                 raise RuntimeError('Original tooltip enabled state was not restored')
             if restored['hud_hidden']:
                 raise RuntimeError('HUD became hidden during recording; tooltip enabled state was restored')
-        except Exception as error:
+        except Exception as restore_error:
+            if body_error is not None:
+                # The recording failure stays primary; the restore failure rides with it.
+                raise body_error from restore_error
             raise RuntimeError(
-                f'Could not finish native tooltip restoration to enabled={original}; '
-                f'reconcile native_tooltip_v2 status before continuing: {error}') from error
+                f'Could not finish native tooltip restoration; treat enabled={original} as unknown and '
+                f'reconcile native_tooltip_v2 status before continuing: {restore_error}') from restore_error
 
 
 def battlefield_plan(observations, world=None, map_context=None):

@@ -1746,7 +1746,11 @@ class NativeTurn:
                        reconcile_required=True, controller=self.current, initial_controller=self.initial)
             # No automatic recovery orders, controller switches, or unpause after failure.
             raise
-        (self.output / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary = (self.output / "result.json").with_suffix(".tmp")
+        with temporary.open("w", encoding="utf-8") as stream:
+            json.dump(result, stream, ensure_ascii=False, indent=2)
+            stream.flush(); os.fsync(stream.fileno())
+        temporary.replace(self.output / "result.json")
         return result
 
 
