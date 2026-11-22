@@ -234,6 +234,25 @@ class NativeCampaignAuditTests(unittest.TestCase):
         self.assertFalse(response_ids_status(["real-1", "real-1"]))
         self.assertTrue(response_ids_status(["real-1", "real-2"]))
 
+    def test_section_contains_attribute_error_instead_of_aborting(self):
+        audit = Audit(self.path)
+        audit.section("probe", lambda: (None).missing)
+        row = next(row for row in audit.checks if row["check"] == "probe")
+        self.assertEqual(row["status"], "failed")
+        self.assertIn("AttributeError", row.get("detail", ""))
+
+    def test_report_aggregates_effect_verification_counts(self):
+        from campaign import config_digest
+        config = {"countries": ["GER", "ITA"], "turn_limit": 1, "step_hours": 24,
+                  "execution_backend": "native"}
+        manifest = {"name": "case", "schema": "iron.native-campaign.v1", "status": "running",
+                    "config": config, "config_sha256": config_digest(config), "turns": [],
+                    "game_identity": {}, "initial_date_raw": 100, "usage": {}}
+        self.write("runs/campaigns/case/manifest.json", manifest)
+        report = verify_native_campaign("case", self.path, write=False)
+        self.assertEqual(report["effect_verification"],
+                         {"verified": 0, "unknown": 0, "not_verified": 0, "missing": 0})
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

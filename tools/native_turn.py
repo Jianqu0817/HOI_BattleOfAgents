@@ -1286,14 +1286,16 @@ class NativeTurn:
         boundary = self.clock_boundary(state)
         if boundary:
             return self.interrupt_clock(boundary[0], start=start, state=state, details=boundary[1])
-        deadline = time.monotonic() + self.timeout
         while self.date_raw - start < hours:
             chunk_start = self.date_raw
             chunk = min(chunk_hours, hours - (chunk_start - start))
             self.call("native_clock_v1", f"step {chunk}", mutation=True, purpose="step")
             posted_at = time.monotonic()
             controller_changed = False
-            while time.monotonic() < deadline:
+            # The watchdog bounds one chunk cycle, not the whole turn: a peace
+            # advance runs many chunk periods and later chunks poll more than the first.
+            deadline = time.monotonic() + self.timeout
+            while True:
                 state = self.call("native_control_v1", "status " + self.initial)["state"]
                 clock = self.call("native_clock_v1", "status")["state"]
                 delta = state["date_raw"] - chunk_start
@@ -1307,10 +1309,7 @@ class NativeTurn:
                     self.date_raw = state["date_raw"]
                     self.event("clock_chunk", requested_hours=chunk, observed_hour_delta=delta,
                                cumulative_hours=self.date_raw - start, remaining_budget_hours=hours - (self.date_raw - start), state=state)
-                    sample_started = time.monotonic()
                     boundary = self.clock_boundary(state, track_changes=bool(self.change_conditions))
-                    if self.change_conditions:
-                        deadline += time.monotonic() - sample_started
                     if boundary:
                         return self.finish_boundary(boundary[0], start=start, state=state, clock=clock, details=boundary[1])
                     break
@@ -1321,9 +1320,12 @@ class NativeTurn:
                     boundary = self.clock_boundary(state)
                     return self.interrupt_clock("unexpected_pause", start=start, state=state, clock=clock,
                                                 details=boundary[1] if boundary else None)
+                if time.monotonic() >= deadline:
+                    # The reads above are the watchdog's final check: a chunk that
+                    # settled as the deadline passed was handled by the branches
+                    # before this line, so only an unsettled game stays fatal.
+                    raise TimeoutError("clock receipt exists but bounded completion is unobserved; inspect journal before continuing")
                 time.sleep(self.poll_interval)
-            else:
-                raise TimeoutError("clock receipt exists but bounded completion is unobserved; inspect journal before continuing")
         self.event("clock_effect", requested_hours=hours, observed_hour_delta=self.date_raw - start, state=state)
         self.actual_step_hours = self.date_raw - start
         return True

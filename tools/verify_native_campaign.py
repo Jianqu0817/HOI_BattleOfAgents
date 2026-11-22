@@ -103,7 +103,7 @@ def audit_clock(audit, initial, hours, index, native, captured, entry, prefix, *
     early = native.get("early_end")
     if valid and elapsed < hours:
         details = early if isinstance(early, dict) else {}
-        state, clock = details.get("state", {}), details.get("clock", {})
+        state, clock = details.get("state") or {}, details.get("clock") or {}
         valid = (isinstance(early, dict) and early.get("reason") in {"war_changed", "public_state_changed", BOUNDARY}
                  and early.get("remaining_budget_hours") == hours - elapsed
                  and state.get("paused") is True and clock.get("paused") is True
@@ -379,7 +379,7 @@ def audit_scenario_war(audit, phase_dir, spec, identity, date_raw, tags, capture
                   and all(Path(row.get('military', {}).get('source', {}).get('path', '')).resolve() == save.resolve()
                           for row in captured['snapshots'].values()))
     audit.add(prefix + ':scenario_capture_war_relation', any(
-        {war.get('first'), war.get('second')} == {actor, target} for war in captured['world'].get('public_wars', [])))
+        {war.get('first'), war.get('second')} == {actor, target} for war in (captured.get('world') or {}).get('public_wars', [])))
     return len(posts), notice
 
 
@@ -1309,6 +1309,7 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
                   and receipt.get("thread_id") == receipt.get("main_thread_id")
                   and receipt.get("result") == receipts.get(rid, {}).get("result"))
     effects = [row for row in facts if row["event"] == "action_effect"]
+    effect_counts = {"verified": 0, "unknown": 0, "not_verified": 0, "missing": 0}
     final = {(row["country"], row["action_id"]): row for row in native["effects"]}
     actual = {(row["country"], row["action"]["id"]): row for row in compatibility["actions"]}
     expected_actions = [(country["tag"], action) for country in plan["countries"] for action in country["actions"]]
@@ -1322,6 +1323,7 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
         label = prefix + ":action:" + action["id"]
         rows = [row for row in effects if row["country"] == tag and row["action"]["id"] == action["id"]]
         if len(rows) != 1:
+            effect_counts["missing"] += 1
             continue
         effect, after, entry = rows[0], final[(tag, action["id"])], actual[(tag, action["id"])]
         verified = NativeTurn.effect(action, effect["observed"],before=effect.get('sea_air_before',effect.get('trade_before', effect.get('registered_army_before',effect.get('organization_before', effect.get('production_before'))))), receipt=effect.get('justification_post_receipt',effect.get('access_revoke_post_receipt',effect.get('trade_post_receipt'))), trade_adapter=trade)
@@ -1333,6 +1335,7 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
                   and entry["status"] == ("submitted" if action["kind"]==diplomacy_actions.SEND and effect.get("submission_verified") else "applied" if verified else "unknown")
                   and entry["effect_status"] == ("ordered" if verified and pending else "full" if verified else "unknown")
                   and entry["verification"]["observations"] == effect["observed"])
+        effect_counts["verified" if verified else "unknown" if verified is None else "not_verified"] += 1
         if action["kind"] == STOP_KIND:
             audit_selected_stop_effect(audit, facts, receipts, tag, action, effect, after, label)
         if action['kind']in justification.FIELDS:
@@ -1746,6 +1749,7 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
         audit.add(prefix + ":actual_save_bytes_sha256", path.is_file() and path.stat().st_size == saved["bytes"] and file_hash(path) == saved["sha256"])
     audit.add(prefix + ":native_session_identity", native.get("status") == "completed"
               and all(native.get(k) == v for k, v in identity.items()) and native.get("initial_country_restored") is not None)
+    return effect_counts
 
 
 def audit_commentary_normalization(audit, call, commentary, base, prefix, *, explain_only=False):
@@ -1783,7 +1787,7 @@ def audit_export_sources(audit, output, trial, turn, prefix, *, strict_evidence=
                      for row in episode["events"] if row.get("kind") == "audience_aside"]
     audit.add(prefix + ":audience_asides_export_private_and_literal", actual_asides == expected_asides)
     for index, event in enumerate(episode["events"]):
-        source = event.get("source", {})
+        source = event.get("source") or {}
         path = source.get("file", "").split("/", 1)
         target = ((trial if path[0] == "trial" else turn) / path[1]) if len(path) == 2 and path[0] in ("trial", "turn") else None
         if event.get("kind") == "commentary":
@@ -1867,6 +1871,7 @@ def audit_private_clock(audit, directory, execution, trial, requests, observed, 
 
     tags = tuple(observed)
     action_total, post_total = 0, 0
+    effect_counts = {"verified": 0, "unknown": 0, "not_verified": 0, "missing": 0}
     segments, calls = [], []
     private_requests = requests
     show = config["show"]
@@ -1982,8 +1987,9 @@ def audit_private_clock(audit, directory, execution, trial, requests, observed, 
                     {"final_date_raw": final_raw}, label, start_raw=start)
         evidence = {"actions": adapt_actions(native, path, private_requests),
                     "final_save": {"sha256": native["save"].get("sha256")}}
-        audit_native_execution(audit, directory, path, plan, native, evidence, journals, identity,
-                               label, skip_save_bytes=skip_save_bytes, prior_samples=prior)
+        for key, value in audit_native_execution(audit, directory, path, plan, native, evidence, journals, identity,
+                               label, skip_save_bytes=skip_save_bytes, prior_samples=prior).items():
+            effect_counts[key] += value
         action_total += sum(len(row["actions"]) for row in private_requests.values())
         post_total += sum(len(action_commands(country["tag"], action)) for country in plan["countries"]
                           for action in country["actions"])
@@ -1995,7 +2001,7 @@ def audit_private_clock(audit, directory, execution, trial, requests, observed, 
     audit.add(prefix + ":private_review_segment_inventory",
               set(segments[1:]) == set((execution / "private_reviews").glob("review_*"))
               and {path.name for path in segments[1:]} == {path.name for path in (trial / "private_reviews").glob("review_*")})
-    return action_total, post_total, calls
+    return action_total, post_total, calls, effect_counts
 
 
 def audit_native_ending_at_turn(audit, directory, turn, manifest, entry, result, native, captured,
@@ -2038,6 +2044,7 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
     audit = Audit(root)
     manifest = audit.read(directory / "manifest.json", "manifest")
     total_actions, total_decisions, complete_turns, total_native_posts, actual_native_posts = 0, 0, 0, 0, 0
+    effect_totals = {"verified": 0, "unknown": 0, "not_verified": 0, "missing": 0}
     total_private_decisions = 0
     readiness_usage = {}
     scenario_posts = 0
@@ -2046,7 +2053,7 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
         tags, identity = config["countries"], manifest["game_identity"]
         turn_limit = config["turn_limit"]
         audit.add("frozen_config_sha256", config_digest(config) == manifest.get("config_sha256"))
-        switch_steps = audit_model_switches(audit, manifest)
+        switch_steps = audit.section("model_switch_ledger", lambda: audit_model_switches(audit, manifest)) or []
         projection_schedule = audit.section("native_projection_version_schedule",
                                             lambda: native_projection_schedule(manifest))
         if projection_schedule is not None:
@@ -2088,7 +2095,7 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
 
             def turn_audit():
                 nonlocal before, total_actions, total_decisions, complete_turns, total_native_posts, scenario_posts
-                nonlocal total_private_decisions, ending_endpoint
+                nonlocal total_private_decisions, ending_endpoint, effect_totals
                 trial, turn = directory / "trials" / f"turn_{index:03d}", directory / "turns" / f"turn_{index:03d}"
                 execution = directory / "native_turns" / f"turn_{index:03d}"
                 result = read(turn / "result.json")
@@ -2245,9 +2252,11 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
                     plan.update(clock_policy=selection["policy"], clock_selection={"reason": selection["reason"], "shared_clock": True})
                 private_calls = []
                 if private_clock_enabled:
-                    action_count, post_count, private_calls = audit_private_clock(audit, directory, execution, trial,
+                    action_count, post_count, private_calls, segment_effects = audit_private_clock(audit, directory, execution, trial,
                         requests, observed, plan, selection, config, switch_steps, journals, identity, result,
                         prefix, skip_save_bytes=skip_save_bytes)
+                    for key, value in segment_effects.items():
+                        effect_totals[key] += value
                     total_actions += action_count
                     total_native_posts += post_count
                     total_private_decisions += sum(map(len, native["private_review_batches"].values()))
@@ -2259,7 +2268,8 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
                 else:
                     audit.add(prefix + ":unchanged_native_plan", plan == read(execution / "plan.json"))
                     audit_clock(audit, manifest["initial_date_raw"], plan["step_hours"], index, native, after["manifest"], entry, prefix, start_raw=start_raw)
-                    audit_native_execution(audit, directory, execution, plan, native, result, journals, identity, prefix, skip_save_bytes=skip_save_bytes)
+                    for key, value in audit_native_execution(audit, directory, execution, plan, native, result, journals, identity, prefix, skip_save_bytes=skip_save_bytes).items():
+                        effect_totals[key] += value
                     total_actions += sum(len(row["actions"]) for row in requests.values())
                     total_native_posts += sum(len(action_commands(country["tag"], action))
                                               for country in plan["countries"] for action in country["actions"])
@@ -2365,6 +2375,7 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
               "turns": complete_turns, "sealed_decisions": total_decisions,
               **({"private_sealed_decisions": total_private_decisions} if manifest and private_clock_enabled else {}),
               "actions": total_actions,
+              "effect_verification": dict(effect_totals),
               "native_posts": actual_native_posts, "expected_native_posts": total_native_posts,
               "scenario_posts": scenario_posts, "all_native_posts": actual_native_posts + scenario_posts,
               "usage": dict(all_usage) if manifest is not None else {},

@@ -145,8 +145,9 @@ def recording_plan(observations, world=None, map_context=None, *, follow_deploym
 
 class BattlefieldShots:
     def __init__(self, name, pid, obs_config, *, follow_deployments=False, objectives=None):
-        self.name = name
-        self.directory = ROOT / 'runs' / name
+        from campaign import name_ok
+        self.name = name_ok(name)
+        self.directory = ROOT / 'runs' / self.name
         self.directory.mkdir(parents=True, exist_ok=True)
         self.game = NativeGame(pid, self.directory / 'view_requests')
         self.obs_config = obs_config

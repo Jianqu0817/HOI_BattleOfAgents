@@ -41,7 +41,7 @@ class Audit:
     def section(self, label, function):
         try:
             return function()
-        except (KeyError, TypeError, ValueError, OSError, IndexError) as error:
+        except (KeyError, TypeError, ValueError, OSError, IndexError, AttributeError) as error:
             self.add(label, False, type(error).__name__ + ": " + str(error))
 
     def stamp(self, value, label):

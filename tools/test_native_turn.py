@@ -275,6 +275,36 @@ class NativeTurnTests(unittest.TestCase):
         self.assertEqual(sum(p.startswith("step ") for _, p, _ in game.calls), 1)
         self.assertFalse(any(p.startswith("save ") for _, p, _ in game.calls))
 
+    def test_watchdog_bounds_each_chunk_and_a_settled_chunk_survives_expiry(self):
+        game, candidate = FakeGame(), plan()
+        candidate["step_hours"] = 13
+        with tempfile.TemporaryDirectory() as directory:
+            result = NativeTurn(game, candidate, Path(directory) / "run", timeout=0, poll_interval=0).run()
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual([int(payload.split()[1]) for op, payload, _ in game.calls
+                          if op == "native_clock_v1" and payload.startswith("step ")], [6, 6, 1])
+
+    def test_unsettled_watchdog_expiry_records_stopped_and_writes_no_result(self):
+        class RunningGame(FakeGame):
+            def call(self, op, payload="", **kwargs):
+                if op == "native_control_v1" and payload.startswith("status") and any(
+                        op2 == "native_clock_v1" and payload2.startswith("step ") for op2, payload2, _ in self.calls):
+                    state = super().call(op, payload, **kwargs)["state"]
+                    state["paused"] = False
+                    return {"ok": True, "state": state}
+                return super().call(op, payload, **kwargs)
+        game, candidate = RunningGame(), plan()
+        candidate["step_hours"] = 13
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "run"
+            with self.assertRaises(TimeoutError):
+                NativeTurn(game, candidate, output, timeout=0, poll_interval=0).run()
+            self.assertFalse((output / "result.json").exists())
+            events = [json.loads(row) for row in (output / "audience_facts.jsonl").read_text(encoding="utf-8").splitlines() if row]
+            stopped = [row for row in events if row["event"] == "stopped"]
+            self.assertEqual(len(stopped), 1)
+            self.assertTrue(stopped[0]["reconcile_required"])
+
     def test_pending_event_stops_at_boundary_without_another_step(self):
         game, candidate = FakeGame(), plan()
         candidate["step_hours"] = 13
