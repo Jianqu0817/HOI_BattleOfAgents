@@ -110,7 +110,9 @@ class NativeCaptureTests(unittest.TestCase):
         memory.put(0x29000000, "Q", base + 0x29EE358)
         memory.put(0x290000A4, "i", 673)
         memory.put(0x290000C0, "Q", 0x27000000)
-        memory.put(0x29000188, "i", 44)
+        # Province controller 0 is inside the country table but unwitnessed, so
+        # it keeps an IDX_ label; out-of-table values are rejected in read_world.
+        memory.put(0x29000188, "i", 0)
         identity = patch("native_capture.process_creation_time", return_value=7)
         identity.start()
         self.addCleanup(identity.stop)
@@ -147,8 +149,17 @@ class NativeCaptureTests(unittest.TestCase):
     def test_occupied_state_owner_province_count_and_unknown_controller(self):
         state = self.world()
         self.assertEqual(state["states"], {"153": {"owner": "AUS", "controller": "ITA"}})
-        self.assertEqual(state["provinces"], {"673": {"controller": "IDX_44"}})
+        self.assertEqual(state["provinces"], {"673": {"controller": "IDX_0"}})
         self.assertEqual(state["public_wars"], [])
+
+    def test_out_of_range_province_controller_rejected(self):
+        # Corrupt controller values must fail loudly, never become IDX_<negative>
+        # labels in world.json; the state layer applies the same range rule.
+        for bad in (-1, 44):  # both outside the 3-entry country table built in setUp
+            with self.subTest(bad=bad):
+                self.memory.put(0x29000188, "i", bad)
+                with self.assertRaisesRegex(RuntimeError, "province controller index mismatch"):
+                    self.world()
 
     def test_bad_array_count_rejected_before_pointer_reads(self):
         self.memory.put(0x27000024, "i", 20001)

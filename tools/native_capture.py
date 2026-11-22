@@ -251,6 +251,10 @@ def read_world(game, main_status, controls, *, reader_factory=ReadProcess):
                     controller = struct.unpack_from("<i", block, 0x188)[0]
                     if pid <= 0 or str(pid) in provinces:
                         raise RuntimeError("duplicate or invalid province ID")
+                    if not 0 <= controller < len(countries):
+                        # Same range rule as the state layer above; a corrupt read
+                        # must not become an IDX_<negative> label in world.json.
+                        raise RuntimeError("province controller index mismatch")
                     provinces[str(pid)] = {"controller": label(controller)}
         witness()
     if process_creation_time(game.pid) != game.creation_time:

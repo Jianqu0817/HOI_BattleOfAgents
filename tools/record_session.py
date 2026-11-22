@@ -76,11 +76,12 @@ def record(name, config_path, pid, save_dir, obs_config, *, resume=False, throug
         validate_switch_spec(switch_model)
     directory = ROOT / "runs/campaigns" / name_ok(name)
     directory.mkdir(parents=True, exist_ok=True)
-    client, stop = OBS(obs_config), Event()
-    started, recorder = False, None
+    stop, recorder = Event(), None
+    started, client = False, None
     state = {"active": False, "status": "正在检查OBS", "prepared_at": now()}
     start = time.monotonic()
     try:
+        client = OBS(obs_config)
         if client.call("GetProfileList")["currentProfileName"] != "IRON_VERIFY":
             raise RuntimeError("Select the existing IRON_VERIFY OBS profile first")
         if client.call("GetSceneCollectionList")["currentSceneCollectionName"] != "IRON_VERIFY":
@@ -163,7 +164,8 @@ def record(name, config_path, pid, save_dir, obs_config, *, resume=False, throug
                     state.update(active=False, outcome_unknown=True, stop_error=str(stop_error))
         finally:
             write_json(directory / ("recording.json" if started else "recording_start_error.json"), state)
-            client.close()
+            if client:
+                client.close()
 
 
 def main():

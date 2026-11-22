@@ -57,6 +57,31 @@ def _first_open_quote(buf, spans):
         return j
 
 
+def _unescape(text):
+    """还原 HOI4 存档字符串转义：\\"、\\\\、\\n、\\t、\\r；口径外的 \\X 保持原样。"""
+    out = []
+    i = 0
+    while i < len(text):
+        if text[i] == "\\" and i + 1 < len(text):
+            nxt = text[i + 1]
+            if nxt in ('"', "\\"):
+                out.append(nxt)
+            elif nxt == "n":
+                out.append("\n")
+            elif nxt == "t":
+                out.append("\t")
+            elif nxt == "r":
+                out.append("\r")
+            else:
+                # 存档中未观察到其它转义（如 \u、\x），保持原样避免误还原。
+                out.append(text[i:i + 2])
+            i += 2
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
 def tokenize_file(path):
     """流式分词: 返回 (type, value) 生成器。type ∈ {str, word, {, }, =}。
 
@@ -86,7 +111,7 @@ def tokenize_file(path):
                 if m.end() > cut:
                     break
                 if m.group(1) is not None:
-                    yield ("str", m.group(1)[1:-1].replace('\\"', '"'))
+                    yield ("str", _unescape(m.group(1)[1:-1]))
                 elif m.group(3) is not None:
                     yield (m.group(3), m.group(3))
                 else:
@@ -94,7 +119,7 @@ def tokenize_file(path):
             buf = buf[cut:]
     for m in TOKEN_RE.finditer(buf):  # 收尾: 文件末尾不存在截断问题
         if m.group(1) is not None:
-            yield ("str", m.group(1)[1:-1].replace('\\"', '"'))
+            yield ("str", _unescape(m.group(1)[1:-1]))
         elif m.group(3) is not None:
             yield (m.group(3), m.group(3))
         else:
@@ -288,6 +313,8 @@ def parse_top_countries(st, wanted, public_wars=None):
                 st.next()
             if st.type == "{":
                 if tag in wanted:
+                    if tag in out:
+                        raise ValueError("Duplicate country tag in countries block: " + tag)
                     out[tag] = parse_block(st, SKIP_KEYS)
                     if public_wars is not None:
                         public_wars.extend(project_public_wars(tag, out[tag].get("diplomacy", {}).get("active_relations", {})))
@@ -315,6 +342,8 @@ def parse_top_states(st):
             if st.type == "=":
                 st.next()
             if st.type == "{":
+                if sid in out:
+                    raise ValueError("Duplicate state id in states block: " + sid)
                 out[sid] = parse_block(st, SKIP_KEYS | {"demographics", "resistance"})
         else:
             st.next()
@@ -375,10 +404,14 @@ def _load_save_stream(stream, wanted_tags, *, country_systems=False, logistics=F
                     else:
                         save.setdefault(key, []).append(raw)
                 elif key in TOP_KEEP:
+                    if key in save:
+                        raise ValueError("Duplicate top-level key: " + key)
                     save[key] = parse_block(stream, SKIP_KEYS)
                 else:
                     skip_value(stream)
             elif stream.type in ("str", "word"):
+                if key in save:
+                    raise ValueError("Duplicate top-level key: " + key)
                 save[key] = stream.val if stream.type == "str" else conv(stream.val)
                 stream.next()
         else:
