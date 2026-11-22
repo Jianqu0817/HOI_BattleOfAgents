@@ -12,6 +12,7 @@
 #include <vector>
 #include "bridge_api.h"
 #include "sidecar_pins.hpp"
+#include "utf8_valid.hpp"
 #include "event_choice_validation.hpp"
 #include "event_choice_record_validation.hpp"
 
@@ -97,6 +98,10 @@ bool decode_hex(std::string_view encoded, std::string& value) {
 
 std::string json_escape(std::string_view value) {
     std::ostringstream out;
+    // Invalid UTF-8 is escaped byte-wise like the bridge quote(): a raw bad
+    // byte would make the receipt unreadable and, cached under the request id,
+    // permanently so.
+    const bool unicode = iron::text::valid_utf8(value);
     for (const unsigned char c : value) {
         switch (c) {
         case '"': out << "\\\""; break;
@@ -107,7 +112,7 @@ std::string json_escape(std::string_view value) {
         case '\r': out << "\\r"; break;
         case '\t': out << "\\t"; break;
         default:
-            if (c < 0x20) out << "\\u00" << std::hex << std::setw(2)
+            if (c < 0x20 || (!unicode && c >= 0x80)) out << "\\u00" << std::hex << std::setw(2)
                                << std::setfill('0') << static_cast<unsigned>(c) << std::dec;
             else out << static_cast<char>(c);
         }

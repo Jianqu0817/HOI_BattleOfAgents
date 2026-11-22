@@ -30,7 +30,14 @@ DWORD WINAPI initialize(void*) {
             !iron::sidecar::pin(image, 0x13f6030, "48895c242048894c240855565741544155415641574883ec40") ||
             !iron::sidecar::pin(image, 0xf012e0, "48895c2408574883ec208bfa488bd9488b51284885d2") ||
             !iron::sidecar::pin(image, 0x13f6c30, "48894c2408534883ec60488bd9c6410800c7410cffffffff") ||
-            !iron::sidecar::pin(image, 0x22c4250, "48895c2408555657488dac2470ffffff4881ec9001000048")) return 13;
+            !iron::sidecar::pin(image, 0x22c4250, "48895c2408555657488dac2470ffffff4881ec9001000048") ||
+            // command_army also calls the clock queue getter and the game
+            // allocator; both signatures are already proven on this exact game
+            // hash by advisors_v2. The two command destructors it uses
+            // (0x13f8610 move, 0x13f8780 transport) still need a live byte
+            // capture before they can be pinned here as well.
+            !iron::sidecar::pin(image, 0xb8e400, "488b8930050000488b0148ffa0880000") ||
+            !iron::sidecar::pin(image, 0x25a01dc, "40534883ec20488bd9eb0f488bcbe89d")) return 13;
     }
     return add("native_army_v1", callback);
 }

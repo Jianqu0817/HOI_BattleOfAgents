@@ -20,6 +20,7 @@
 #include <unordered_map>
 #define IRON_BRIDGE_EXPORTS
 #include "bridge_api.h"
+#include "utf8_valid.hpp"
 #ifdef IRON_HAS_NATIVE_MOVE
 #include "command_move.hpp"
 #endif
@@ -47,9 +48,13 @@ std::unordered_map<std::string, IronOperationCallback> handlers;
 
 std::string quote(std::string_view s) {
     std::string out = "\"";
+    // Invalid UTF-8 is escaped byte-wise: a raw bad byte would make this JSON
+    // reply unreadable on the Python side, and the reply is cached under the
+    // request id, so the receipt would stay unreadable forever.
+    const bool unicode = iron::text::valid_utf8(s);
     for (unsigned char c : s) {
         if (c == '"' || c == '\\') { out += '\\'; out += static_cast<char>(c); }
-        else if (c < 32) { char b[7]; sprintf_s(b, "\\u%04x", c); out += b; }
+        else if (c < 32 || (!unicode && c >= 0x80)) { char b[7]; sprintf_s(b, "\\u%04x", c); out += b; }
         else out += static_cast<char>(c);
     }
     return out + '"';
@@ -169,13 +174,25 @@ DWORD WINAPI worker(void*) {
         if (pipe == INVALID_HANDLE_VALUE) return 14;
         if (ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED) {
             std::string request; char buffer[4096]; DWORD count{};
-            while (request.size() <= 65536 && ReadFile(pipe, buffer, sizeof(buffer), &count, nullptr) && count) {
-                request.append(buffer, count); if (request.find('\n') != std::string::npos) break;
+            auto finish = [&](const std::string& response) {
+                WriteFile(pipe, response.data(), static_cast<DWORD>(response.size()), &count, nullptr);
+                FlushFileBuffers(pipe); DisconnectNamedPipe(pipe);
+            };
+            try {
+                while (request.size() <= 65536 && ReadFile(pipe, buffer, sizeof(buffer), &count, nullptr) && count) {
+                    request.append(buffer, count); if (request.find('\n') != std::string::npos) break;
+                }
+                auto newline = request.find('\n');
+                std::string response = newline != std::string::npos && newline <= 65536 ? serve(std::string_view(request).substr(0, newline)) : reply("", false, "rejected", "request too large or missing newline");
+                finish(response);
+            } catch (const std::exception& ex) {
+                // P2-14: an allocation failure in serve() or reply assembly must
+                // not escape this worker thread; std::terminate here would kill
+                // the whole game process.
+                try { finish(reply("", false, "native_exception", ex.what())); } catch (...) {}
+            } catch (...) {
+                try { finish(reply("", false, "native_exception", "unknown C++ exception")); } catch (...) {}
             }
-            auto newline = request.find('\n');
-            std::string response = newline != std::string::npos && newline <= 65536 ? serve(std::string_view(request).substr(0, newline)) : reply("", false, "rejected", "request too large or missing newline");
-            WriteFile(pipe, response.data(), static_cast<DWORD>(response.size()), &count, nullptr);
-            FlushFileBuffers(pipe); DisconnectNamedPipe(pipe);
         }
         CloseHandle(pipe);
     }

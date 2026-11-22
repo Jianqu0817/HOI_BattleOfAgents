@@ -15,7 +15,7 @@ IRON 的 Windows 原生桥通过本地命名管道收发请求，由 HOI4 主线
 
 管道名为 `\\.\pipe\iron-native-<PID>`，每连接发送一行 UTF-8：`request_id<TAB>operation<TAB>payload<LF>`。ID 限 1–64 个 ASCII 字母、数字、`-`、`_`、`.`。同一桥接进程内，相同 ID 与内容重取原回执；相同 ID 改内容会拒绝。Python 客户端不自动重试。传输超时表示结果未知；保留原 ID 查询回执，不要换新 ID 重发动作。
 
-顶层 JSON 的 `ok` 表示 RPC 是否成功派发；`native_move` 的 `result` 是嵌套 JSON，必须再检查其中的 `ok`。`build_unit TAG UNITID FROM TO` 只构造、核验并销毁命令，不提交。`post_unit ...` 提交普通移动命令，队列接受回执只说明命令被接受。单位后续路径和位置变化需另用 `inspect_unit TAG UNITID` 读取；当前位置等于目标省份才证明到达。若仍有路径，应继续记录后续行军，不能标为停留。`units TAG` 列出当前控制国家的单位快照。
+顶层 JSON 的 `ok` 表示 RPC 是否成功派发；`native_move` 的 `result` 是嵌套 JSON，必须再检查其中的 `ok`。回执文本层强制 JSON 可读：桥接和事件 sidecar 拼接回执前校验 UTF-8，非法字节（如 cp1252 模组文本）按字节转义为 `\u00xx`，合法 UTF-8（含中文）原样通过；校验只保护回执可解析，不修复文本语义。worker 线程的派发或拼装异常不终止游戏进程，改为回 `native_exception` 错误回执。`build_unit TAG UNITID FROM TO` 只构造、核验并销毁命令，不提交。`post_unit ...` 提交普通移动命令，队列接受回执只说明命令被接受。单位后续路径和位置变化需另用 `inspect_unit TAG UNITID` 读取；当前位置等于目标省份才证明到达。若仍有路径，应继续记录后续行军，不能标为停留。`units TAG` 列出当前控制国家的单位快照。
 
 2026-11-08 已在当前 Windows 游戏中验证普通移动、控制国与 AI 切换、存档、宣战目标提交，以及空军任务与海军区域命令。回执只说明原版命令队列接受；效果需另行读取游戏状态。详情见 [NATIVE_ACCEPTANCE.md](NATIVE_ACCEPTANCE.md)。此 API 不提供 UI 或控制台回退路径。
 
