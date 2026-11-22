@@ -40,6 +40,19 @@ class NativeGameTests(unittest.TestCase):
         self.assertEqual(rpc.call_args.kwargs["request_id"], "move1")
 
     @patch("native_game.request")
+    def test_receipt_from_replaced_process_is_not_credited(self, rpc):
+        rpc.return_value = {"ok": True, "result": {"ok": True}}
+        calls = {"n": 0}
+        def drifting(pid):
+            calls["n"] += 1
+            return 123456 if calls["n"] == 1 else 999999
+        with patch("native_game.process_creation_time", side_effect=drifting):
+            with self.assertRaisesRegex(RuntimeError, "restarted during request"):
+                self.game.move("AUS", 1001, 688, 3684, request_id="move2")
+        record = json.loads((Path(self.temp.name) / "move2.json").read_text())
+        self.assertEqual(record["status"], "pending")
+
+    @patch("native_game.request")
     def test_nested_failure_is_not_success(self, rpc):
         rpc.return_value = {"ok": True, "result": {"ok": False, "error": "not owned"}}
         with self.assertRaises(RuntimeError):

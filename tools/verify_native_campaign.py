@@ -271,7 +271,7 @@ def projected_history(rows):
              "private_diplomacy": row.get("own_private_diplomacy") or {}} for row in rows]
 
 
-def audit_scenario_war(audit, phase_dir, spec, identity, date_raw, tags, captured, prefix, *, root_journals=None, skip_save_bytes=False):
+def audit_scenario_war(audit, phase_dir, spec, identity, date_raw, tags, captured, prefix, *, root_journals=None):
     """A director preset has its own journal and counts, never an AI sealed action."""
     from show_context import native_date_hours
     from native_checkpoint import checkpoint_date
@@ -292,7 +292,7 @@ def audit_scenario_war(audit, phase_dir, spec, identity, date_raw, tags, capture
                   intent.get('request_id') == key and all(intent.get(k) == v for k, v in identity.items())
                   and row.get('status') == 'received' and receipt.get('id') == key and receipt.get('ok') is True
                   and receipt.get('thread_id') is not None and receipt.get('thread_id') == receipt.get('main_thread_id')
-                  and isinstance(receipt.get('result'), dict) and receipt['result'].get('ok', True) is not False)
+                  and isinstance(receipt.get('result'), dict) and receipt['result'].get('ok') is True)
     def result(suffix, operation, payload):
         row = records.get(rid + suffix, {})
         audit.add(prefix + ':scenario_request:' + suffix, row.get('intent', {}).get('operation') == operation
@@ -1295,8 +1295,10 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
         from combat_boundary import audit_combat_boundaries
         audit_combat_boundaries(audit, facts, plan, prefix)
     intents = [row for row in facts if row["event"] == "intent"]
-    receipts = {row["request_id"]: row for row in facts if row["event"] == "receipt"}
+    receipt_rows = [row for row in facts if row["event"] == "receipt"]
+    receipts = {row["request_id"]: row for row in receipt_rows}
     audit.add(prefix + ":unique_dispatch_intents", len(intents) == len({row["request_id"] for row in intents}))
+    audit.add(prefix + ":unique_dispatch_receipts", len(receipt_rows) == len(receipts))
     for row in intents:
         rid = row["request_id"]
         record = journals.get(rid, {})
@@ -2114,7 +2116,7 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
                               and Path(entry.get('scenario_war_phase', '')).resolve() == (phase_dir / 'phase.json').resolve())
                     captured = audit_capture(audit, capture_dir, tags, before['manifest']['date_raw'], identity, prefix + ':war_before')
                     count, scenario_notice = audit_scenario_war(audit, phase_dir, due, identity, before['manifest']['date_raw'], tags,
-                                                                captured, prefix, root_journals=journals, skip_save_bytes=skip_save_bytes)
+                                                                captured, prefix, root_journals=journals)
                     scenario_posts += count
                     before = captured
                 start_raw = before["manifest"]["date_raw"]

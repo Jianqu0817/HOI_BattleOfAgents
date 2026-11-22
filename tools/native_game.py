@@ -225,6 +225,11 @@ class NativeGame:
             with path.open("x", encoding="utf-8") as stream:
                 json.dump({"intent": intent, "status": "pending"}, stream, indent=2)
         receipt = request(self.pid, op, payload, request_id=request_id)
+        if process_creation_time(self.pid) != self.creation_time:
+            # A receipt from a replaced process is not credited to this journal;
+            # the pending intent stays on disk for reconciliation (native_capture
+            # checks both sides of its reads the same way).
+            raise RuntimeError("game process restarted during request; reconcile the original session")
         record = {"intent": intent, "status": "received", "receipt": receipt}
         temporary = path.with_suffix(".tmp")
         temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
