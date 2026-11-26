@@ -76,6 +76,12 @@ def build_public_events(before_world, after_world, tagset, dates):
         if set(pair) & tags:
             # Relation endpoints do not certify which side initiated the war.
             event("war_started", {"countries": list(pair), "start_date": current[pair].get("start_date")})
+    # Dropping a target from the observed roster also removes its relation from
+    # the active list. Only an explicit native negative can establish an end.
+    confirmed_absent = {tuple(pair) for pair in after_world.get("public_wars_confirmed_absent", [])}
+    for pair in sorted((set(old) - set(current)) & confirmed_absent):
+        if set(pair) & tags:
+            event("war_ended", {"countries": list(pair)})
     return events
 
 

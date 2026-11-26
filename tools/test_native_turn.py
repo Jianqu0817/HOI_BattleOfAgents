@@ -91,6 +91,59 @@ class NativeTurnTests(unittest.TestCase):
                 else:
                     self.assertEqual(result["clock_interruption"]["reason"], "pending_decision")
 
+    def test_recover_finalization_after_save_never_repeats_order_clock_or_save(self):
+        from unittest.mock import patch
+        game, candidate = FakeGame(), plan()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run"
+            runner = NativeTurn(game, candidate, path, poll_interval=0)
+            with patch.object(runner, "_write_result", side_effect=OSError("simulated result commit failure")):
+                with self.assertRaisesRegex(OSError, "result commit"):
+                    runner.run()
+            self.assertFalse((path / "result.json").exists())
+            original_calls = len(game.calls)
+            result = NativeTurn(game, candidate, path, poll_interval=0).resume_interrupted()
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(result["date_raw"], game.date)
+            self.assertEqual(len(result["effects"]), 1)
+            self.assertEqual(result["save"]["basename"], "iron_turn_" + result["run_id"])
+            self.assertFalse(any(payload.startswith(("step ", "post_", "save ", "tag "))
+                                 for _, payload, _ in game.calls[original_calls:]))
+            self.assertEqual(json.loads((path / "result.json").read_text()), result)
+
+    def test_recovery_rechecks_file_after_acknowledgement_without_resaving(self):
+        from unittest.mock import patch
+        game, candidate = FakeGame(), plan()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run"
+            runner = NativeTurn(game, candidate, path, poll_interval=0)
+            with patch.object(runner, "observe_save", side_effect=OSError("file verification interrupted")):
+                with self.assertRaisesRegex(OSError, "file verification"):
+                    runner.run()
+            before = len(game.calls)
+            final = NativeTurn(game, candidate, path, poll_interval=0).resume_interrupted()
+            self.assertEqual(final["status"], "completed")
+            self.assertFalse(any(payload.startswith(("step ", "post_", "save ", "tag "))
+                                 for _, payload, _ in game.calls[before:]))
+
+    def test_terminal_recovery_does_not_reissue_unacknowledged_save(self):
+        game, candidate = FakeGame(), plan()
+        original = game.call
+        def fail_save(op, payload="", *, request_id):
+            if payload.startswith("save "):
+                raise NativeRpcError("unknown", request_id=request_id, outcome="unknown")
+            return original(op, payload, request_id=request_id)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run"
+            game.call = fail_save
+            with self.assertRaises(NativeRpcError):
+                NativeTurn(game, candidate, path, poll_interval=0).run()
+            game.call = original
+            count = len(game.calls)
+            with self.assertRaisesRegex(RuntimeError, "unknown native outcome"):
+                NativeTurn(game, candidate, path, poll_interval=0).resume_interrupted()
+            self.assertEqual(len(game.calls), count)
+
     def test_monthly_peace_budget_uses_only_qualified_six_hour_steps(self):
         game, candidate = FakeGame(), plan()
         start = game.date

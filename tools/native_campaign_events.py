@@ -1,4 +1,4 @@
-"""Route paused registered events to their owner; never advance campaign time."""
+"""Route paused events to their verified owner; never advance campaign time."""
 from __future__ import annotations
 
 import json
@@ -6,11 +6,25 @@ from pathlib import Path
 import uuid
 
 import native_events as events
-from native_event_review import EventReview, SCHEMA, _write, _identity
+from native_event_review import EventReview, SCHEMA, _write, _identity, _is_record, _record_guards
 
 
 def _read(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _same_pending_instance(before, current):
+    first, second = _identity(before), _identity(current)
+    if first == second:
+        return True
+    # A foreign record may acquire its normal window when switched to its owner.
+    # This only preserves routing identity; the new window still needs its own
+    # normal inspect, option list, and posting guards.
+    common = ("pending_instance_id", "event_handle", "native_key", "country",
+              "country_index", "origin_country_index")
+    return (_is_record(before) and bool(current.get("window_handle"))
+            and current.get("pending_record_present") is True
+            and all(first.get(key) is not None and first[key] == second[key] for key in common))
 
 
 
@@ -43,6 +57,8 @@ def confirmed_event_choices(directory, country, *, limit=16):
                   "pending_instance_id": row.get("pending_instance_id"),
                   "scope_country_index": row.get("country_index"), "native_event_key": row.get("native_key"),
                   "option_index": option.get("index"), "option_native_key": option.get("native_key")}
+        if _is_record(row):
+            guards.update(_record_guards(row), operation="select_record")
         if any(value is None or receipt.get(key) != value for key, value in guards.items()):
             continue
         request_id = tx.get("request_id")
@@ -81,13 +97,15 @@ def process_pending(game, countries, directory, config, model_complete, *,
     """
     if config.get("native_event_review", False) is not True:
         raise ValueError("native_event_review=true is required")
+    record_scope = config.get("native_event_record_scope", False)
+    if type(record_scope) is not bool:
+        raise ValueError("native_event_record_scope must be boolean")
     tags = list(countries)
     if not tags or len(tags) != len(set(tags)):
         raise ValueError("distinct player countries required")
     control_tags = list(dict.fromkeys(tags + list(config.get("observer_countries", ()))))
     root = Path(directory)
     root.mkdir(parents=True, exist_ok=True)
-    reader = pending_reader or events.read_pending
 
     def controls():
         result = {tag: game.country_status(tag, request_id="event-state-" + uuid.uuid4().hex)["state"] for tag in control_tags}
@@ -110,10 +128,13 @@ def process_pending(game, countries, directory, config, model_complete, *,
                 "date_raw": next(iter(initial.values()))["date_raw"]}
     if session_path.exists():
         session = _read(session_path)
-        if any(session.get(k) != v for k, v in identity.items()) or session.get("countries") != tags or session.get("control_countries") != control_tags:
+        if (any(session.get(k) != v for k, v in identity.items()) or session.get("countries") != tags
+                or session.get("control_countries") != control_tags or session.get("record_scope", False) != record_scope):
             raise RuntimeError("event recovery process/date/roster changed")
     else:
         session = {**identity, "countries": tags, "control_countries": control_tags, "original_controller": owner(initial)}
+        if record_scope:
+            session["record_scope"] = True
         _write(session_path, session, exclusive=True)
     original = session["original_controller"]
     if original not in control_tags:
@@ -135,16 +156,20 @@ def process_pending(game, countries, directory, config, model_complete, *,
             if owner(checked()) != tag:
                 raise RuntimeError("controller switch not observed")
 
-    def fresh():
+    def fresh(*, display_text=False):
         states = checked()
         main = game.call("main_status", request_id="event-main-" + uuid.uuid4().hex)
-        value = reader(game, main, states)
+        if pending_reader is None:
+            value = events.read_pending(game, main, states, include_record_scope=record_scope,
+                                        include_display_text=display_text)
+        else:
+            value = pending_reader(game, main, states)
         if value.get("date_raw") != session["date_raw"] or not isinstance(value.get("pending"), list) or not isinstance(value.get("resolved_windows"), list):
             raise RuntimeError("independent limited event queue unavailable")
         return value
 
     def observe(tag):
-        value = fresh()
+        value = fresh(display_text=True)
         states = checked()
         if owner(states) != tag:
             raise RuntimeError("review does not own current controller")
@@ -159,7 +184,8 @@ def process_pending(game, countries, directory, config, model_complete, *,
             context = {**context, "own_event_choices": list(combined.values())[-16:]}
         return context
 
-    review = review_factory(game, observe=observe, text_provider=text_provider)
+    review = review_factory(game, observe=observe, text_provider=text_provider,
+                            **({"record_scope": True} if record_scope else {}))
     handled = []
 
     def finish(path):
@@ -183,19 +209,26 @@ def process_pending(game, countries, directory, config, model_complete, *,
             rows = queue["pending"] + queue["resolved_windows"]
             if not rows:
                 return {"handled": handled, "date_raw": session["date_raw"],
-                        "pending": [], "resolved_windows": [], "coverage": "partial_registered_player_countries",
+                        "pending": [], "resolved_windows": [],
+                        "coverage": ("partial_registered_and_qualified_player_records" if record_scope
+                                     else "partial_registered_player_countries"),
                         "all_country_queues": False, "event_effects": "unknown"}
             row = rows[0]
-            tag = row.get("country")
-            if tag not in tags or not row.get("window_handle"):
+            tag = _identity(row)["country"]
+            qualified_record = (record_scope and _is_record(row) and row.get("scope_type") == "country"
+                                and bool(row.get("scope_handle")))
+            if tag not in tags or not (row.get("window_handle") or qualified_record):
                 raise RuntimeError("unsupported event owner/scope or no registered window: " + str(_identity(row)))
             switch(tag)
             snapshot = review.query(tag)
-            matches = [r for r in snapshot["events"] + snapshot["resolved_windows"] if _identity(r) == _identity(row)]
+            matches = [r for r in snapshot["events"] + snapshot["resolved_windows"] if _same_pending_instance(row, r)]
             if len(matches) != 1:
                 raise RuntimeError("pending instance changed before owner review")
             row = matches[0]
-            folder = root / (str(row["pending_instance_id"]) + "-" + str(row["window_handle"]).replace("0x", ""))
+            qualified_record = _is_record(row)
+            identity_segment = ("record-" + row["scope_handle"].removeprefix("0x")
+                                if qualified_record else row["window_handle"].removeprefix("0x"))
+            folder = root / (str(row["pending_instance_id"]) + "-" + identity_segment)
             folder.mkdir(exist_ok=True)
             journal = folder / "choice.json"
             if journal.exists():
@@ -206,13 +239,14 @@ def process_pending(game, countries, directory, config, model_complete, *,
             if row in snapshot["resolved_windows"]:
                 result = review.close_resolved(snapshot, row["pending_instance_id"], request_id=rid, journal=journal)
             else:
+                events.require_before_window_cutoff(row, session["date_raw"])
                 options = [o for o in row["options"] if o.get("eligible") is True and o.get("can_execute") is True]
                 if not options:
                     raise RuntimeError("no eligible AND executable event option")
                 choice_path = folder / "model.json"
                 text = row.get("text", {})
                 proof = text.get("passive_proof", {})
-                passive = (len(options) == 1 and options[0]["native_key"] in text.get("passive_options", [])
+                passive = (not qualified_record and len(options) == 1 and options[0]["native_key"] in text.get("passive_options", [])
                            and proof.get("unique_installed_script") is True and proof.get("kind") == "news_event"
                            and proof.get("major") == "yes" and proof.get("no_after_effects") is True
                            and proof.get("rule") == "notifications.passive_option")
@@ -228,7 +262,7 @@ def process_pending(game, countries, directory, config, model_complete, *,
                     expected = {"country": tag, "date_raw": session["date_raw"],
                                 "pending_instance_id": row["pending_instance_id"], "window_handle": row["window_handle"]}
                     visible = _visible_fields(text)
-                    payload = {**expected, "event_key": row["native_key"], "deadline": "unknown", "effects": "unknown",
+                    payload = {**expected, "event_key": row["native_key"], "deadline": row.get("deadline", "unknown"), "effects": "unknown",
                                "text": visible,
                                "options": [{"option_index": o["index"], "option_key": o["native_key"],
                                             "label": visible.get(o["native_key"], {})} for o in options],
@@ -254,7 +288,7 @@ def process_pending(game, countries, directory, config, model_complete, *,
                     saved.update(response=answer, metadata=metadata)
                     _write(choice_path, saved)
                 expected = {"country": tag, "date_raw": session["date_raw"], "pending_instance_id": row["pending_instance_id"], "window_handle": row["window_handle"]}
-                if not isinstance(answer, dict) or any(answer.get(k) != v for k, v in expected.items()):
+                if not isinstance(answer, dict) or any(k not in answer or answer[k] != v for k, v in expected.items()):
                     raise ValueError("model event choice owner/date/instance/window mismatch")
                 selected = [o for o in options if type(answer.get("option_index")) is int and o["index"] == answer["option_index"] and o["native_key"] == answer.get("option_key")]
                 if len(selected) != 1:

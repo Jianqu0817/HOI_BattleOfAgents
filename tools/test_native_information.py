@@ -34,6 +34,26 @@ def observed():
 
 
 class InformationTests(unittest.TestCase):
+    def test_railway_query_matches_either_endpoint_and_paginates_edges(self):
+        from own_railway_topology import COLLECTION, TARGETS
+
+        own = observed()
+        identity = {key: own[key] for key in IDENTITY}
+        with self.assertRaisesRegex(ValueError, 'Unknown query collection'):
+            frozen_query(own, identity, {'collection': COLLECTION})
+        tag = own['country']
+        edges = [(1, 2), (2, 4), (3, 4)]
+        own['information_context']['logistics'] = {'country': tag, 'date': own['date'],
+            'query_collections': {TARGETS: [
+                {'id': f'{a}:{b}', 'province_a': a, 'province_b': b, 'country': tag, 'date_raw': own['date_raw']}
+                for a, b in edges
+            ]}}
+        query = {'collection': COLLECTION, 'province_id': 2, 'limit': 1}
+        first = frozen_query(own, identity, query)
+        second = frozen_query(own, identity, {**query, 'offset': first['next_offset']})
+        self.assertEqual((first['total'], first['rows'][0]['id'], second['rows'][0]['id'], second['next_offset']),
+                         (2, '1:2', '2:4', None))
+
     def test_real_nested_execution_keeps_order_identity_and_effect(self):
         fixture=json.loads((Path(__file__).parent/'fixtures/information_execution_stop.json').read_text(encoding='utf-8'))
         own=observed()

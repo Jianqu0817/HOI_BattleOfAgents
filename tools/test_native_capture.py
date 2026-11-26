@@ -152,6 +152,26 @@ class NativeCaptureTests(unittest.TestCase):
         self.assertEqual(state["provinces"], {"673": {"controller": "IDX_0"}})
         self.assertEqual(state["public_wars"], [])
 
+    def test_new_peace_government_uses_tag_alias_without_disclosing_other_country_names(self):
+        memory = self.memory
+        memory.put(0x20000310, "Qii", 0x22000000, 4, 4)
+        memory.put(0x22000018, "Q", 0x2a000000)
+        memory.put(0x2a000000, "Qi", 0x10000000 + 0x2864730, 4)
+        memory.put(0x2a000460, "Qii", 0, 0, 0)
+        memory.put(0x20000358, "Qii", 0x2b000000, 5, 5)
+        for index, tag in enumerate((b"", b"AUS", b"ITA", b"D02", b"D02")):
+            memory.put(0x2b000000 + 32 * index, "16sQQ", tag, len(tag), 15)
+        memory.put(0x270000C8, "ii", 3, 3)
+        self.assertEqual(self.world()["states"]["153"], {"owner": "IDX_3", "controller": "IDX_3"})
+        controls = {tag: self.game.country_status(tag)["state"] for tag in ("AUS", "ITA")}
+        def settlement():
+            return read_world(self.game, self.game.status(), controls,
+                              reader_factory=lambda _: memory, dynamic_owners=["D02"])
+        self.assertEqual(settlement()["states"]["153"], {"owner": "D02", "controller": "D02"})
+        memory.put(0x2b000080, "16sQQ", b"D03", 3, 15)
+        with self.assertRaisesRegex(RuntimeError, "country table identity mismatch"):
+            settlement()
+
     def test_out_of_range_province_controller_rejected(self):
         # Corrupt controller values must fail loudly, never become IDX_<negative>
         # labels in world.json; the state layer applies the same range rule.
@@ -210,6 +230,15 @@ class NativeCaptureTests(unittest.TestCase):
             manifest = json.loads((Path(directory) / "capture.json").read_text())
             self.assertEqual(manifest["date_raw"], 60762795)
             self.assertIn("observations.json", manifest["files"])
+
+    def test_capture_publishes_only_frozen_explicit_absent_war_pairs(self):
+        for date_raw, expected in ((60762795, [["AUS", "ITA"]]), (60762794, [])):
+            with self.subTest(date_raw=date_raw), tempfile.TemporaryDirectory() as directory, \
+                    patch("native_capture.read_world", return_value=self.world()), \
+                    patch.object(self.game, "war_status", return_value={
+                        "at_war": False, "paused": True, "date_raw": date_raw, "shared_war_relation_count": 0}):
+                captured = capture(self.game, ["AUS", "ITA"], directory, "match", 1, map_context={})
+                self.assertEqual(captured["state"]["public_wars_confirmed_absent"], expected)
 
     def test_optional_army_capabilities_queries_once_and_publishes_raw_status(self):
         capabilities = {'operation': 'native_army_v1', 'ready': True,

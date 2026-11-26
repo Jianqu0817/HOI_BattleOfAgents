@@ -11,11 +11,17 @@ from native_rpc import NativeRpcError
 import native_production_actions as lifecycle
 import native_production_backend as production_backend
 import native_production_active_naval_actions as active_naval
+import native_occupation_actions as occupation
+import native_garrison_support_actions as support
+import native_conditional_peace_actions as surrender
 
-from native_game import (MANAGEMENT_FIELDS, MANAGEMENT_MODULES, management_module,
+from native_game import (MANAGEMENT_FIELDS, MANAGEMENT_MODULES, BILATERAL_MODULES, BILATERAL_ACTIONS, NativeResultRejected, management_module,
                          management_payload, management_ready, management_action_ready, management_snapshot, construction_target_amount)
 
 PROPOSAL_FIELDS = {
+    **occupation.PROPOSALS,
+    **support.PROPOSALS,
+    **surrender.PROPOSALS,
     **lifecycle.PROPOSALS,
     **active_naval.PROPOSALS,
     'research.select': {'slot_id', 'technology'},
@@ -54,9 +60,17 @@ def _one(rows, field, value):
     return selected[0]
 
 
-def capture_management(call, tag, date_raw, proposals, turn_id, *, extra_modules=(), native_production_extended=False, native_production_active_naval=False):
+def capture_management(call, tag, date_raw, proposals, turn_id, *, extra_modules=(), native_production_extended=False, native_production_active_naval=False, occupied_targets=None, subject_scope=None, support_peers=None, peace_peers=None, process_identity=None):
     """call is capture's journaled (method, *args) adapter; use builds only."""
     if any(r["type"]in active_naval.FIELDS for r in proposals) and not native_production_active_naval:raise ValueError("active naval proposals require separate opt-in")
+    for row in proposals:
+        occupation.validate_proposal_scope(row["type"], row["args"], occupied_targets, subject_scope)
+        support.validate_proposal_scope(row["type"], row["args"], support_peers)
+        surrender.validate_proposal_scope(row["type"], row["args"], peace_peers)
+    if occupied_targets is not None or subject_scope is not None:
+        extra_modules = (*extra_modules, occupation.MODULE)
+    peers = {support.MODULE: support_peers, surrender.MODULE: peace_peers}
+    extra_modules = (*extra_modules, *(name for name, scope in peers.items() if scope is not None))
     result = {}
     # Preserve the original enabled-management capture contract. New native
     # modules are read only when requested explicitly, not just because code exists.
@@ -78,7 +92,31 @@ def capture_management(call, tag, date_raw, proposals, turn_id, *, extra_modules
             if wanted: raise RuntimeError('proposed management backend is not live ready: ' + module)
             continue
         verb = 'line_targets ' if module == 'construction_add' else ('inspect ' if module in {'research_focus', 'progression', 'research_replace'} else 'list ')
-        raw = production_backend.collect(lambda op,wire:call('call',op,wire),tag) if module==lifecycle.MODULE and native_production_extended else call('call', operation, verb + tag)
+        if module == occupation.MODULE:
+            raw = occupation.collect(tag, call('country_status', tag)["state"], occupied_targets,
+                lambda peer: call('country_status', peer)["state"],
+                lambda wire: call('call', operation, wire), include_catalog=True, features=capability,
+                subject_scope=subject_scope)
+        elif domain := BILATERAL_MODULES.get(module):
+            if not peers[module] or not isinstance(process_identity, dict):
+                raise ValueError("Bilateral native capture requires configured peers and session identity")
+            raw = domain.collect(tag, call('country_status', tag)["state"], peers[module],
+                lambda peer: call('country_status', peer)["state"],
+                lambda wire: call('call', operation, wire), process_identity)
+        else:
+            try:
+                raw = production_backend.collect(lambda op,wire:call('call',op,wire),tag) if module==lifecycle.MODULE and native_production_extended else call('call', operation, verb + tag)
+            except NativeResultRejected as error:
+                rejection = error.receipt["result"]
+                # Legacy production requires a complete line inventory. A real
+                # rejection leaves that domain unavailable, not the rest of this seat.
+                if (module != "production" or wanted
+                        or rejection.get("error") != "owned production snapshot unavailable"
+                        or rejection.get("posted") is not False):
+                    raise
+                block["coverage"]["state"] = "snapshot_unavailable"
+                block["unavailable_receipt"] = error.receipt
+                continue
         if module == active_naval.MODULE:raw['catalog']=call('call',operation,'models '+tag)
         if module == 'construction_add': raw = {**raw, 'catalog': call('call', operation, 'building_catalog')}
         if module == lifecycle.MODULE and not native_production_extended: raw = {**raw, 'catalog': call('call', operation, 'models ' + tag)}
@@ -93,7 +131,9 @@ def capture_management(call, tag, date_raw, proposals, turn_id, *, extra_modules
             try:
                 if not management_action_ready(kind, capability): raise ValueError('native action feature is not ready')
                 args['expected_date'] = date_raw
-                if kind in active_naval.FIELDS:args=active_naval.bind(kind,proposal["args"],state)
+                if kind in occupation.FIELDS: args = occupation.bind(kind, proposal["args"], state)
+                elif domain := BILATERAL_ACTIONS.get(kind): args = domain.bind(kind, proposal["args"], state)
+                elif kind in active_naval.FIELDS:args=active_naval.bind(kind,proposal["args"],state)
                 elif kind in lifecycle.FIELDS:
                     args = adapter.bind(kind, proposal['args'], state)
                 elif kind in {'research.select', 'research.replace'}:
@@ -126,7 +166,11 @@ def capture_management(call, tag, date_raw, proposals, turn_id, *, extra_modules
                 NativeTurn.check_baseline({'id': 'proposal', 'kind': kind, **args}, state)
                 block['coverage']['build_attempted'] += 1
                 built = call('call', op, payload)
-                if built.get('constructed_verified') is not True or built.get('can_execute') is not True or built.get('posted') is not False:
+                valid = (BILATERAL_ACTIONS[kind].matches_receipt(kind, args, built, posted=False) if kind in BILATERAL_ACTIONS else
+                         built.get('constructed_verified') is True and built.get('can_execute') is True and
+                         built.get('posted') is False and (kind not in occupation.FIELDS or
+                         occupation.matches_receipt(kind, args, built, posted=False)))
+                if not valid:
                     raise ValueError('native build did not verify a non-posted executable command')
                 block['candidates'].append({'id': f'{turn_id}-{tag}-mgmt-{index + 1}', 'type': kind, 'args': args,
                     'evidence': {'country': tag, 'date_raw': date_raw, 'guard_verified': True, 'can_execute': True}})
@@ -156,6 +200,27 @@ def native_query_collections(blocks):
         elif module==active_naval.MODULE:
             result['native_active_naval_work']=[dict(copy.deepcopy(r),id=r['handle'])for r in state.get('lines',[])if r.get('native_type')==57] if state else None
             result['native_active_naval_models']=[dict(copy.deepcopy(r),id=r['handle'])for r in state.get('models',[])if r.get('factory_category')=='naval'] if state else None
+        elif module == occupation.MODULE:
+            result['native_occupation_targets'] = [dict(row, id=tag) for tag, row in state['targets'].items()
+                                                   if row['active_states'] > 0] if state and not state.get("subject_only") else None
+            subjects = state.get("subjects") if state else None
+            if subjects is not None:
+                result['native_release_targets'] = [dict(row, id=tag) for tag, row in subjects["release"].items()
+                                                    if row["state_ids"]]
+                promotion = subjects.get("promotion")
+                if promotion is not None:
+                    result['native_own_autonomy_promotion'] = [dict(promotion, id=promotion["overlord"])]
+                if "reduction" in subjects:
+                    result['native_overlord_autonomy_reduction'] = [
+                        {"id": tag, **{key: info[key] for key in ("current_level", "next_level", "cost_raw", "owned_states")}}
+                        for tag, info in subjects["reduction"].items()]
+            result['native_occupation_policy_keys'] = [{"id": key} for key in state["policy_keys"]] if state and "policy_keys" in state else None
+            result['native_occupation_states'] = ([{"id": f"{tag}:{sid}", "target": tag, "state_id": int(sid), **scoped}
+                for tag, row in state["targets"].items() for sid, scoped in row.get("states", {}).items()]
+                if state and block.get("capabilities", {}).get(occupation.FEATURES[occupation.STATE_LAW]) else None)
+            result['native_garrison_template_candidates'] = (
+                [{"id": f"52:{tid}", "template": {"type": 52, "id": tid}} for tid in state["template_ids"]]
+                if state and "template_ids" in state else None)
         elif module == 'research_replace': result['native_replace_research_slots'] = [dict(copy.deepcopy(r), id=r['slot_id']) for r in state['slots']] if state else None
         elif module == 'research_focus':
             result['native_research_slots'] = [dict(copy.deepcopy(r), id=r['slot_id']) for r in state['slots']] if state else None

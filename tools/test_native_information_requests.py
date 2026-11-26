@@ -35,6 +35,23 @@ class NativeInformationRequestsTests(unittest.TestCase):
         self.assertEqual(len(self.calls),1)
         self.assertEqual(second['tactics_native'],raw)
 
+    def test_railway_graph_reads_only_an_explicit_true_switch(self):
+        import own_railway_topology as rail
+
+        receipt = dict(ok=True, schema=rail.SCHEMA, scope=rail.SCOPE, source=rail.SOURCE,
+                       country='ITA', date_raw=100, played=True, paused=True, province_count=0, provinces=[])
+
+        def graph(op, wire):
+            self.calls.append((op, wire))
+            return receipt
+
+        self.assertEqual(collect_country(graph, 'ITA', 100, {rail.TARGETS: False}), {})
+        self.assertEqual(self.calls, [])
+        with self.assertRaisesRegex(ValueError, 'must be boolean'):
+            collect_country(graph, 'ITA', 100, {rail.TARGETS: 1})
+        self.assertEqual(collect_country(graph, 'ITA', 100, {rail.TARGETS: True}), {rail.INPUT: receipt})
+        self.assertEqual(self.calls, [(rail.OPERATION, 'graph ITA 100')])
+
     def test_invalid_full_target_set_is_rejected_before_rpc(self):
         for bad in ({'tactics':1},{'supply_provinces':[True]}, {'equipment_model_handles':['0x12']},
                     {'railway_provinces':[17,17]},{'all_enemy_units':True}):

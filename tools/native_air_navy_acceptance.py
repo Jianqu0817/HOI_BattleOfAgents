@@ -1,4 +1,4 @@
-"""Explicit manual sea/air acceptance fixture; no model provider or injection.
+"""Manual acceptance of one player's native proposal or a small proposal batch.
 
 Only the actual-game owner runs --execute. A new output directory is required;
 unknown outcomes preserve the original request and are never replayed here.
@@ -28,19 +28,30 @@ def run_fixture(game,output,tags,proposal,matching_save,save_dir,*,step_hours=1,
     import native_air_navy_actions as a
     output=Path(output)
     if output.exists():raise ValueError('acceptance output already exists; reconcile its original journals instead of replaying')
-    if not isinstance(proposal,dict)or set(proposal)!={'country','type','args'}or proposal['type']not in a.FIELDS or proposal['country']not in tags:raise ValueError('explicit country/type/args sea-air target required')
-    output.mkdir(parents=True);kind=proposal['type'];tag=proposal['country'];flags={a.domain(kind)['flag']:True}
-    capture_args={'map_context':map_context,**flags}
+    proposals = proposal if isinstance(proposal, list) else [proposal]
+    if not 1 <= len(proposals) <= 3 or any(
+            not isinstance(row, dict) or set(row) != {'country', 'type', 'args'}
+            or row['type'] not in a.FIELDS or row['country'] not in tags for row in proposals):
+        raise ValueError('one to three explicit country/type/args targets are required')
+    tag = proposals[0]['country']
+    if any(row['country'] != tag for row in proposals):
+        raise ValueError('one acceptance batch uses one acting country')
+    targets = [{key: row[key] for key in ('type', 'args')} for row in proposals]
+    kinds = [row['type'] for row in targets]
+    selected_kinds = {'kind': kinds[0]} if len(kinds) == 1 else {'kinds': kinds}
+    output.mkdir(parents=True)
+    capture_args = {'map_context': map_context, **{a.domain(kind)['flag']: True for kind in kinds}}
     before=capture(game,tags,output/'capture','manual-air-navy',1,matching_save_path=matching_save,matching_parsed_save=matching_parsed_save,**capture_args)
-    own=before['observations'][tag];raw=before['snapshots'][tag];target={'type':kind,'args':proposal['args']}
+    own=before['observations'][tag];raw=before['snapshots'][tag]
     _write(output/'native_proposals/base'/(tag+'.json'),own)
-    _write(output/'model_calls'/('native_request_'+tag+'.json'),{'record_kind':'manual_player_fixture','actual_model_call':False,'provider_calls':0,'response':{'proposals':[target]}})
+    _write(output/'model_calls'/('native_request_'+tag+'.json'),{'record_kind':'manual_player_fixture','actual_model_call':False,'provider_calls':0,'response':{'proposals':targets}})
     build_prefix='sea.fixture.'+uuid.uuid4().hex[:8]
     record=_build_player_target(game,before['manifest']['restored_country'],tag,
-        lambda:build_player_proposals(game,output,tag,[target],own,request_prefix=build_prefix,
+        lambda:build_player_proposals(game,output,tag,targets,own,request_prefix=build_prefix,
             audit_context={'base_observation':own,'native_snapshot':raw,'map_context':before['map_context']}),
         request_prefix=build_prefix+'.control')
-    if len(record['accepted_candidates'])!=1:raise RuntimeError('manual target was not accepted; retain the non-posted build/refusal record')
+    if len(record['accepted_candidates']) != len(targets):
+        raise RuntimeError('not all manual targets were accepted; retain the non-posted build/refusal record')
     revised=merge_proposal_candidates(own,record)
     record.update(proposed_observation=revised,proposed_identity={k:revised[k]for k in IDENTITY},revision={'base_observation_id':own['observation_id'],'proposed_observation_id':revised['observation_id'],'added_candidate_ids':revised['proposal_revision']['added_candidate_ids']})
     _write(output/'native_proposals'/(tag+'.json'),record)
@@ -52,7 +63,7 @@ def run_fixture(game,output,tags,proposal,matching_save,save_dir,*,step_hours=1,
     _write(output/'plan.json',plan)
     native=NativeTurn(game,plan,output/'execution',save_dir=save_dir).run();_write(output/'native_result.json',native)
     if native.get('status')!='completed':
-        report={'accepted':False,'status':native['status'],'kind':kind,'provider_calls':0,
+        report={'accepted':False,'status':native['status'],**selected_kinds,'provider_calls':0,
                 'reconcile_required':True,'clock_interruption':native.get('clock_interruption'),
                 'native_result':str((output/'native_result.json').resolve())}
         _write(output/'live_acceptance.json',report)
@@ -68,7 +79,7 @@ def run_fixture(game,output,tags,proposal,matching_save,save_dir,*,step_hours=1,
     audit=Audit(output)
     audit_proposal_revision(audit,output,revised,raw,journals,identity,'manual-air-navy')
     audit_native_execution(audit,output,output/'execution',plan,native,compatibility,journals,identity,'manual-air-navy',skip_save_bytes=False)
-    report={'fixture_source':'manual_target_json','provider_calls':0,'identity':identity,'kind':kind,
+    report={'fixture_source':'manual_target_json','provider_calls':0,'identity':identity,**selected_kinds,
         'accepted':all(r['status']=='passed'for r in audit.checks)and all(e['effect_observed_after_clock']for e in native['effects']),
         'audit_checks':audit.checks,'save':native['save'],'parsed_cache':str(parsed_cache.resolve()),'effects':native['effects']}
     _write(output/'live_acceptance.json',report)
@@ -96,9 +107,13 @@ def finish_fixture_postprocessing(game, output, *, matching_parsed_save=None,
             or any(native.get(k)!=v for k,v in identity.items())):
         raise ValueError('postprocessing requires a completed saved execution from this process lifetime')
     selected=[(row['tag'],action)for row in plan['countries']for action in row['actions']]
-    if len(selected)!=1 or selected[0][1]['kind']not in a.FIELDS:
-        raise ValueError('one completed sea/air fixture action required')
-    tag,action=selected[0];kind=action['kind'];tags=[row['tag']for row in plan['countries']]
+    kinds = [action['kind'] for _, action in selected]
+    actors = {tag for tag, _ in selected}
+    if not 1 <= len(kinds) <= 3 or len(actors) != 1 or any(kind not in a.FIELDS for kind in kinds):
+        raise ValueError('completed single-country native fixture required')
+    tag, = actors
+    tags = [row['tag'] for row in plan['countries']]
+    selected_kinds = {'kind': kinds[0]} if len(kinds) == 1 else {'kinds': kinds}
     record=read(output/'native_proposals'/(tag+'.json'))
     observations=read(output/'capture/observations.json');raw=read(output/'capture/snapshots.json')[tag]
     revised=record['proposed_observation'];observations[tag]=revised
@@ -109,7 +124,7 @@ def finish_fixture_postprocessing(game, output, *, matching_parsed_save=None,
     after=capture(game,tags,after_output,'manual-air-navy',2,
         matching_save_path=native['save']['path'],matching_parsed_save=matching_parsed_save,
         parsed_save_output=parsed_cache,previous_observations=observations,
-        map_context=map_context,**{a.domain(kind)['flag']:True})
+        map_context=map_context,**{a.domain(kind)['flag']:True for kind in kinds})
     compatibility=adapt_result(native,output/'execution',output,observations,after)
     _write(output/'compatibility_result.json',compatibility)
     facts=[json.loads(line)for line in(output/'execution/audience_facts.jsonl').read_text(encoding='utf-8').splitlines()if line]
@@ -119,7 +134,7 @@ def finish_fixture_postprocessing(game, output, *, matching_parsed_save=None,
     audit_proposal_revision(audit,output,revised,raw,journals,identity,'manual-air-navy')
     audit_native_execution(audit,output,output/'execution',plan,native,compatibility,journals,identity,
                            'manual-air-navy',skip_save_bytes=False)
-    report={'fixture_source':'manual_target_json','provider_calls':0,'identity':identity,'kind':kind,
+    report={'fixture_source':'manual_target_json','provider_calls':0,'identity':identity,**selected_kinds,
         'postprocessing_resumed':True,'action_and_clock_replayed':False,
         'accepted':all(r['status']=='passed'for r in audit.checks)and all(e['effect_observed_after_clock']for e in native['effects']),
         'audit_checks':audit.checks,'save':native['save'],'parsed_cache':str(parsed_cache.resolve()),'effects':native['effects']}
@@ -129,7 +144,7 @@ def finish_fixture_postprocessing(game, output, *, matching_parsed_save=None,
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--proposal-file',type=Path,required=True)
+    parser.add_argument('--proposal-file',type=Path,required=True,help='One target object or a same-country array of up to three targets')
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--matching-save',type=Path,required=True)
     parser.add_argument('--save-dir',type=Path,required=True)
@@ -147,7 +162,11 @@ def main():
     cache=json.loads(args.parsed_cache.read_text(encoding='utf-8'))if args.parsed_cache else None
     if cache is not None and set(cache)!={'source_path','parsed'}:cache={'source_path':str(args.matching_save),'parsed':cache}
     report=run_fixture(game,args.output,tags,proposal,args.matching_save,args.save_dir,step_hours=args.step_hours,matching_parsed_save=cache)
-    print(json.dumps({k:report.get(k)for k in('accepted','status','kind','provider_calls','save','parsed_cache','reconcile_required','clock_interruption')},ensure_ascii=False))
+    fields = ('accepted','status','kind','provider_calls','save','parsed_cache','reconcile_required','clock_interruption')
+    summary = {key: report.get(key) for key in fields}
+    if 'kinds' in report:
+        summary['kinds'] = report['kinds']
+    print(json.dumps(summary, ensure_ascii=False))
 
 
 if __name__=='__main__':main()

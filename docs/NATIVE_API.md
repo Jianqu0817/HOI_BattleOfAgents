@@ -58,7 +58,17 @@ python tools/native_view.py --pid YOUR_PID --journal runs/YOUR_MATCH/view --requ
 定位请求返回后，等镜头停稳，从 OBS 预览确认拍到目标区域，再启动录制。
 蒂罗尔军事镜头用高度 90：山口、前线和部队活动占据主要画面。高度 310 的中欧全景只用于交代五国位置，不代替战场近景。
 恢复手动观看时，先查询状态，再用 `hud 1 0`、`lock_camera 1 0`。
-版本限定、原生地址证据和测试入口见[桥接说明](../native/iron_bridge/README.md#native-recording-view)。
+
+另用 `build-map-view.ps1` 构建并加载 `iron_map_view_v1.dll`，可原生读取、切换地图模式。先运行 `map_status`，用读到的旧模式、`date_raw` 和 `country_index` 执行切换，例如：
+
+```powershell
+python tools/native_view.py --pid YOUR_PID --journal runs/YOUR_MATCH/view --request-id view-map-read map_status
+python tools/native_view.py --pid YOUR_PID --journal runs/YOUR_MATCH/view --request-id view-map-supply map_mode default supply 60791051 2
+```
+
+接口用独立读回核对地图模式、日期、玩家与暂停。默认、补给、空军和海军模式均已核对原版实画面。空军模式突出空区／机场／联队，海军模式突出战区舰种、港口和航线；原版会按模式淡化部分其他计数器。需展示陆军编制时用默认模式并保持完整 HUD。见[同镜头对照](../runs/api_completion_20261126/recording_view/mediterranean_modes/visual_acceptance.json)。
+
+要打开本国省份面板，用 `build-map-view.ps1 -ProvincePanel` 构建并加载 `iron_map_view_v2.dll`。先查询 `province_panel_status`，再在暂停的默认地图上运行 `show_province OLD_OR_DASH NEW DATE_RAW COUNTRY_INDEX`。若面板未打开，旧省份参数用 `-`；否则用实际省 ID。命令核对最终省和州，不移镜头。见[桥接说明](../native/iron_bridge/README.md#map-modes-with-the-full-hud)。
 
 ## 模型输出与原始记录
 

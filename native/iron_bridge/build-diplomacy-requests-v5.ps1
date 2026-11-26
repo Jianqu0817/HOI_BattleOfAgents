@@ -1,11 +1,13 @@
 [CmdletBinding()]
-param([string]$VisualStudioDir = '', [string]$OutputDirectory = '', [switch]$OfflineBuild)
+param([string]$VisualStudioDir = '', [string]$OutputDirectory = '', [switch]$OfflineBuild, [switch]$GarrisonProbe, [switch]$GarrisonSend, [switch]$ConditionalPeaceProbe, [switch]$ConditionalPeaceSend)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $exe = 'F:\SteamLibrary\steamapps\common\Hearts of Iron IV\hoi4.exe'
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $root 'runs/full_api_20261112/diplomacy_requests/build-v5' }
 $out = [IO.Path]::GetFullPath($OutputDirectory)
-$dll = Join-Path $out 'iron_diplomacy_requests_v5.dll'
+if (($ConditionalPeaceProbe -or $ConditionalPeaceSend) -and ($GarrisonProbe -or $GarrisonSend)) { throw 'Build one optional operation per sidecar' }
+$name = if ($ConditionalPeaceSend) {'iron_conditional_peace_v1.dll'} elseif ($ConditionalPeaceProbe) {'iron_conditional_peace_exp_v1.dll'} elseif ($GarrisonSend) {'iron_garrison_support_v1.dll'} elseif ($GarrisonProbe) {'iron_garrison_support_exp_v2.dll'} else {'iron_diplomacy_requests_v5.dll'}
+$dll = Join-Path $out $name
 $testHost = Join-Path $out 'diplomacy_requests_v5_test_host.exe'
 if ((Test-Path -LiteralPath $dll) -or (Test-Path -LiteralPath $testHost)) {
     throw "Build outputs already exist. Select a fresh -OutputDirectory; loaded artifacts must never be overwritten: $out"
@@ -39,7 +41,12 @@ if (!$reuseToolchain) {
 
 Push-Location $out
 try {
-    & cl.exe /nologo /O2 /MT /W4 /WX /utf-8 /EHsc /std:c++20 /LD (Join-Path $PSScriptRoot 'diplomacy_requests_v5_sidecar.cpp') (Join-Path $PSScriptRoot 'command_diplomacy_requests_v5.cpp') /link bcrypt.lib /OUT:iron_diplomacy_requests_v5.dll
+    [string[]]$defines = @()
+    if ($GarrisonProbe -or $GarrisonSend) { $defines += '/DIRON_GARRISON_SUPPORT_PROBE' }
+    if ($GarrisonSend) { $defines += '/DIRON_GARRISON_SUPPORT_SEND' }
+    if ($ConditionalPeaceProbe -or $ConditionalPeaceSend) { $defines += '/DIRON_CONDITIONAL_PEACE_PROBE' }
+    if ($ConditionalPeaceSend) { $defines += '/DIRON_CONDITIONAL_PEACE_SEND' }
+    & cl.exe /nologo /O2 /MT /W4 /WX /utf-8 /EHsc /std:c++20 /LD @defines (Join-Path $PSScriptRoot 'diplomacy_requests_v5_sidecar.cpp') (Join-Path $PSScriptRoot 'command_diplomacy_requests_v5.cpp') /link bcrypt.lib "/OUT:$name"
     if ($LASTEXITCODE) { throw 'Diplomacy requests v5 sidecar compile failed' }
 
     & cl.exe /nologo /O2 /MT /W4 /WX /utf-8 /EHsc /std:c++20 (Join-Path $PSScriptRoot 'diplomacy_requests_v5_test_host.cpp') (Join-Path $PSScriptRoot 'command_diplomacy_requests_v5.cpp') /link bcrypt.lib /OUT:diplomacy_requests_v5_test_host.exe

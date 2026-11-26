@@ -53,6 +53,54 @@ class DuplicateKeyTests(unittest.TestCase):
             self.assertEqual([row["id"] for row in rows], [1326, 2073])
 
 
+class CapitulationProjectionTests(unittest.TestCase):
+    def test_only_requested_public_diplomacy_fields_escape_foreign_country(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_save(folder, 'HOI4txt\ndate="1939.12.14.2"\n'
+                'countries={ GER={ diplomacy={} } POL={ manpower=10 diplomacy={ capitulated=yes '
+                'capitulated_date="1939.10.5.1" active_relations={} } } ENG={ diplomacy={} } '
+                'FRA={ nested={ diplomacy={ capitulated=yes } } } ITA={ diplomacy={ '
+                'capitulated=yes capitulated=no } } }\n')
+            self.assertNotIn("public_capitulations", load_save(path, {"GER"}))
+            saved = load_save(path, {"GER"}, capitulation_tags={"GER", "POL", "ENG", "FRA", "ITA", "SHX"})
+            self.assertEqual(set(saved["countries"]), {"GER"})
+            self.assertEqual(saved["public_capitulations"], {
+                "GER": {"capitulated": False, "since": None},
+                "POL": {"capitulated": True, "since": "1939.10.5.1"},
+                "ENG": {"capitulated": False, "since": None}, "FRA": None, "ITA": None, "SHX": None})
+
+
+class SubjectProjectionTests(unittest.TestCase):
+    def test_subject_can_see_overlord_without_full_foreign_country_block(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_save(folder, 'HOI4txt\ncountries={ GER={ diplomacy={ active_relations={ SLO={'
+                'puppet={ first="GER" second="SLO" autonomy_state="autonomy_puppet" start_date="1939.4.12.2" } }'
+                'RKH={ puppet={ first="GER" second="RKH" autonomy_state="autonomy_satellite" } } } } }'
+                'SLO={ diplomacy={ autonomy_state={ progress=14 current_state="autonomy_satellite" } } } }')
+            self.assertNotIn("public_subjects", load_save(path, {"SLO"}))
+            parsed = load_save(path, {"SLO"}, country_systems=True)
+            self.assertEqual(set(parsed["countries"]), {"SLO"})
+            self.assertEqual(parsed["public_subjects"], [{"overlord": "GER", "subject": "SLO",
+                "level": "autonomy_satellite", "relationship_recorded_level": "autonomy_puppet",
+                "since": "1939.4.12.2"}])
+            from country_systems import build_country_systems
+            own, = build_country_systems(parsed, "SLO")["query_collections"]["subject_relations"]
+            self.assertEqual(own["role"], "subject")
+            self.assertEqual(own["own_autonomy_progress_raw"], 14)
+            full = load_save(path, {"GER"}, country_systems=True)
+            overlord = build_country_systems(full, "GER")["query_collections"]["subject_relations"]
+            self.assertEqual({r["peer"]: r["level"] for r in overlord}, {"SLO": "autonomy_satellite", "RKH": None})
+            self.assertTrue(all(r["own_autonomy_progress_raw"] is None for r in overlord))
+
+    def test_ambiguous_subject_data_does_not_hide_other_existing_country_systems(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_save(folder, 'HOI4txt\ncountries={ GER={ manpower=1 diplomacy={ active_relations={'
+                ' SLO={ puppet={ first="GER" second="RKH" autonomy_state="autonomy_puppet" } } } } } }')
+            parsed = load_save(path, {"GER"}, country_systems=True)
+            self.assertIsNone(parsed["public_subjects"])
+            self.assertEqual(parsed["countries"]["GER"]["manpower"], 1)
+
+
 class StringUnescapeTests(unittest.TestCase):
     """字符串反转义必须精确；口径外的转义保持原样。"""
 

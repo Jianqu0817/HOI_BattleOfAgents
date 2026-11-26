@@ -18,10 +18,10 @@ bool native_read(void*,std::string_view tag,iron::ProductionSnapshot& out){
  out.paused=paused==1;out.lines.reserve(count);
  for(int i=0;i<count;++i){iron::ProductionLine l;std::uintptr_t line_owner{},resolved{};if(!read(data+i*8,l.pointer)||!l.pointer||!read(l.pointer,vt)||!read(l.pointer+8,l.handle)||!read(l.pointer+0x20,line_owner)||line_owner!=manager||!read(l.pointer+0x44,l.priority)||l.priority!=i||!read(l.pointer+0xe8,l.requested)||l.requested<0||!read(l.pointer+0x18,l.active)||l.active<0||!read(l.pointer+0x1c,l.auxiliary)||l.auxiliary<0)return false;
   const auto type=static_cast<unsigned>(l.handle);
-  // All entries in this queue are CEquipmentProductionLine-derived. Refits and
-  // building projects live in the separate general queue and are not included.
-  if(vt!=image+0x29f8520&&vt!=image+0x29f86a0&&vt!=image+0x29f8800)return false;
-  if((vt==image+0x29f8520&&type!=56)||(vt==image+0x29f86a0&&type!=57))return false;
+  // Naval refits are interleaved with ordinary lines in the real queue. Keep
+  // their place and assignment counts; the legacy command keeps them read-only.
+  if(vt!=image+0x29f8520&&vt!=image+0x29f86a0&&vt!=image+0x29f8800&&vt!=image+0x29f8c60)return false;
+  if((vt==image+0x29f8520&&type!=56)||(vt==image+0x29f86a0&&type!=57)||(vt==image+0x29f8c60&&type!=71))return false;
   using Resolve=void*(__fastcall*)(const std::uint64_t*);resolved=reinterpret_cast<std::uintptr_t>(reinterpret_cast<Resolve>(image+0x2284870)(&l.handle));if(resolved!=l.pointer)return false;
   out.lines.push_back(l);
  }

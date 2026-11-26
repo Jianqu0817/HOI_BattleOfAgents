@@ -34,10 +34,12 @@ class World:
                 "pending": [row] if self.pending else [],
                 "resolved_windows": [row] if self.window and not self.pending else []}
 
-    def call(self, operation, payload="", *, request_id):
+    def call(self, operation, payload="", *, request_id, allow_pending_replay=True):
         self.calls.append((operation, payload, request_id))
         words = payload.split()
         verb = words[0]
+        if verb in ("select", "close_resolved"):
+            assert allow_pending_replay is False
         if verb == self.timeout:
             raise TimeoutError("outcome unknown")
         receipt = {"ok": True, "operation": verb, "date_raw": self.date, "played_index": 16,
@@ -58,6 +60,97 @@ class World:
         else:
             raise AssertionError("unexpected API " + payload)
         return receipt
+
+
+class RecordWorld(World):
+    """Stateful stand-in for the v5 record payload and independent pending reader."""
+    def __init__(self):
+        super().__init__()
+        self.window = False
+        self.row.update(window_handle=None, country=None, country_index=None, record_date_raw=99,
+                        scope_type="country", scope_country="ITA", scope_country_index=16,
+                        scope_handle="0x700", status="pending_record_without_registered_window")
+        for option in self.row["options"]:
+            option["mode_gate_present"] = option["index"] == 1
+
+    def observe(self, country):
+        current = getattr(self, "controller", "ITA")
+        row = {**copy.deepcopy(self.row), "scope_choice_available": current == self.row["scope_country"]}
+        if not row["scope_choice_available"]:
+            row["options"] = None
+        return {"date_raw": self.date, "played_index": 16, "pending": [row] if self.pending else [],
+                "resolved_windows": []}
+
+    def call(self, operation, payload="", *, request_id, allow_pending_replay=True):
+        self.calls.append((operation, payload, request_id))
+        verb, date, played, handle, pending, scope, origin, record_date, *rest = payload.split()
+        assert operation == "native_events_v5" and verb in ("inspect_record", "probe_record", "select_record")
+        if verb == "select_record":
+            assert allow_pending_replay is False
+        assert (date, played, handle, pending, scope, origin, record_date) == (
+            str(self.date), "16", "200", "111", "700", "3", "99")
+        if verb == self.timeout:
+            raise TimeoutError("outcome unknown")
+        receipt = {"ok": True, "operation": verb, "date_raw": self.date, "played_index": 16,
+                   "pending_instance_id": 111, "event_handle": "0x200", "native_event_key": "news.12",
+                   "scope_country_index": 16, "record_date_raw": 99, "origin_country_index": 3,
+                   "scope_handle": "0x700", "registered_window": False}
+        event_key = "news.12".encode().hex()
+        if verb == "inspect_record":
+            assert rest == [event_key]
+            receipt["options"] = [{k:o[k] for k in ("index", "native_key")} | {
+                "eligibility_available": True, "eligible": True, "can_execute": True, "constructed": True}
+                for o in self.row["options"]]
+        else:
+            assert rest == ["0", event_key, "news.12.a".encode().hex()]
+            receipt.update(eligible=True, can_execute=True, choice_allowed=True,
+                           posted=verb == "select_record", accepted=verb == "select_record",
+                           option_index=0, option_native_key="news.12.a")
+            if verb == "select_record" and not self.defer:
+                self.pending = False
+        return receipt
+
+
+class RecordReviewTests(unittest.TestCase):
+    def test_explicit_country_record_uses_one_select_no_dismiss_and_independent_readback(self):
+        world = RecordWorld()
+        self.assertEqual(EventReview(world, observe=world.observe).query("ITA")["unhandled_count"], 1)
+        reviewer = EventReview(world, observe=world.observe, record_scope=True)
+        snapshot = reviewer.query("ITA")
+        self.assertIsNone(snapshot["events"][0]["options"][1]["eligible"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "choice.json"
+            with self.assertRaisesRegex(ValueError, "not actually eligible"):
+                reviewer.choose(snapshot, 111, 1, "news.12.b", request_id="blocked", journal=path)
+            world.defer = True
+            result = reviewer.choose(snapshot, 111, 0, "news.12.a", request_id="record", journal=path)
+            self.assertTrue(result["queue_accepted"])
+            self.assertFalse(result["resolved"])
+            world.pending = False
+            result = reviewer.continue_choice(path)
+            self.assertTrue(result["resolved"])
+            self.assertTrue(result["window_removed"])
+            self.assertEqual(result["mode"], "no_window_record")
+        self.assertEqual(sum(payload.startswith("select_record ") for _, payload, _ in world.calls), 1)
+        self.assertFalse(any("close" in payload for _, payload, _ in world.calls))
+
+    def test_no_window_unknown_mutation_does_not_replay_and_scope_cannot_change(self):
+        world = RecordWorld()
+        reviewer = EventReview(world, observe=world.observe, record_scope=True)
+        snapshot = reviewer.query("ITA")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "choice.json"
+            world.row["scope_handle"] = "0x701"
+            with self.assertRaisesRegex(ValueError, "stale event"):
+                reviewer.choose(snapshot, 111, 0, "news.12.a", request_id="stale", journal=path)
+            world.row["scope_handle"] = "0x700"
+            world.timeout = "select_record"
+            with self.assertRaises(TimeoutError):
+                reviewer.choose(snapshot, 111, 0, "news.12.a", request_id="unknown", journal=path)
+            world.pending = False
+            with self.assertRaisesRegex(RuntimeError, "unknown mutation"):
+                reviewer.continue_choice(path)
+            self.assertEqual(sum(payload.startswith("select_record ") for _, payload, _ in world.calls), 1)
 
 
 class ReviewTests(unittest.TestCase):
@@ -84,6 +177,35 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue(all(c[0] == "native_events_v5" for c in self.world.calls))
         self.review.continue_choice(self.path)
         self.assertEqual(len(self.mutations("select")), 1)
+
+    def test_registered_cutoff_in_own_review_rejects_before_dispatch(self):
+        self.world.row["deadline"] = {
+            "kind": "stock_window_auto_selection_cutoff", "date_raw": self.world.date,
+            "hours_remaining": 0, "reached": True, "witness": "pending_record_and_window"}
+        self.snapshot = self.review.query("ITA")
+        self.assertEqual(self.snapshot["deadline"], "per_event")
+        self.assertEqual(self.snapshot["events"][0]["text"]["deadline"], self.world.row["deadline"])
+        with self.assertRaisesRegex(ValueError, "cutoff reached"):
+            self.choose()
+        self.assertFalse(self.path.exists())
+        self.assertFalse(self.mutations("probe"))
+        self.assertFalse(self.mutations("select"))
+
+    def test_fresh_cutoff_rechecked_after_native_probe(self):
+        original = self.world.call
+
+        def call(operation, payload, **kw):
+            result = original(operation, payload, **kw)
+            if payload.startswith("probe "):
+                self.world.row["deadline"] = {
+                    "kind": "stock_window_auto_selection_cutoff", "date_raw": self.world.date,
+                    "hours_remaining": 0, "reached": True, "witness": "pending_record_and_window"}
+            return result
+        self.world.call = call
+        with self.assertRaisesRegex(ValueError, "cutoff reached"):
+            self.choose()
+        self.assertFalse(self.mutations("select"))
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["mutations"], {})
 
     def test_can_true_eligible_false_rejected(self):
         with self.assertRaises(ValueError):

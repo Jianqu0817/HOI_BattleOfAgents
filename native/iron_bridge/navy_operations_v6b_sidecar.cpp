@@ -2,6 +2,9 @@
 #define NOMINMAX
 #include <windows.h>
 #include <bcrypt.h>
+#ifdef IRON_NAVY_EXERCISE
+#include <algorithm>
+#endif
 #include <array>
 #include <charconv>
 #include <cstring>
@@ -105,8 +108,80 @@ std::string operation(std::uintptr_t image,std::string_view wire){auto a=words(w
  if(home)verified=verified&&read(c+0x28,h)&&h==fh&&read(c+0x30,value)&&value==target&&read(c+0x34,flag)&&!flag;else verified=verified&&read(c+0x28,data)&&data&&read(c+0x34,count)&&count==1&&read(data,h)&&h==force->handle&&read(c+0x40,flag)&&flag==target;
  auto destroy=image+(home?0xe220f0:0xf012e0);if(!verified){reinterpret_cast<Destroy>(destroy)(command,1);return error("constructed field verification failed");}bool can=reinterpret_cast<Can>(image+(home?0x13ef810:0x11effe0))(command,nullptr),accepted=false;if(post&&can)accepted=reinterpret_cast<Post>(image+0x22c4250)(queue,command,0);else reinterpret_cast<Destroy>(destroy)(command,1);
  std::ostringstream o;o<<"{\"ok\":"<<(!post||accepted?"true":"false")<<",\"constructed_verified\":true,\"can_execute\":"<<(can?"true":"false")<<",\"posted\":"<<(post&&can?"true":"false")<<",\"queue_accepted\":"<<(accepted?"true":"false")<<",\"scope\":\""<<(home?"fleet":"task_force")<<"\",\"effect_status\":\"unknown\",\"cost_status\":\"unknown\",\"target\":"<<target<<",\"before\":";describe(o,*selected);o<<'}';return o.str();}
-const char* __cdecl callback(std::uintptr_t image,const char* payload){static thread_local std::string result;result=image==registered_image?operation(image,payload):error("image base mismatch");return result.c_str();}
-DWORD WINAPI initialize(void*){registered_image=reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));auto bridge=GetModuleHandleW(L"iron_bridge.dll");auto add=bridge?reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge,"IronRegisterOperation")):nullptr;if(!add)return 11;wchar_t path[32768]{};if(!GetModuleFileNameW(nullptr,path,32768)||iron::sidecar::hash_file(path)!=game_hash)return 12;return add("native_navy_operations_v6b",callback);}
+#if defined(IRON_NAVY_ENGAGEMENT) || defined(IRON_NAVY_REPAIR_ORDER) || defined(IRON_NAVY_MOVEMENT) || defined(IRON_NAVY_SHIP_REPAIR) || defined(IRON_NAVY_DOCK_QUEUE) || defined(IRON_NAVY_EXERCISE)
+#include "navy_engagement_v2_impl.hpp"
+#endif
+#ifdef IRON_NAVY_REPAIR_ORDER
+#include "navy_repair_order_impl.hpp"
+#endif
+#ifdef IRON_NAVY_MOVEMENT
+#include "navy_movement_impl.hpp"
+#endif
+#ifdef IRON_NAVY_REPAIR_PORT
+#include "navy_repair_port_impl.hpp"
+#endif
+#if defined(IRON_NAVY_SHIP_REPAIR) || defined(IRON_NAVY_DOCK_QUEUE) || defined(IRON_NAVY_EXERCISE)
+#include "navy_ship_repair_impl.hpp"
+#endif
+#ifdef IRON_NAVY_DOCK_QUEUE
+#include "navy_dock_queue_impl.hpp"
+#endif
+#ifdef IRON_NAVY_DOCK_RETURN
+#include "navy_dock_return_impl.hpp"
+#endif
+#ifdef IRON_NAVY_EXERCISE
+#include "navy_exercise_impl.hpp"
+#endif
+const char* __cdecl callback(std::uintptr_t image,const char* payload){static thread_local std::string result;
+#ifdef IRON_NAVY_ENGAGEMENT
+result=image==registered_image?engagement_request(image,payload):error("image base mismatch");
+#elif defined(IRON_NAVY_EXERCISE)
+result=image==registered_image?exercise_request(image,payload):error("image base mismatch");
+#elif defined(IRON_NAVY_REPAIR_PORT)
+result=image==registered_image?repair_port_request(image,payload):error("image base mismatch");
+#elif defined(IRON_NAVY_REPAIR_ORDER)
+result=image==registered_image?repair_order_request(image,payload):error("image base mismatch");
+#elif defined(IRON_NAVY_MOVEMENT)
+result=image==registered_image?movement_request(image,payload):error("image base mismatch");
+#elif defined(IRON_NAVY_SHIP_REPAIR)
+result=image==registered_image?ship_repair_request(image,payload):error("image base mismatch");
+#elif defined(IRON_NAVY_DOCK_RETURN)
+result=image==registered_image?dock_return_request(image,payload):error("image base mismatch");
+#elif defined(IRON_NAVY_DOCK_QUEUE)
+result=image==registered_image?dock_queue_request(image,payload):error("image base mismatch");
+#else
+result=image==registered_image?operation(image,payload):error("image base mismatch");
+#endif
+return result.c_str();}
+DWORD WINAPI initialize(void*){registered_image=reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));auto bridge=GetModuleHandleW(L"iron_bridge.dll");auto add=bridge?reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge,"IronRegisterOperation")):nullptr;if(!add)return 11;wchar_t path[32768]{};if(!GetModuleFileNameW(nullptr,path,32768)||iron::sidecar::hash_file(path)!=game_hash)return 12;
+#ifdef IRON_NAVY_ENGAGEMENT
+if(!engagement_pins(registered_image))return 13;
+return add(engagement_operation,callback);
+#elif defined(IRON_NAVY_EXERCISE)
+if(!exercise_pins(registered_image))return 13;
+return add(exercise_operation,callback);
+#elif defined(IRON_NAVY_REPAIR_PORT)
+if(!repair_port_pins(registered_image))return 13;
+return add(repair_port_operation,callback);
+#elif defined(IRON_NAVY_REPAIR_ORDER)
+if(!repair_order_pins(registered_image))return 13;
+return add(repair_operation,callback);
+#elif defined(IRON_NAVY_MOVEMENT)
+if(!navy_movement_pins(registered_image))return 13;
+return add(movement_operation,callback);
+#elif defined(IRON_NAVY_SHIP_REPAIR)
+if(!ship_repair_pins(registered_image))return 13;
+return add(ship_repair_operation,callback);
+#elif defined(IRON_NAVY_DOCK_RETURN)
+if(!dock_return_pins(registered_image))return 13;
+return add(dock_return_operation,callback);
+#elif defined(IRON_NAVY_DOCK_QUEUE)
+if(!dock_queue_pins(registered_image))return 13;
+return add(dock_queue_operation,callback);
+#else
+return add("native_navy_operations_v6b",callback);
+#endif
+}
 }
 #ifndef IRON_NAVY_OPERATIONS_TEST_HOST
 BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID){if(reason==DLL_PROCESS_ATTACH){DisableThreadLibraryCalls(module);auto thread=CreateThread(nullptr,0,initialize,nullptr,0,nullptr);if(!thread)return FALSE;CloseHandle(thread);}return TRUE;}

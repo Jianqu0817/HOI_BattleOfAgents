@@ -18,6 +18,26 @@ from verify_native_campaign import (audit_annotation, audit_clock, audit_comment
 
 
 class NativeCampaignAuditTests(unittest.TestCase):
+    def test_native_post_classifier_counts_subject_mutations_not_builds_or_reads(self):
+        from native_occupation_actions import OPERATION
+        from verify_native_campaign import native_post_intent
+        for wire, expected in (("release_options 60794089 1 6 1 1 1 8 1 64", True),
+                               ("promote 60794089 77 1 current next 10 20 5", True),
+                               ("quote_release_options 60794089 1 6 1 1", False),
+                               ("quote_promote 60794089 77 1", False), ("release_effect 60794089 1 6 1 8", False)):
+            with self.subTest(wire=wire):
+                self.assertEqual(native_post_intent({"operation": OPERATION, "payload": wire}), expected)
+                self.assertFalse(native_post_intent({"operation": "other", "payload": wire}))
+
+    def test_province_post_classifier_is_operation_and_verb_exact(self):
+        from native_province_construction_actions import OPERATION
+        from verify_native_campaign import native_post_intent
+        for verb in ("province_enqueue_post", "province_remove_post"):
+            self.assertTrue(native_post_intent({"operation": OPERATION, "payload": verb + " ENG"}))
+            self.assertFalse(native_post_intent({"operation": "other", "payload": verb + " ENG"}))
+            self.assertFalse(native_post_intent({"operation": OPERATION, "payload": verb + "_fake ENG"}))
+        self.assertFalse(native_post_intent({"operation": OPERATION, "payload": "province_enqueue_build ENG"}))
+
     def test_private_mail_audits_disabled_replies_without_inventing_sidecars(self):
         from m0_probe import write_json
         from verify_native_campaign import audit_private_mail

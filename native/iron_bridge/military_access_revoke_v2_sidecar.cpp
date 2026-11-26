@@ -1,4 +1,3 @@
-#define IRON_MILITARY_ACCESS_REVOKE_OPERATION "native_military_access_revoke_v2"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -17,7 +16,9 @@
 #include "military_access_revoke.hpp"
 #include "sidecar_pins.hpp"
 
-#ifndef IRON_MILITARY_ACCESS_REVOKE_OPERATION
+#ifdef IRON_MILITARY_ACCESS_GRANTED_REVOKE
+#define IRON_MILITARY_ACCESS_REVOKE_OPERATION "native_military_access_granted_revoke_v2"
+#else
 #define IRON_MILITARY_ACCESS_REVOKE_OPERATION "native_military_access_revoke_v2"
 #endif
 
@@ -29,9 +30,26 @@ constexpr Address kDiplomacyVtable = 0x29de5e8;
 constexpr Address kWarRelationVtable = 0x29dcc08;
 constexpr Address kMilitaryAccessRelationVtable = 0x29dcd88;
 constexpr Address kMilitaryAccessActionVtable = 0x2a08060;
+constexpr Address kOfferAccessRelationVtable = 0x29dce48;
+constexpr Address kOfferAccessActionVtable = 0x2a08298;
+constexpr Address kCountryRelationVtable = 0x29dd490;
 constexpr Address kDiplomaticActionCommandVtable = 0x2a073c8;
 constexpr Address kIdlerVtable = 0x29e58d8;
 constexpr int kAskMilitaryAccess = 0x2934;
+constexpr int kOfferMilitaryAccess = 0x2fc8;
+#ifdef IRON_MILITARY_ACCESS_GRANTED_REVOKE
+constexpr bool revokes_granted_access = true;
+constexpr char action_name[] = "revoke_granted_military_access";
+constexpr char read_kind[] = "native_military_access_granted_revoke_read";
+constexpr char attempt_kind[] = "native_military_access_granted_revoke_attempt";
+#else
+constexpr bool revokes_granted_access = false;
+constexpr char action_name[] = "renounce_own_military_access";
+constexpr char read_kind[] = "native_military_access_revoke_read";
+constexpr char attempt_kind[] = "native_military_access_revoke_attempt";
+#endif
+constexpr Address action_vtable = revokes_granted_access ? kOfferAccessActionVtable : kMilitaryAccessActionVtable;
+constexpr int default_token = revokes_granted_access ? kOfferMilitaryAccess : kAskMilitaryAccess;
 
 struct NativeString {
     char inline_data[16]{};
@@ -59,7 +77,7 @@ struct Runtime {
     unsigned char paused{};
 } runtime;
 
-std::vector<Address> attempted_relations;
+std::vector<iron::military_access_revoke::Relation> attempted_relations;
 
 template<class T>
 bool read(Address address, T& value) {
@@ -163,15 +181,48 @@ bool read_pair(void* opaque, std::string_view actor_tag, std::string_view recipi
 }
 
 
-const iron::military_access_revoke::Relation* exact(const iron::military_access_revoke::PairSnapshot& s) {
-    const iron::military_access_revoke::Relation* found{};
-    for (const auto& row:s.rows) if (row.owner==s.actor && row.first==s.actor && row.second==s.recipient &&
-                                    row.vtable_rva==kMilitaryAccessRelationVtable) {
-        if (found) return nullptr;
-        found=&row;
+const iron::military_access_revoke::Relation* exact(const iron::military_access_revoke::PairSnapshot& pair) {
+    const iron::military_access_revoke::Relation* selected = nullptr;
+    for (const auto& row : pair.rows) {
+        // The two action types record grants with opposite first/second senses.
+        const bool actor_asks =
+            row.vtable_rva == kMilitaryAccessRelationVtable && row.owner == pair.actor &&
+            row.first == pair.actor && row.second == pair.recipient;
+        const bool peer_asks =
+            row.vtable_rva == kMilitaryAccessRelationVtable && row.owner == pair.recipient &&
+            row.first == pair.recipient && row.second == pair.actor;
+        const bool actor_offers =
+            row.vtable_rva == kOfferAccessRelationVtable && row.owner == pair.actor &&
+            row.first == pair.actor && row.second == pair.recipient;
+        if (!(revokes_granted_access ? peer_asks || actor_offers : actor_asks)) continue;
+        if (selected) return nullptr;
+        selected = &row;
     }
-    return found;
+    if (revokes_granted_access && selected && selected->vtable_rva != kMilitaryAccessRelationVtable) {
+        // Only peer-request-backed grants are accepted by the validated variant.
+        return nullptr;
+    }
+    return selected;
 }
+
+bool normal_grant_selector(void* action, const iron::military_access_revoke::Relation& relation) {
+    Address actor_diplomacy{}, pair_index{};
+    PointerVector peers{};
+    if (!diplomacy(runtime.actor_country, actor_diplomacy) ||
+        !pointer_vector(actor_diplomacy, 8, peers) || runtime.recipient >= peers.count ||
+        !read(peers.data + static_cast<Address>(runtime.recipient) * sizeof(Address), pair_index) ||
+        !pointer_is(pair_index, runtime.image + kCountryRelationVtable)) return false;
+    using Refresh = void (__fastcall*)(void*);
+    using Find = void* (__fastcall*)(void*, int);
+    // Offer UI locates an existing peer request (or our own offer). This stock
+    // action refresh sets its token and scripted conditions for that identity.
+    reinterpret_cast<Refresh>(runtime.image + 0x11cadd0)(action);
+    int token{};
+    if (!read(reinterpret_cast<Address>(action) + 8, token) || token != kAskMilitaryAccess) return false;
+    const auto resolved = reinterpret_cast<Find>(runtime.image + 0xd7aac0)(reinterpret_cast<void*>(pair_index), token);
+    return reinterpret_cast<Address>(resolved) == relation.handle;
+}
+
 std::string json_pair(const iron::military_access_revoke::PairSnapshot& s) {
     std::ostringstream o;
     o<<"{\"date_raw\":"<<s.date_raw<<",\"paused\":"<<(s.paused?"true":"false")
@@ -187,6 +238,8 @@ std::string json_pair(const iron::military_access_revoke::PairSnapshot& s) {
 bool tag_valid(std::string_view s){return s.size()==3 && s.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")==s.npos;}
 bool native_action(const iron::military_access_revoke::PairSnapshot& before, std::string_view actor,
                    std::string_view target, bool post, bool& ui, bool& can, bool& submitted) {
+    const auto relation = exact(before);
+    if (!relation) return false;
     using Allocate=void*(__fastcall*)(std::size_t);
     using ActionCtor=void*(__fastcall*)(void*,const void*,const void*,const ActionDate*);
     using CommandCtor=void*(__fastcall*)(void*,void*);
@@ -196,25 +249,32 @@ bool native_action(const iron::military_access_revoke::PairSnapshot& before, std
     using Can=bool(__fastcall*)(void*,void*);
     using Post=bool(__fastcall*)(void*,void*,unsigned char);
     auto alloc=reinterpret_cast<Allocate>(runtime.image+0x25a01dc);
-    auto destroy_action=reinterpret_cast<Destroy>(runtime.image+0x1183a00);
+    const auto destroy_action = reinterpret_cast<Destroy>(runtime.image +
+        (revokes_granted_access ? 0x31b760 : 0x1183a00));
     auto destroy_command=reinterpret_cast<Destroy>(runtime.image+0x1183a40);
     auto a=alloc(0x78);if(!a)return false;
     ActionDate date{runtime.image+0x27963d0,before.date_raw,0,runtime.image+0x2796400};
-    reinterpret_cast<ActionCtor>(runtime.image+0x1181a30)(a,reinterpret_cast<void*>(runtime.actor_country+8),
+    reinterpret_cast<ActionCtor>(runtime.image + (revokes_granted_access ? 0x1181d30 : 0x1181a30))(a,reinterpret_cast<void*>(runtime.actor_country+8),
         reinterpret_cast<void*>(runtime.recipient_country+8),&date);
     Address address=reinterpret_cast<Address>(a);int type{},from{},from2{},to{},to2{},raw{},status{},direction{};unsigned char normal{};
-    bool verified=pointer_is(address,runtime.image+kMilitaryAccessActionVtable) &&
-        read(address+8,type)&&type==0x2934&&read(address+0x14,from)&&from==before.actor&&
+    bool verified=pointer_is(address,runtime.image + action_vtable) &&
+        read(address+8,type)&&type==default_token&&read(address+0x14,from)&&from==before.actor&&
         read(address+0x18,from2)&&from2==from&&read(address+0x1c,to)&&to==before.recipient&&
         read(address+0x20,to2)&&to2==to&&read(address+0x30,raw)&&raw==before.date_raw&&
         read(address+0x68,status)&&status==0&&read(address+0x10,direction)&&direction==0&&
         read(address+0x72,normal)&&normal==1;
     if(!verified){destroy_action(a,1);return false;}
-    // GUI CDiplomacyActionItem 1d13dc7 -> 1d13e39 sets cancellation on its owned action.
-    // This is the normal action input flag, not a relation/effect write.
+    // CDiplomacyActionItem uses +0x72 = 0 for the normal cancellation action.
+    // Only the constructed temporary action is changed, never the relation.
     *reinterpret_cast<unsigned char*>(address+0x72)=0;
+    if constexpr (revokes_granted_access) {
+        if (!normal_grant_selector(a, *relation)) {
+            destroy_action(a, 1);
+            return false;
+        }
+    }
     auto eligible=reinterpret_cast<Eligible>(runtime.image+0x11c22b0);
-    auto gate=reinterpret_cast<Gate>(runtime.image+0x11bd630);
+    const auto gate = reinterpret_cast<Gate>(runtime.image + (revokes_granted_access ? 0x11bdc60 : 0x11bd630));
     ui=eligible(a)&&gate(a,nullptr,nullptr);
     auto c=alloc(0x30);if(!c){destroy_action(a,1);return false;}
     reinterpret_cast<CommandCtor>(runtime.image+0x1180ee0)(c,a);
@@ -227,15 +287,23 @@ bool native_action(const iron::military_access_revoke::PairSnapshot& before, std
     if(!read_pair(&runtime,actor,target,fresh)||fresh!=before){ui=false;can=false;destroy_command(c,1);return true;}
     ui=ui&&eligible(a)&&gate(a,nullptr,nullptr);can=can&&can_fn(c,nullptr);
     if(!ui||!can){destroy_command(c,1);return true;}
-    const auto relation=exact(before);
-    if(!relation){destroy_command(c,1);return false;}
+    if constexpr (revokes_granted_access) {
+        if (!normal_grant_selector(a, *relation)) {
+            ui = can = false;
+            destroy_command(c, 1);
+            return true;
+        }
+    }
     // Mark before Post: false/timeout/unknown can never authorize an automatic retry.
-    attempted_relations.push_back(relation->handle);
+    attempted_relations.push_back(*relation);
     submitted=reinterpret_cast<Post>(runtime.image+0x22c4250)(reinterpret_cast<void*>(runtime.queue),c,0);
     return true;
 }
 std::string error(std::string_view s){return "{\"ok\":false,\"error\":\""+std::string(s)+"\"}";}
 std::string execute(std::string_view payload){
+    if (payload == "status" && revokes_granted_access) {
+        return R"({"ok":true,"kind":"native_military_access_granted_revoke_status","operation":"native_military_access_granted_revoke_v2","ready":true,"abi_ready":true,"live_effect_verified":true,"experimental":false,"live_validated":true,"normal_command_queue":true,"supported_actions":["revoke_granted_military_access"],"action":"revoke_granted_military_access","relation_direction":"recipient_enters_actor","relation_support":"peer_request_backed_grant","cost_raw":null,"cooldown_raw":null,"units":{"date_raw":"native_packed_hour","start_date_raw":"native_packed_hour","handle":"process_local_address"}})";
+    }
     if(payload=="status")return R"({"ok":true,"kind":"native_military_access_revoke_status","operation":"native_military_access_revoke_v2","ready":true,"abi_ready":true,"live_effect_verified":true,"experimental":false,"live_validated":true,"normal_command_queue":true,"supported_actions":["renounce_own_military_access"],"action":"renounce_own_military_access","relation_direction":"actor_enters_recipient","cost_raw":null,"cooldown_raw":null,"units":{"date_raw":"native_packed_hour","start_date_raw":"native_packed_hour","handle":"process_local_address"}})";
     std::istringstream in{std::string(payload)};std::string verb,actor,target,hs,extra;int date{},start{};
     if(!(in>>verb>>date>>actor>>target)||date<=0||!tag_valid(actor)||!tag_valid(target)||actor==target)return error("invalid typed pair/date");
@@ -250,13 +318,21 @@ std::string execute(std::string_view payload){
     if(!read_pair(&runtime,actor,target,s))return error("pair unavailable");
     if(!s.paused||s.date_raw!=date)return error("stale date or unpaused");
     if(s.played!=s.actor && (verb!="read_access"||s.played!=s.recipient))return error("actor ownership required");
-    if(verb=="read_access")return "{\"ok\":true,\"kind\":\"native_military_access_revoke_read\",\"snapshot\":"+json_pair(s)+"}";
+    if (verb == "read_access") {
+        return std::string("{\"ok\":true,\"kind\":\"") + read_kind + "\",\"snapshot\":" + json_pair(s) + "}";
+    }
     const auto r=exact(s);
-    if(!r||r->handle!=expected||r->start_date_raw!=start)return error("exact actor-owned access mismatch");
-    if(std::find(attempted_relations.begin(),attempted_relations.end(),r->handle)!=attempted_relations.end())return error("Post already attempted; reconcile independently, do not resend");
+    if (!r || r->handle != expected || r->start_date_raw != start) {
+        return error(revokes_granted_access ? "exact granted-direction access mismatch" : "exact actor-owned access mismatch");
+    }
+    const bool attempted = std::any_of(attempted_relations.begin(), attempted_relations.end(), [r](const auto& prior) {
+        return revokes_granted_access ? prior == *r : prior.handle == r->handle;
+    });
+    if (attempted) return error("Post already attempted; reconcile independently, do not resend");
     bool ui=false,can=false,submitted=false;
     if(!native_action(s,actor,target,post,ui,can,submitted))return error("normal action construction failed");
-    std::ostringstream o;o<<"{\"ok\":true,\"kind\":\"native_military_access_revoke_attempt\",\"action\":\"renounce_own_military_access\",\"normal_ui_available\":"<<(ui?"true":"false")
+    std::ostringstream o;
+    o<<"{\"ok\":true,\"kind\":\""<<attempt_kind<<"\",\"action\":\""<<action_name<<"\",\"normal_ui_available\":"<<(ui?"true":"false")
       <<",\"can_execute\":"<<(can?"true":"false")<<",\"post_attempted\":"<<((post&&ui&&can)?"true":"false")
       <<",\"queue_accepted\":"<<(submitted?"true":"false")<<",\"effect_verified\":false,\"cost_raw\":null,\"cooldown_raw\":null,\"before\":"<<json_pair(s)<<'}';return o.str();
 }
@@ -287,6 +363,15 @@ DWORD WINAPI initialize(void*){
        !pin(0x1d13e39,"488b86b005000040886872e993010000488bcfe87f2107ff") ||
        !pin(0x1189f65,"3846720f846e030000488b0e4c8b8188010000488d95c801") ||
        !pin(0x118a2dc,"498bce807e1000744be806d9a7ff488b98880f0000833f00"))return 13;
+    if constexpr (revokes_granted_access) {
+        if (!pin(0x1181d30,"48895c24104c894c242048894c2408574883ec60498bf948") ||
+            !pin(0x31b760,"40534883ec20488d05dbb74a02488bd9488901488d055e") ||
+            !pin(0x11bdc60,"48895c240848896c2410565741564883ec40498bd8488bea") ||
+            !pin(0x11cadd0,"48895c24084889742410574883ec20488bd94883c114e8") ||
+            !pin(0x1d13e13,"4983c014bac82f0000488bcfe8bc2307ff4c8b86b00500") ||
+            !pin(0xd7aac0,"486381dc0000004533c985c07e294c8b99d00000004c8b") ||
+            !pin(0x118a371,"e84a07bfff4885c07408488bc8e87d77bfff4584ff0f84")) return 13;
+    }
     return add(IRON_MILITARY_ACCESS_REVOKE_OPERATION,callback);
 }
 }

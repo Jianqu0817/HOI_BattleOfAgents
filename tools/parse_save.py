@@ -249,8 +249,68 @@ def project_public_wars(country, relations):
     return output
 
 
-def parse_public_diplomacy(st, country, wanted):
-    """Read only active relations which can contain a selected country's shared war."""
+def project_public_subjects(country, relations):
+    """Project only normal bilateral subject records; the save stores their direction."""
+    if not isinstance(relations, dict):
+        return []
+    result = []
+    for other, record in relations.items():
+        puppet = record.get("puppet") if isinstance(record, dict) else None
+        if not puppet:
+            continue
+        for item in puppet if isinstance(puppet, list) else [puppet]:
+            if not isinstance(item, dict):
+                return [None]
+            overlord, subject, level = (item.get(key) for key in ("first", "second", "autonomy_state"))
+            if (not all(isinstance(tag, str) and re.fullmatch(r"[A-Z][A-Z0-9]{2}", tag)
+                        for tag in (overlord, subject)) or overlord == subject
+                    or {overlord, subject} != {country, other} or not isinstance(level, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_]+", level)):
+                return [None]
+            result.append({"overlord": overlord, "subject": subject, "relationship_recorded_level": level,
+                           "since": item.get("start_date") if isinstance(item.get("start_date"), str) else None})
+    return result
+
+
+_CAPITULATION_FIELDS = {"capitulated", "capitulated_date"}
+
+
+def _public_capitulation(diplomacy):
+    if not isinstance(diplomacy, dict):
+        return None
+    marker, date = diplomacy.get("capitulated", False), diplomacy.get("capitulated_date")
+    if marker is True and isinstance(date, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", date):
+        return {"capitulated": True, "since": date}
+    if marker is False and "capitulated_date" not in diplomacy:
+        return {"capitulated": False, "since": None}
+    return None
+
+
+def _autonomy_key(value):
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_]+", value) else None
+
+
+def parse_current_autonomy_level(st):
+    """Skip foreign progress, reasons, effect histories and next/previous targets."""
+    st.next()
+    found, level = False, None
+    while st.type is not None and st.type != "}":
+        key = st.val
+        st.next()
+        if st.type == "=":
+            st.next()
+        if key == "current_state":
+            level = _autonomy_key(st.val) if not found and st.type in ("str", "word") else None
+            found = True
+        skip_value(st)
+    if st.type == "}":
+        st.next()
+    return level
+
+
+def parse_public_diplomacy(st, country, wanted, capitulation_fields=None, *,
+                           public_subjects=None, autonomy_levels=None):
+    """Read only active relations involving one of the selected countries."""
     output = []
     st.next()
     while st.type is not None and st.type != "}":
@@ -258,6 +318,21 @@ def parse_public_diplomacy(st, country, wanted):
         st.next()
         if st.type == "=":
             st.next()
+        if capitulation_fields is not None and key in _CAPITULATION_FIELDS:
+            if key in capitulation_fields:
+                capitulation_fields[key] = []  # Do not confuse ambiguity with a missing field.
+                skip_value(st)
+            elif st.type in ("str", "word"):
+                capitulation_fields[key] = st.val if st.type == "str" else conv(st.val)
+                st.next()
+            else:
+                capitulation_fields[key] = None
+                skip_value(st)
+            continue
+        if key == "autonomy_state" and st.type == "{" and autonomy_levels is not None:
+            level = parse_current_autonomy_level(st)
+            autonomy_levels[country] = None if country in autonomy_levels else level
+            continue
         if key != "active_relations" or st.type != "{":
             skip_value(st)
             continue
@@ -270,6 +345,8 @@ def parse_public_diplomacy(st, country, wanted):
             if other in wanted and st.type == "{":
                 relation = parse_block(st, SKIP_KEYS)
                 output.extend(project_public_wars(country, {other: relation}))
+                if public_subjects is not None:
+                    public_subjects.extend(project_public_subjects(country, {other: relation}))
             else:
                 skip_value(st)
         if st.type == "}":
@@ -279,7 +356,8 @@ def parse_public_diplomacy(st, country, wanted):
     return output
 
 
-def parse_unselected_country_wars(st, country, wanted):
+def parse_unselected_country_wars(st, country, wanted, capitulations=None, *,
+                                  public_subjects=None, autonomy_levels=None):
     """Skip foreign units, economics and goals; only temporarily inspect relevant relations."""
     output = []
     st.next()
@@ -289,7 +367,11 @@ def parse_unselected_country_wars(st, country, wanted):
         if st.type == "=":
             st.next()
         if key == "diplomacy" and st.type == "{":
-            output.extend(parse_public_diplomacy(st, country, wanted))
+            fields = {} if capitulations is not None else None
+            output.extend(parse_public_diplomacy(st, country, wanted, fields, public_subjects=public_subjects,
+                                                 autonomy_levels=autonomy_levels))
+            if fields is not None:
+                capitulations[country] = None if country in capitulations else _public_capitulation(fields)
         else:
             skip_value(st)
     if st.type == "}":
@@ -297,9 +379,10 @@ def parse_unselected_country_wars(st, country, wanted):
     return output
 
 
-def parse_top_countries(st, wanted, public_wars=None):
+def parse_top_countries(st, wanted, public_wars=None, capitulation_tags=(), capitulations=None, *,
+                        public_subjects=None, autonomy_levels=None):
     """countries 块: 只完整解析 wanted 集合里的 tag，其余整块跳过。"""
-    out = {}
+    out, seen_targets = {}, set()
     st.next()  # '{'
     while True:
         t, v = st.type, st.val
@@ -312,14 +395,28 @@ def parse_top_countries(st, wanted, public_wars=None):
             if st.type == "=":
                 st.next()
             if st.type == "{":
+                if tag in capitulation_tags:
+                    if tag in seen_targets:
+                        raise ValueError("Duplicate capitulation target country: " + tag)
+                    seen_targets.add(tag)
                 if tag in wanted:
                     if tag in out:
                         raise ValueError("Duplicate country tag in countries block: " + tag)
                     out[tag] = parse_block(st, SKIP_KEYS)
+                    relations = out[tag].get("diplomacy", {}).get("active_relations", {})
                     if public_wars is not None:
-                        public_wars.extend(project_public_wars(tag, out[tag].get("diplomacy", {}).get("active_relations", {})))
+                        public_wars.extend(project_public_wars(tag, relations))
+                    if public_subjects is not None:
+                        public_subjects.extend(project_public_subjects(tag, relations))
+                        autonomy = out[tag].get("diplomacy", {}).get("autonomy_state")
+                        if isinstance(autonomy, dict):
+                            autonomy_levels[tag] = _autonomy_key(autonomy.get("current_state"))
+                    if tag in capitulation_tags:
+                        capitulations[tag] = _public_capitulation(out[tag].get("diplomacy"))
                 elif public_wars is not None:
-                    public_wars.extend(parse_unselected_country_wars(st, tag, wanted))
+                    public_wars.extend(parse_unselected_country_wars(st, tag, wanted,
+                        capitulations if tag in capitulation_tags else None, public_subjects=public_subjects,
+                        autonomy_levels=autonomy_levels))
                 else:
                     skip_value(st)
         else:
@@ -327,9 +424,12 @@ def parse_top_countries(st, wanted, public_wars=None):
     return out
 
 
-def parse_top_states(st):
-    """states 块: 每个州跳过 province/history，保留 owner、victory_points 等小字段。"""
+def parse_top_states(st, *, resistance_viewers=()):
+    """读取州摘要，只为所选控制国保留该州抵抗和顺从记录。"""
     out = {}
+    skip = SKIP_KEYS | {"demographics"}
+    if not resistance_viewers:
+        skip.add("resistance")
     st.next()
     while True:
         t, v = st.type, st.val
@@ -344,28 +444,39 @@ def parse_top_states(st):
             if st.type == "{":
                 if sid in out:
                     raise ValueError("Duplicate state id in states block: " + sid)
-                out[sid] = parse_block(st, SKIP_KEYS | {"demographics", "resistance"})
+                row = parse_block(st, skip)
+                controller = row.get("controller", row.get("owner"))
+                if not isinstance(controller, str) or controller not in resistance_viewers:
+                    row.pop("resistance", None)
+                out[sid] = row
         else:
             st.next()
     return out
 
 
-def load_save(path, wanted_tags, *, country_systems=False, logistics=False):
+def load_save(path, wanted_tags, *, country_systems=False, logistics=False,
+              capitulation_tags=(), peace_conferences=False):
     if type(country_systems) is not bool:
         raise ValueError('country_systems must be boolean')
     if type(logistics) is not bool:
         raise ValueError('logistics must be boolean')
+    if type(peace_conferences) is not bool:
+        raise ValueError('peace_conferences must be boolean')
     tokens = tokenize_file(path)
     try:
-        return _load_save_stream(TokStream(tokens), wanted_tags, country_systems=country_systems, logistics=logistics)
+        return _load_save_stream(TokStream(tokens), wanted_tags, country_systems=country_systems, logistics=logistics,
+                                 capitulation_tags=frozenset(capitulation_tags), peace_conferences=peace_conferences)
     finally:
         tokens.close()
 
 
-def _load_save_stream(stream, wanted_tags, *, country_systems=False, logistics=False):
+def _load_save_stream(stream, wanted_tags, *, country_systems=False, logistics=False,
+                      capitulation_tags=(), peace_conferences=False):
     _skip_header(stream)
     save = {}
-    public_wars = []
+    public_wars, capitulations = [], {}
+    public_subjects = [] if country_systems else None
+    autonomy_levels = {} if country_systems and wanted_tags else None
     while stream.type is not None:
         t, v = stream.type, stream.val
         if t in ("word", "str"):
@@ -375,9 +486,13 @@ def _load_save_stream(stream, wanted_tags, *, country_systems=False, logistics=F
                 stream.next()
             if stream.type == "{":
                 if key == "countries":
-                    save["countries"] = parse_top_countries(stream, wanted_tags, public_wars)
+                    if "countries" in save:
+                        raise ValueError("Duplicate top-level key: countries")
+                    save["countries"] = parse_top_countries(stream, wanted_tags, public_wars, capitulation_tags,
+                                                            capitulations, public_subjects=public_subjects,
+                                                            autonomy_levels=autonomy_levels)
                 elif key == "states":
-                    save["states"] = parse_top_states(stream)
+                    save["states"] = parse_top_states(stream, resistance_viewers=wanted_tags if country_systems else ())
                 elif key == "faction":
                     save[key] = parse_block(stream, SKIP_KEYS)
                     save.setdefault("public_factions", []).append(save[key])
@@ -403,10 +518,11 @@ def _load_save_stream(stream, wanted_tags, *, country_systems=False, logistics=F
                         save[key] = raw
                     else:
                         save.setdefault(key, []).append(raw)
-                elif key in TOP_KEEP:
+                elif key in TOP_KEEP or (key == "peace_conference" and peace_conferences):
                     if key in save:
                         raise ValueError("Duplicate top-level key: " + key)
-                    save[key] = parse_block(stream, SKIP_KEYS)
+                    skip = SKIP_KEYS - {"history"} if key == "peace_conference" else SKIP_KEYS
+                    save[key] = parse_block(stream, skip)
                 else:
                     skip_value(stream)
             elif stream.type in ("str", "word"):
@@ -423,6 +539,18 @@ def _load_save_stream(stream, wanted_tags, *, country_systems=False, logistics=F
             raise ValueError("Conflicting public war records for " + " / ".join(pair))
         pairs[pair] = war
     save["public_wars"] = [pairs[pair] for pair in sorted(pairs)]
+    if public_subjects is not None and "countries" in save:
+        subjects = {}
+        for relation in public_subjects:
+            if relation is None or (relation["subject"] in subjects and subjects[relation["subject"]] != relation):
+                save["public_subjects"] = None
+                break
+            subjects[relation["subject"]] = relation
+        else:
+            save["public_subjects"] = [{**subjects[subject], "level": autonomy_levels.get(subject)}
+                                       for subject in sorted(subjects)]
+    if capitulation_tags:
+        save["public_capitulations"] = {tag: capitulations.get(tag) for tag in sorted(capitulation_tags)}
     if logistics:
         save["logistics_requested"] = True
     return save

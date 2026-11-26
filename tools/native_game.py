@@ -11,13 +11,35 @@ from native_rpc import process_creation_time, request
 import native_production_actions as lifecycle
 import native_production_backend as production_backend
 import native_production_active_naval_actions as active_naval
+import native_occupation_actions as occupation
+import native_garrison_support_actions as support
+import native_conditional_peace_actions as surrender
+import native_military_access_revoke_actions as access_revoke
+import native_military_access_granted_revoke as granted_revoke
+import native_diplomatic_guarantee_revoke as guarantee
+import native_diplomatic_guarantee_create as guarantee_create
+import native_diplomatic_improve_relations as improve_relations
+
+
+BILATERAL_MODULES = {domain.MODULE: domain for domain in (support, surrender)}
+BILATERAL_ACTIONS = {kind: domain for domain in BILATERAL_MODULES.values() for kind in domain.FIELDS}
+BILATERAL_SENDS = frozenset(domain.SEND for domain in BILATERAL_MODULES.values())
+ACCESS_CANCELLATION = {domain.KIND: domain for domain in (access_revoke, granted_revoke, guarantee)}
+DIPLOMATIC_RELATION_ACTIONS = {**ACCESS_CANCELLATION,
+                              **dict.fromkeys(improve_relations.KINDS, improve_relations),
+                              guarantee_create.KIND: guarantee_create}
 
 
 MANAGEMENT_MODULES = {"research_focus": "native_research_focus_v2", "production": "native_production_v1", "politics": "native_politics_v2",
                       "construction": "native_construction_v2", "decisions": "native_decisions_v5",
                       "progression": "native_progression_v4", "construction_add": "native_construction_add_v5",
-                      "research_replace": "native_research_replace_v2", lifecycle.MODULE: lifecycle.OPERATION, active_naval.MODULE:active_naval.OPERATION}
+                      "research_replace": "native_research_replace_v2", lifecycle.MODULE: lifecycle.OPERATION, active_naval.MODULE:active_naval.OPERATION,
+                      occupation.MODULE: occupation.OPERATION,
+                      **{name: domain.OPERATION for name, domain in BILATERAL_MODULES.items()}}
 MANAGEMENT_FIELDS = {
+    **occupation.FIELDS,
+    **support.FIELDS,
+    **surrender.FIELDS,
     **lifecycle.FIELDS,
     **active_naval.FIELDS,
     "research.select": {"slot_id", "expected_technology", "technology", "expected_date"},
@@ -53,6 +75,11 @@ def management_ready(module, status):
 
 
 def management_action_ready(kind, status):
+    if kind in occupation.FIELDS:
+        return management_ready(occupation.MODULE, status) and status.get(occupation.FEATURES[kind]) is True
+    if domain := BILATERAL_ACTIONS.get(kind):
+        feature = "post" if kind == domain.SEND else domain.VERBS[kind]
+        return management_ready(domain.MODULE, status) and status.get(feature) is True
     if kind in active_naval.FIELDS:return management_ready(active_naval.MODULE,status) and status.get(active_naval.FEATURES[kind])is True
     if kind in lifecycle.FIELDS:
         return management_ready(lifecycle.MODULE, status) and status.get(lifecycle.FEATURES[kind]) is True
@@ -64,6 +91,8 @@ def management_action_ready(kind, status):
 
 
 def management_resources(kind, args):
+    if kind in occupation.FIELDS: return occupation.resources(kind, args)
+    if domain := BILATERAL_ACTIONS.get(kind): return domain.resources(kind, args)
     if kind in active_naval.FIELDS:return [("production.lifecycle",None)]
     if kind in lifecycle.FIELDS: return [('production.lifecycle', None)]
     if kind == 'construction.enqueue_state': return [('construction.enqueue', None)]
@@ -138,6 +167,8 @@ def construction_target_amount(state, args):
 
 
 def management_payload(tag, kind, args, *, build=False, production_adapter=lifecycle):
+    if kind in occupation.FIELDS: return occupation.payload(tag, kind, args, build=build)
+    if domain := BILATERAL_ACTIONS.get(kind): return domain.payload(tag, kind, args, build=build)
     if kind in active_naval.FIELDS:return active_naval.payload(tag,kind,args,build=build)
     if kind in lifecycle.FIELDS: return production_adapter.payload(tag, kind, args, build=build)
     if kind not in MANAGEMENT_FIELDS or set(args) != MANAGEMENT_FIELDS[kind]:
@@ -194,6 +225,30 @@ def management_payload(tag, kind, args, *, build=False, production_adapter=lifec
     return MANAGEMENT_MODULES[management_module(kind)], payload
 
 
+def acknowledged_submission(game, operation, payload, request_id, action):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", request_id):
+        raise ValueError("Invalid request ID")
+    original = Path(game.journal) / (request_id + ".json")
+    if not original.exists():
+        return False
+    previous = json.loads(original.read_text(encoding="utf-8"))
+    expected = {"pid": game.pid, "creation_time": game.creation_time, "operation": operation,
+                "payload": payload, "request_id": request_id}
+    if previous["intent"] != expected:
+        raise ValueError("Request ID belongs to another intent")
+    if previous.get("status") != "received" or "receipt" not in previous:
+        raise RuntimeError(f"Original {action} outcome is unknown; no automatic repost")
+    return True
+
+
+class NativeResultRejected(RuntimeError):
+    """A registered handler replied with a typed rejection, not a transport failure."""
+
+    def __init__(self, receipt):
+        self.receipt = receipt
+        super().__init__(json.dumps(receipt, ensure_ascii=False))
+
+
 class NativeGame:
     ARMY_STOP_LIMIT = 64
 
@@ -204,7 +259,7 @@ class NativeGame:
         self.journal = Path(journal)
         self.creation_time = process_creation_time(pid)
 
-    def call(self, op: str, payload: str = "", *, request_id: str) -> dict:
+    def call(self, op: str, payload: str = "", *, request_id: str, allow_pending_replay: bool = True) -> dict:
         """Persist intent before dispatch, and retain receipt for reconciliation."""
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", request_id):
             raise ValueError("invalid request ID")
@@ -220,6 +275,8 @@ class NativeGame:
                 raise ValueError("request ID already has a different intent")
             if "receipt" in record:
                 return self._result(record["receipt"])
+            if not allow_pending_replay:
+                raise RuntimeError("Original native outcome is unknown; no automatic repost")
         else:
             # Exclusive creation prevents overwriting another pending submission.
             with path.open("x", encoding="utf-8") as stream:
@@ -242,7 +299,7 @@ class NativeGame:
             raise RuntimeError(json.dumps(receipt, ensure_ascii=False))
         result = receipt["result"]
         if isinstance(result, dict) and result.get("ok") is False:
-            raise RuntimeError(json.dumps(receipt, ensure_ascii=False))
+            raise NativeResultRejected(receipt)
         return result
 
     def status(self, *, request_id: str) -> dict:
@@ -519,11 +576,23 @@ class NativeGame:
         return self.call(MANAGEMENT_MODULES[module], "status", request_id=request_id)
 
     def management_state(self, module: str, country: str, *, request_id: str) -> dict:
+        if module == occupation.MODULE:
+            control = self.country_status(country, request_id=request_id + ".control")["state"]
+            return occupation.collect(country, control, [], None,
+                                      lambda wire: self.call(occupation.OPERATION, wire, request_id=request_id))
         verb = 'line_targets' if module == 'construction_add' else ("inspect" if module in {"research_focus", "progression", "research_replace"} else "list")
         result = self.call(MANAGEMENT_MODULES[module], f"{verb} {self._country(country)}", request_id=request_id)
         if module == lifecycle.MODULE:
             result['catalog'] = self.call(lifecycle.OPERATION, 'models ' + self._country(country), request_id=request_id + '.models')
         return result
+
+    def garrison_support_state(self, country: str, peers: list[str], *, request_id: str) -> dict:
+        support.validate_scope({country: peers}, [country])
+        control = self.country_status(country, request_id=request_id + ".own")["state"]
+        return support.collect(country, control, peers,
+            lambda peer: self.country_status(peer, request_id=request_id + ".peer." + peer)["state"],
+            lambda wire: self.call(support.OPERATION, wire, request_id=request_id + "." + wire.split()[0] + "." + wire.split()[-1]),
+            {"pid": self.pid, "creation_time": self.creation_time})["snapshot"]
 
     def management_action(self, country: str, kind: str, args: dict, *, request_id: str,
                           construct_only: bool = False, enable_management_actions: bool = False) -> dict:
@@ -532,6 +601,27 @@ class NativeGame:
         op, payload = management_payload(self._country(country), kind, args, build=construct_only)
         capability = self.management_status(management_module(kind), request_id=request_id + ".cap")
         if not management_action_ready(kind, capability): raise RuntimeError("management backend is not live ready for this action")
+        if domain := BILATERAL_ACTIONS.get(kind):
+            domain.check_process(self, args)
+            reads = {key: self.call(op, wire, request_id=request_id + "." + key)
+                     for key, wire in domain.read_wires(country, kind, args, args["expected_date"], before=True)}
+            if not domain.baseline(kind, args, reads):
+                raise RuntimeError(f"{domain.MODULE} order disagrees with the current own observation")
+            result = self.call(op, payload, request_id=request_id, allow_pending_replay=construct_only)
+            if not domain.matches_receipt(kind, args, result, posted=not construct_only):
+                raise RuntimeError(f"{domain.MODULE} receipt differs from the sealed action; inspect the original journal")
+            return result
+        if kind in occupation.FIELDS:
+            control = self.country_status(country, request_id=request_id + ".control")["state"]
+            subject = occupation.subjects.action_scope(kind, args) if kind in occupation.subjects.FIELDS else None
+            targets = None if subject is not None else [args["target"]] if args.get("target") is not None else []
+            snapshot = occupation.collect(country, control, targets,
+                lambda tag: self.country_status(tag, request_id=request_id + ".target")["state"],
+                lambda wire: self.call(op, wire, request_id=request_id + "." + wire.replace(" ", ".").split(".")[0]),
+                kind=kind, subject_scope=subject, features=capability if subject is not None else None)
+            if not occupation.baseline(kind, args, snapshot["snapshot"]):
+                raise RuntimeError("Occupation command disagrees with the currently controlled government")
+            return self.call(op, payload, request_id=request_id, allow_pending_replay=construct_only)
         return self.call(op, payload, request_id=request_id)
 
     @staticmethod

@@ -74,10 +74,12 @@ def _public_events(rows):
         kind, source = row.get("kind"), row.get("source", {}).get("kind")
         facts = row.get("facts") or {}
         selected = None
-        if source == "native_world_diff" and kind == "war_started":
+        if source == "native_world_diff" and kind in {"war_started", "war_ended"}:
             tags = facts.get("countries", [])
             if isinstance(tags, list) and len(tags) == 2 and all(_tag(tag) for tag in tags):
-                selected = {"countries": tags, "start_date": facts.get("start_date")}
+                selected = {"countries": tags}
+                if kind == "war_started":
+                    selected["start_date"] = facts.get("start_date")
         elif source == "native_world_diff" and kind == "province_control_changed":
             if type(facts.get("province_id")) is int and all(_tag(facts.get(k)) for k in ("before_controller", "after_controller")):
                 selected = {k: facts[k] for k in ("province_id", "before_controller", "after_controller")}

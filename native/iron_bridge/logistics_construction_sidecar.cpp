@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -214,9 +215,11 @@ bool native_targets(void*, const iron::ConstructionSnapshot& snapshot,
     return true;
 }
 
-bool native_add(void*, const iron::ConstructionSnapshot& snapshot,
-                const iron::ConstructionAddRequest& request, bool post,
-                iron::ConstructionAddResult& out) {
+bool native_add_guarded(const iron::ConstructionSnapshot& snapshot,
+                        const iron::ConstructionAddRequest& request, bool post,
+                        iron::ConstructionAddResult& out,
+                        const std::function<bool()>& unchanged,
+                        std::string_view expected_script_key = {}) {
     out.before_target_amount_raw = request.expected_target_amount_raw;
     auto reject = [&out](const char* reason) { out.error = reason; return true; };
     std::uintptr_t game_state{}, table{}, country{}, country_vtable{}, database{}, database_vtable{};
@@ -253,6 +256,14 @@ bool native_add(void*, const iron::ConstructionSnapshot& snapshot,
         building_template = candidate;
     }
     if (!building_template) return reject("building type id is not present in CBuildingDatabase");
+    if (!expected_script_key.empty()) {
+        using DefinitionName = const void* (__fastcall*)(void*);
+        const auto name = reinterpret_cast<std::uintptr_t>(
+            reinterpret_cast<DefinitionName>(image + 0x2541070)(reinterpret_cast<void*>(building_template)));
+        std::string actual_key;
+        if (!name || !native_text(name, actual_key) || actual_key != expected_script_key)
+            return reject("runtime building template script key differs");
+    }
 
     // Use the same normal province-reference factory as UI helper 1204e40.
     std::uintptr_t province_data{}, province_address{}, state_address{}, province_vtable{};
@@ -327,6 +338,10 @@ bool native_add(void*, const iron::ConstructionSnapshot& snapshot,
     out.can_execute = reinterpret_cast<CanExecute>(image + 0x11ecdb0)(command, nullptr);
     using Destroy = void* (__fastcall*)(void*, unsigned);
     const auto destroy = reinterpret_cast<Destroy>(image + 0xe22120);
+    if (unchanged && !unchanged()) {
+        destroy(command, 1);
+        return reject("complete queue or province ownership changed during Can");
+    }
     if (!post || !out.can_execute || !out.target_identity_verified) {
         if (!out.can_execute) out.error = "engine CanExecute rejected province/building target";
         destroy(command, 1);
@@ -385,6 +400,12 @@ bool native_add(void*, const iron::ConstructionSnapshot& snapshot,
     out.posted = true;
     out.queue_accepted = reinterpret_cast<Post>(image + 0x22c4250)(queue, command, 0);
     return true;
+}
+
+bool native_add(void*, const iron::ConstructionSnapshot& snapshot,
+                const iron::ConstructionAddRequest& request, bool post,
+                iron::ConstructionAddResult& out) {
+    return native_add_guarded(snapshot, request, post, out, {});
 }
 
 const char* __cdecl callback(std::uintptr_t base, const char* payload) {

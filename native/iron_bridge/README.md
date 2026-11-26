@@ -221,6 +221,27 @@ unload or overwrite an already-loaded DLL.
 
 Use `tools/native_campaign.py` for campaign execution. The legacy desktop executor has been removed.
 
+### Map modes with the full HUD
+
+Build with `build-map-view.ps1`, then load `iron_map_view_v1.dll` into the
+verified private session. Use `tools/native_view.py map_status` to read the
+current mode, controller and paused hour. Use `map_mode default supply DATE COUNTRY`
+with those exact values; the CLI requires a fresh readback after the engine request.
+
+A native-rendered London sample shows the supply rails, hubs and routes appearing
+while the date, division counters and army composition remain visible.
+[Default frame](../../runs/api_completion_20261126/recording_view/stock_frame_probe/london_default.json) ·
+[Supply frame](../../runs/api_completion_20261126/recording_view/stock_frame_probe/london_supply.json).
+To remove tooltips while keeping the HUD, use the existing recording option
+`--suppress-tooltips`. Selective HUD layer hiding is not available.
+
+For the owned province panel, build `build-map-view.ps1 -ProvincePanel` and load
+`iron_map_view_v2.dll`. Read `province_panel_status`, then call
+`show_province OLD_OR_DASH NEW DATE_RAW COUNTRY_INDEX` on the paused default map.
+The native report reads the actual province and state in the opened panel.
+It does not move the camera or hide the HUD. The Padua sample verified that panel
+and the troops/date in one [stock-rendered frame](../../runs/api_completion_20261126/event_deadline_scope/reload_news/userdata/Screenshots/hoi4_2.png).
+
 ## Native advisor lifecycle
 
 Build `build-advisors-v9.ps1` and load the new `iron_advisors_v9.dll` without replacing an already-loaded DLL. `native_advisors_v9` exposes runtime-role list/quote and guarded normal Add/Replace/Remove. Campaign use requires explicit `native_advisors=true`; the pure shared adapter is `tools/native_advisor_actions.py`. Complete PP and signed CP allocation/cap-clamp semantics, the empty-effect/resource-neutral-trait scope, GER non-role token fix and separate effect evidence are documented in [ADVISORS_V9.md](ADVISORS_V9.md).

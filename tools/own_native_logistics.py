@@ -10,7 +10,98 @@ def _bound(raw, schema, country, date_raw):
         raise ValueError('Native logistics record country/date/schema mismatch')
 
 
-def native_logistics_collections(country, date_raw, *, supply_flows=None, equipment_needs=None, model_labels=None):
+HUB_OPERATION = 'native_supply_hub_v1'
+HUB_TARGETS = 'supply_hubs'
+HUB_INPUT = 'native_supply_hubs'
+HUB_COLLECTION = 'logistics_native_supply_hubs'
+AVAILABILITY_OPERATION = 'native_supply_availability_v1'
+AVAILABILITY_TARGETS = 'supply_availability'
+AVAILABILITY_INPUT = 'native_supply_availability'
+AVAILABILITY_COLLECTION = 'logistics_native_supply_availability'
+SUPPLY_SCALE = 100_000
+
+
+def supply_hub_rows(records, country, date_raw, *, expected_provinces=None):
+    """Keep the engine's capital-connection value distinct from local supply."""
+    if not isinstance(records, list) or len(records) > 16:
+        raise ValueError('Expected bounded own supply hub records')
+    rows = []
+    seen = set()
+    for raw in records:
+        _bound(raw, 'iron.native-own-supply-hub.v1', country, date_raw)
+        province = raw.get('province_id')
+        if (type(province) is not int or province <= 0 or province in seen or 'hub' not in raw
+                or raw.get('source') != 'normal_supply_hub_tooltip_0x16d6050'):
+            raise ValueError('Invalid or duplicate native hub province')
+        seen.add(province)
+        hub = raw['hub']
+        row = {'id': province, 'province_id': province, 'country': country, 'date_raw': date_raw,
+               'source': raw['source'], 'hub': None}
+        if hub is not None:
+            if not isinstance(hub, dict):
+                raise ValueError('Invalid native hub')
+            kind, status = hub.get('kind'), hub.get('connection')
+            capital_id, capital = hub.get('capital_province_id'), hub.get('capital_capacity_raw')
+            connection, edges = hub.get('connection_supply_raw'), hub.get('bottlenecks')
+            if (kind not in ('rail_hub', 'naval_base') or status not in ('capital', 'connected', 'disconnected')
+                    or type(capital_id) is not int or capital_id <= 0 or type(capital) is not int or capital < 0
+                    or (status == 'capital') != (province == capital_id)):
+                raise ValueError('Invalid native hub or capital identity')
+            if status == 'disconnected':
+                if connection is not None or edges is not None:
+                    raise ValueError('Disconnected native hub has route values')
+            elif (type(connection) is not int or connection < 0 or not isinstance(edges, list)
+                  or len(edges) > 300 or (status == 'capital' and (connection != capital or edges))):
+                raise ValueError('Invalid native hub connection')
+            details = []
+            for edge in edges or ():
+                if not isinstance(edge, dict) or edge.get('kind') not in ('railway', 'river', 'naval'):
+                    raise ValueError('Invalid native hub bottleneck category')
+                src, dst, cap = (edge.get(k) for k in ('from_province_id', 'to_province_id', 'capacity_raw'))
+                if (any(type(p) is not int or not 0 < p <= 65535 for p in (src, dst))
+                        or type(cap) is not int or cap < 0 or cap > capital
+                        or (details and cap != details[0]['capacity_raw'])):
+                    raise ValueError('Invalid native hub bottleneck edge')
+                details.append({'kind': edge['kind'], 'from_province_id': src, 'to_province_id': dst,
+                                'capacity_raw': cap, 'capacity': cap / SUPPLY_SCALE})
+            row['hub'] = {'kind': kind, 'connection': status, 'capital_province_id': capital_id,
+                          'capital_capacity_raw': capital, 'capital_capacity': capital / SUPPLY_SCALE,
+                          'connection_supply_raw': connection,
+                          'connection_supply': None if connection is None else connection / SUPPLY_SCALE,
+                          'bottlenecks': details if edges is not None else None}
+        rows.append(row)
+    if expected_provinces is not None and [row['province_id'] for row in rows] != expected_provinces:
+        raise ValueError('Native hub receipt differs from its requested provinces')
+    return rows
+
+
+def supply_availability_rows(records, country, date_raw, *, expected_provinces=None):
+    if not isinstance(records, list) or len(records) > 16:
+        raise ValueError('Expected bounded own province supply availability records')
+    rows, seen = [], set()
+    raw_fields = ('state_local_raw', 'province_local_node_raw', 'eligible_hub_flow_raw',
+                  'hub_flow_deduction_raw', 'remaining_raw')
+    for raw in records:
+        _bound(raw, 'iron.native-own-supply-availability.v1', country, date_raw)
+        province = raw.get('province_id')
+        if (type(province) is not int or province <= 0 or province in seen
+                or raw.get('source') != 'normal_supply_province_tooltip_0x16d4a60'
+                or any(type(raw.get(key)) is not int for key in raw_fields)):
+            raise ValueError('Invalid or duplicate native province supply availability')
+        state, local, flow, deducted, remaining = (raw[key] for key in raw_fields)
+        if remaining != state + local + max(flow - deducted, 0):
+            raise ValueError('Province supply availability does not reconcile to its inputs')
+        seen.add(province)
+        rows.append({'id': province, 'province_id': province, 'country': country, 'date_raw': date_raw,
+                     'source': raw['source'], 'scope': 'own_controlled_province_played_viewer_eligible_sources',
+                     **{key: raw[key] for key in raw_fields}, 'remaining': remaining / SUPPLY_SCALE})
+    if expected_provinces is not None and [row['province_id'] for row in rows] != expected_provinces:
+        raise ValueError('Native supply availability differs from its requested provinces')
+    return rows
+
+
+def native_logistics_collections(country, date_raw, *, supply_flows=None, supply_hubs=None,
+                                 supply_availability=None, equipment_needs=None, model_labels=None):
     result = {}
     if supply_flows is not None:
         rows=[];seen=set()
@@ -35,6 +126,10 @@ def native_logistics_collections(country, date_raw, *, supply_flows=None, equipm
                          'metric_unit':'engine_fixed_point_raw', 'allied_sources_included':False,
                          'source':raw.get('source'),'route_capacity':None,'route_bottleneck':None})
         result['native_supply_flows']=rows
+    if supply_hubs is not None:
+        result[HUB_INPUT] = supply_hub_rows(supply_hubs, country, date_raw)
+    if supply_availability is not None:
+        result[AVAILABILITY_INPUT] = supply_availability_rows(supply_availability, country, date_raw)
     if equipment_needs is not None:
         rows=[];seen=set()
         for raw in equipment_needs:

@@ -4,6 +4,11 @@ No game client, save selection, or model transport lives here. Unknown stays Non
 """
 import argparse
 import native_military_access_revoke_actions as access_revoke
+import native_military_access_granted_revoke as granted_revoke
+import native_diplomatic_guarantee_revoke as guarantee
+import native_diplomatic_guarantee_create as guarantee_create
+import native_diplomatic_improve_relations as improve_relations
+import own_railway_topology as railway
 import native_justification_actions as justification
 import copy
 import native_division_template_actions as templates
@@ -34,7 +39,7 @@ def native_snapshot_date(snapshot):
     return values[0]if values else None
 
 
-def information_from_parsed(parsed, country, *, matched_ids=None, previous=None, native_snapshot=None, unit_requirements=None, tactics_native=None, tactic_names=None, railway_neighbors_native=None, native_supply_flows=None, native_equipment_needs=None, native_model_labels=None, battle_information_native=None, battle_unit_modifiers_native=None, country_intelligence_native=None, native_world=None):
+def information_from_parsed(parsed, country, *, matched_ids=None, previous=None, native_snapshot=None, unit_requirements=None, tactics_native=None, tactic_names=None, railway_neighbors_native=None, native_supply_flows=None, native_supply_hubs=None, native_supply_availability=None, native_equipment_needs=None, native_model_labels=None, battle_information_native=None, battle_unit_modifiers_native=None, country_intelligence_native=None, native_world=None, air_superiority_native=None, division_equipment_native=None, visible_land_contacts_native=None, own_railway_topology_native=None):
     expected_native_date=native_snapshot_date(native_snapshot)
     if native_snapshot is not None and native_snapshot.get('date') != parsed.get('date'):
         raise ValueError('Information save date does not match native snapshot')
@@ -115,23 +120,53 @@ def information_from_parsed(parsed, country, *, matched_ids=None, previous=None,
     if battle_unit_modifiers_native is not None:
         from own_battle_unit_modifiers import modifier_rows
         result['native_battle_unit_modifiers'] = modifier_rows(battle_unit_modifiers_native, country, expected_native_date)
+    if division_equipment_native is not None:
+        from native_division_equipment import COLLECTION, project
+        result[COLLECTION] = project(division_equipment_native, country, expected_native_date, own, owned)
+        if any(row['availability'] == 'available' for row in result[COLLECTION]):
+            result['unavailable'] = ['equipment_deficits_outside_selected_owned_divisions'
+                                     if name == 'equipment_template_deficits' else name
+                                     for name in result['unavailable']]
+    if air_superiority_native is not None:
+        from native_air_superiority import COLLECTION, project
+        result[COLLECTION] = project(air_superiority_native, country, expected_native_date)
     if country_intelligence_native is not None:
         from country_intelligence import intelligence_rows
         result['native_country_intelligence'] = intelligence_rows(country_intelligence_native, country, expected_native_date)
         result['unavailable'] = [name for name in result['unavailable'] if name != 'enemy_visibility']
         result['unavailable'].append('enemy_unit_contacts_and_exact_foreign_force_state')
+    if visible_land_contacts_native is not None:
+        import native_visible_contacts as contacts
+        result[contacts.COLLECTION] = contacts.project(visible_land_contacts_native, country, expected_native_date,
+                                                       previous=previous)
+        result['unavailable'] = [name for name in result['unavailable']
+                                 if name not in ('enemy_visibility', 'enemy_unit_contacts_and_exact_foreign_force_state')]
+        result['unavailable'].extend(('enemy_contacts_outside_selected_visible_provinces', 'exact_foreign_force_state'))
     if parsed.get('logistics_requested') or 'supply_system_2' in parsed:
         from own_logistics import logistics_from_parsed
         result['logistics'] = logistics_from_parsed(parsed, country, matched_ids=owned, unit_requirements=unit_requirements,
             railway_neighbors_native=railway_neighbors_native, expected_date_raw=expected_native_date, native_world=native_world)
-    if native_supply_flows is not None or native_equipment_needs is not None:
+    if own_railway_topology_native is not None:
+        if 'logistics' not in result:
+            raise ValueError('Own railway topology needs the same-hour logistics save')
+        edges = railway.project(parsed, own_railway_topology_native, country, expected_native_date, native_world=native_world)
+        result['logistics']['query_collections'][railway.TARGETS] = edges
+        result['logistics']['summary'][railway.TARGETS] = len(edges)
+    if any(value is not None for value in (native_supply_flows, native_supply_hubs,
+                                           native_supply_availability, native_equipment_needs)):
         from own_native_logistics import native_logistics_collections
         if 'logistics' not in result:
             raise ValueError('Native logistics supplement requires opted-in logistics context')
         collections = native_logistics_collections(country, expected_native_date,
-            supply_flows=native_supply_flows, equipment_needs=native_equipment_needs, model_labels=native_model_labels)
+            supply_flows=native_supply_flows, supply_hubs=native_supply_hubs,
+            supply_availability=native_supply_availability,
+            equipment_needs=native_equipment_needs, model_labels=native_model_labels)
         result['logistics']['query_collections'].update(collections)
         result['logistics']['summary'].update({key:len(value) for key,value in collections.items()})
+        if native_supply_hubs is not None:
+            result['unavailable'] = ['supply_bottlenecks_outside_selected_hubs'
+                                     if name == 'supply_network_bottlenecks' else name
+                                     for name in result['unavailable']]
     return result
 
 
@@ -160,7 +195,9 @@ def _collections(observed):
             'navy': copy.deepcopy(force.get('task_forces')),
             'economy': ([{'category': 'overview', 'research_slot_count': info['economy'].get('research_slot_count'), 'focus_progress_raw': info['economy'].get('focus_progress_raw')}] + copy.deepcopy(info['economy'].get('production_lines', []))) if 'economy' in info else None,
             'actions': [copy.deepcopy(r) for rows in observed.get('action_options', {}).values() for r in rows]}
-    for collection in ('native_battle_widths', 'native_battle_unit_modifiers', 'native_country_intelligence'):
+    from native_visible_contacts import COLLECTION as VISIBLE_CONTACTS
+    for collection in ('native_battle_widths', 'native_battle_unit_modifiers', 'native_country_intelligence',
+                       'native_air_superiority', 'native_division_equipment', VISIBLE_CONTACTS):
         if collection not in info:
             continue
         values = info[collection]
@@ -191,10 +228,15 @@ def _collections(observed):
     if logistics is not None:
         if logistics.get('country') != tag or logistics.get('date') != observed['date']:
             raise ValueError('Logistics belongs to another country/date')
+        from own_native_logistics import HUB_INPUT, AVAILABILITY_INPUT
         for name, values in logistics.get('query_collections', {}).items():
             if values is not None and not isinstance(values, list):
                 raise ValueError('Logistics query collection must be a list or unknown')
-            result['logistics_' + name] = [copy.deepcopy(r) for r in values if r.get('country') == tag] if values is not None else None
+            own = [copy.deepcopy(r) for r in values if r.get('country') == tag] if values is not None else None
+            if name in (HUB_INPUT, AVAILABILITY_INPUT, railway.TARGETS) and any(
+                    r.get('date_raw') != observed['date_raw'] for r in own or ()):
+                raise ValueError('Native supply belongs to another frozen date')
+            result['logistics_' + name] = own
     if 'management_native' in observed:
         from management_candidates import native_query_collections
         from native_game import management_snapshot
@@ -231,12 +273,19 @@ def _collections(observed):
     import native_air_navy_actions as sea_air
     for domain_name,d in sea_air.DOMAINS.items():
         if d['block']in observed:
-            result['native_'+domain_name]=sea_air.collections(observed[d['block']],tag,observed['date_raw'])
+            rows=sea_air.collections(observed[d['block']],tag,observed['date_raw'])
+            if isinstance(rows,dict):result.update(rows)
+            else:result['native_'+domain_name]=rows
             if domain_name=='navy_home':result['native_navy_home_ports']=copy.deepcopy(observed[d['block']].get('ports',[]))
             if domain_name=='air_transfer':result['native_air_transfer_bases']=copy.deepcopy(observed[d['block']].get('bases',[]))
     import native_army_ef_actions as army_ef
     if justification.BLOCK in observed:result.update(justification.collections(observed[justification.BLOCK],tag,observed["date_raw"]))
     if access_revoke.BLOCK in observed:result.update(access_revoke.collections(observed[access_revoke.BLOCK],tag,observed["date_raw"]))
+    if granted_revoke.BLOCK in observed:
+        result.update(granted_revoke.collections(observed[granted_revoke.BLOCK], tag, observed["date_raw"]))
+    for domain in (guarantee, guarantee_create, improve_relations):
+        if domain.BLOCK in observed:
+            result.update(domain.collections(observed[domain.BLOCK], tag, observed["date_raw"]))
     for d in template_edit.DOMAINS:
         if d.BLOCK in observed:result.update(d.collections(observed[d.BLOCK],tag,observed['date_raw']))
     if recruitment.BLOCK in observed:result.update(recruitment.collections(observed[recruitment.BLOCK],tag,observed["date_raw"]))
@@ -273,9 +322,18 @@ def frozen_query(observed, identity, query, *, maneuver_review=False):
     if values is not None:
         if 'ids' in query:
             if not isinstance(query['ids'], list): raise ValueError('ids must be a list')
-            values = [r for r in values if r.get('id', r.get('battle_id', r.get('equipment_id'))) in query['ids']]
+            if collection == 'native_air_superiority':
+                values = [r for r in values if r['region_id'] in query['ids']]
+            else:
+                values = [r for r in values if r.get('id', r.get('battle_id', r.get('equipment_id'))) in query['ids']]
         if 'province_id' in query:
-            values = [r for r in values if r.get('location', r.get('province_id')) == query['province_id']]
+            province = query['province_id']
+            if collection == railway.COLLECTION:
+                if type(province) is not int or province <= 0:
+                    raise ValueError('Railway endpoint filter requires a positive province ID')
+                values = [row for row in values if province in (row['province_a'], row['province_b'])]
+            else:
+                values = [r for r in values if r.get('location', r.get('province_id')) == province]
         if 'action_type' in query:
             values = [r for r in values if r.get('type') == query['action_type']]
     total = len(values) if values is not None else None
@@ -356,6 +414,22 @@ def execution_summary(entry, *, observed=None):
             equipment_total_changes=[r for r in entry.get('equipment_ledger',{}).get('models',[]) if r.get('exact_delta')!=0],
             equipment_exact_conservation=entry.get('equipment_ledger',{}).get('exact_conservation'),
             manpower_balance=entry.get('manpower_ledger',{}).get('full_manpower_balance','unknown'),manpower_by_tag=entry.get('manpower_ledger',{}).get('by_tag'))
+    for domain in (guarantee, guarantee_create):
+        if action.get('type') == domain.KIND:
+            args = {'recipient': args['recipient']}
+            resources = {domain.MODULE: copy.deepcopy(entry.get(domain.MODULE))}
+    if action.get('type') in improve_relations.KINDS:
+        args = {'recipient': args['recipient']}
+        resources = {'diplomatic_improve_relations': copy.deepcopy(entry.get('diplomatic_improve_relations'))}
+    from native_air_navy_actions import PROJECT_SETTINGS, navy_exercise, scientific_project
+    if action.get('type') in navy_exercise.FIELDS:
+        args = {key: args[key] for key in navy_exercise.PROPOSALS[action['type']] if key in args}
+        resources = {'navy_exercise': copy.deepcopy(entry.get('navy_exercise'))}
+    if project := PROJECT_SETTINGS.get(action.get('type')):
+        kind = action['type']
+        args = {key: args[key] for key in project.PROPOSALS[kind] if key in args}
+        field = 'scientific_project_start' if kind == scientific_project.START else 'scientific_project_transition'
+        resources = {field: copy.deepcopy(entry.get(field))}
     return {'id': action.get('id'), 'type': action.get('type'), 'args': args, **resources,
             **{k: entry.get(k) for k in ('status', 'effect_status', 'effect_verified', 'submission_verified', 'submission_scope', 'delivery_status', 'recipient_decision', 'access_effect_verified')}}
 
@@ -413,6 +487,46 @@ def information_brief(observed, phase='decision', *, maneuver_review=False):
             'action_menu_notice': '仅展示每类前4条完整候选；actions查询可取得其余完整{id,type,args}。只复制已取得候选。',
             'recent_outcomes': recent_outcomes(observed, phase),
             'unavailable': copy.deepcopy(observed.get('unavailable')), 'units_notice': (observed.get('information_context') or {}).get('units_notice')}
+    from native_visible_contacts import COLLECTION as VISIBLE_CONTACTS, LOWER_BOUND
+    if phase in ('intent', 'decision') and VISIBLE_CONTACTS in rows:
+        result['land_contacts'] = {
+            'rows': [{k: row[k] for k in ('province_id', LOWER_BOUND, 'last_confirmed')}
+                     for row in rows[VISIBLE_CONTACTS]][:8],
+            'scope': '仅计可见且已识别的交战方陆师下限；null 不表示无敌军，历史接触不代表现位置。',
+        }
+    from own_native_logistics import HUB_COLLECTION, AVAILABILITY_COLLECTION
+    if phase in ('intent', 'decision') and AVAILABILITY_COLLECTION in rows:
+        result['province_supply'] = {
+            'rows': [{k: row[k] for k in ('province_id', 'remaining')} for row in rows[AVAILABILITY_COLLECTION]][:8],
+            'scope': '本国控制省份的原版剩余补给，含当前视角允许的来源；不是部队补给率。',
+        }
+    if phase in ('intent', 'decision') and HUB_COLLECTION in rows:
+        result['supply_hubs'] = {
+            'rows': [{'province_id': row['province_id'],
+                      'connection': (row['hub'] or {}).get('connection'),
+                      'connection_supply': (row['hub'] or {}).get('connection_supply'),
+                      'bottleneck_count': (None if (row['hub'] or {}).get('bottlenecks') is None
+                                           else len(row['hub']['bottlenecks']))}
+                     for row in rows[HUB_COLLECTION]][:8],
+            'scope': '原版补给中心首都连接，不等于该省可用补给；线路瓶颈详见冻结查询。',
+        }
+    if phase in ('intent', 'decision') and 'native_division_equipment' in rows:
+        equipment = rows['native_division_equipment']
+        result['division_equipment'] = {
+            'requested_divisions': len(equipment),
+            'available_divisions': sum(row['availability'] == 'available' for row in equipment),
+            'shortage_preview': [
+                {'unit_id': row['unit_id'], 'missing': [
+                    {k: item[k] for k in ('archetype', 'missing', 'required')}
+                    for item in row['equipment'] if item['missing'] > 0]}
+                for row in equipment if any(item['missing'] > 0 for item in (row['equipment'] or []))][:6],
+        }
+    if phase in ('intent', 'decision') and 'native_air_superiority' in rows:
+        result['air_superiority'] = {
+            'rows': [{k: row[k] for k in ('region_id', 'friendly_share_percent')}
+                     for row in rows['native_air_superiority']],
+            'scope': '原版空域面板：友侧（含盟友）空中力量 ÷ 双方合计；不等于飞机数，空域无统计时为 null。',
+        }
     if phase in ('intent', 'decision'):
         import player_change_review as change_review
         from battle_stop_selection import KEY as stop_options

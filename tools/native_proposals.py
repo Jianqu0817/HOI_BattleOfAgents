@@ -17,7 +17,7 @@ import json
 from pathlib import Path
 import re
 
-from native_game import (MANAGEMENT_FIELDS, MANAGEMENT_MODULES, management_action_ready,
+from native_game import (MANAGEMENT_FIELDS, MANAGEMENT_MODULES, BILATERAL_ACTIONS, DIPLOMATIC_RELATION_ACTIONS, management_action_ready,
                          management_module, management_payload, management_snapshot, construction_target_amount)
 import native_production_actions as lifecycle
 import native_production_backend as production_backend
@@ -34,7 +34,14 @@ import native_diplomacy_actions as diplomacy_actions
 from native_rpc import NativeRpcError
 
 
+import native_occupation_actions as occupation
+import native_garrison_support_actions as support
+import native_conditional_peace_actions as surrender
+
 PLAYER_PROPOSAL_FIELDS = {
+    **occupation.PROPOSALS,
+    **support.PROPOSALS,
+    **surrender.PROPOSALS,
     **lifecycle.PROPOSALS,
     **active_naval.PROPOSALS,
     **army_org.PROPOSALS,
@@ -44,7 +51,7 @@ PLAYER_PROPOSAL_FIELDS = {
     **recruitment.PROPOSALS,
     **logistics.PROPOSALS,
     **template_edit.PROPOSALS,
-    **access_revoke.PROPOSALS,
+    **{kind: domain.PROPOSALS[kind] for kind, domain in DIPLOMATIC_RELATION_ACTIONS.items()},
     **justification.PROPOSALS,
     **sea_air.PROPOSALS,
     **trade.PROPOSALS,
@@ -225,6 +232,8 @@ def _management_args(kind, target, block, tag, date_raw, quote):
         raise ValueError("management state does not match the frozen player/date")
     args = copy.deepcopy(target)
     args["expected_date"] = date_raw
+    if kind in occupation.FIELDS: return occupation.bind(kind, target, state)
+    if domain := BILATERAL_ACTIONS.get(kind): return domain.bind(kind, target, state)
     if kind in active_naval.FIELDS:return active_naval.bind(kind,target,state)
     if kind in lifecycle.FIELDS:
         return production_backend.for_state(state).bind(kind, target, state)
@@ -434,8 +443,8 @@ def _invoke_build(game, tag, kind, args, request_id, *, trade_adapter=trade, pro
     if kind in justification.FIELDS:
         op,wire=justification.payload(tag,kind,args,build=True)
         return game.call(op,wire,request_id=request_id)
-    if kind in access_revoke.FIELDS:
-        op,wire=access_revoke.payload(tag,kind,args,build=True)
+    if cancellation := DIPLOMATIC_RELATION_ACTIONS.get(kind):
+        op,wire=cancellation.payload(tag,kind,args,build=True)
         return game.call(op,wire,request_id=request_id)
     if kind in template_edit.FIELDS:
         op,wire=template_edit.payload(tag,kind,args,build=True)
@@ -503,6 +512,10 @@ def _detect_conflicts(accepted, current, candidate_kind, args, resource_keys=Non
             resources = {("focus", None)}
         elif candidate_kind.startswith('focus.continuous.'):
             resources = {('focus', None), ('political_power', None)}
+        elif candidate_kind in occupation.FIELDS:
+            resources = set(occupation.resources(candidate_kind, args))
+        elif domain := BILATERAL_ACTIONS.get(candidate_kind):
+            resources = set(domain.resources(candidate_kind, args))
         elif candidate_kind in lifecycle.FIELDS or candidate_kind in active_naval.FIELDS:
             resources = {('production.lifecycle', None)}
         elif candidate_kind.startswith("production."):
@@ -525,6 +538,12 @@ def _detect_conflicts(accepted, current, candidate_kind, args, resource_keys=Non
                      ("navy.parent_fleet.regions", current["fleet_id"])}
     else:
         resources = {("division.order", args["unit_id"])}
+    kinds = [candidate_kind, *(row['type'] for row in accepted)]
+    sea_air.validate_navy_mutation_batch(kinds)
+    sea_air.validate_construction_queue_batch(kinds)
+    sea_air.validate_army_inventory_batch(kinds)
+    sea_air.validate_production_inventory_batch(kinds)
+    sea_air.validate_scientist_focus_batch(kinds)
     for row in accepted:
         if (candidate_kind == advisor.KIND or row['type'] == advisor.KIND) and (candidate_kind == 'focus.select' or row['type'] == 'focus.select'):
             raise ValueError('advisor change conflicts with focus PP/CP side effects in the same frozen batch')
@@ -559,7 +578,9 @@ def _precheck_frozen(game, tag, observed, request_prefix):
 
 def _validate_base_snapshot(observed, snapshot):
     if observed.get(justification.BLOCK)!=snapshot.get(justification.BLOCK):raise ValueError("justification differs from captured state")
-    if observed.get(access_revoke.BLOCK)!=snapshot.get(access_revoke.BLOCK):raise ValueError("renounce differs from captured state")
+    for cancellation in dict.fromkeys(DIPLOMATIC_RELATION_ACTIONS.values()):
+        if observed.get(cancellation.BLOCK) != snapshot.get(cancellation.BLOCK):
+            raise ValueError("diplomatic pair differs from captured state")
     tag, date_raw = observed["country"], observed["date_raw"]
     trade = trade_backend.for_block(observed.get("trade_native", {}))
     if observed.get('diplomacy_actions_native') != snapshot.get('diplomacy_actions_native'):
@@ -749,7 +770,7 @@ def build_player_proposals(game, directory, tag, proposals, observed, *, request
             elif kind in sea_air.FIELDS:
                 args=sea_air.bind(kind,target,observed.get(sea_air.domain(kind)['block'],{}),tag,date_raw)
                 resources=_detect_conflicts(accepted,{},kind,args,sea_air.resources(kind,args))
-                note={'scope':sea_air.domain(kind)['block'],'cost':'unknown','arrival':'unknown','support':'unknown','same_date_stock_save_required':kind in sea_air.LIFECYCLE,'same_date_fleet_save_required':kind==sea_air.HOME,'same_date_node_settings_save_required':kind==sea_air.SUPPLY}
+                note={'scope':sea_air.domain(kind)['block'],'cost':'unknown','arrival':'unknown','support':'unknown','same_date_stock_save_required':kind in sea_air.LIFECYCLE,'same_date_fleet_save_required':kind==sea_air.HOME,'same_date_node_settings_save_required':kind in sea_air.SUPPLY_SETTINGS}
             elif kind in justification.FIELDS:
                 block=observed.get(justification.BLOCK,{})
                 justification.check_process(game,block["process_identity"])
@@ -762,17 +783,19 @@ def build_player_proposals(game, directory, tag, proposals, observed, *, request
                 if kind==justification.CREATE:block=justification.with_quote(block,tag,reads['quote'])
                 args=justification.bind(kind,target,block,country=tag,date_raw=date_raw,own_index=block['country_index'])
                 resources=_detect_conflicts(accepted,{},kind,args,justification.resources(kind,args))
-            elif kind in access_revoke.FIELDS:
-                block=observed.get(access_revoke.BLOCK,{})
-                access_revoke.check_process(game,block["process_identity"])
-                if target['recipient'] not in block['pairs']:
+            elif cancellation := DIPLOMATIC_RELATION_ACTIONS.get(kind):
+                block = observed.get(cancellation.BLOCK)
+                if block is None:
+                    raise ValueError("diplomatic withdrawal requires explicit opt-in")
+                cancellation.check_process(game, block["process_identity"])
+                if cancellation is access_revoke and target['recipient'] not in block['pairs']:
                     wires=access_revoke.supplement_wires(tag,target['recipient'],date_raw)
                     result['renounce_target_request_ids']={key:f"{request_prefix}.p{index:02d}.target.{dict(identity='id',relation='rel')[key]}" for key,_,_ in wires}
                     reads={key:game.call(op,wire,request_id=result['renounce_target_request_ids'][key]) for key,op,wire in wires}
                     result['renounce_target_baseline']=copy.deepcopy(reads)
                     block=access_revoke.extend_target(block,target['recipient'],reads)
-                args=access_revoke.bind(kind,target,block,country=tag,date_raw=date_raw,own_index=block["country_index"])
-                resources=_detect_conflicts(accepted,{},kind,args,access_revoke.resources(kind,args))
+                args = cancellation.bind(kind, target, block, country=tag, date_raw=date_raw, own_index=block["country_index"])
+                resources = _detect_conflicts(accepted, {}, kind, args, cancellation.resources(kind, args))
             elif kind in template_edit.FIELDS:
                 block=observed.get(template_edit.domain(kind)['block'],{})
                 block=template_edit.prepare_quote(kind,target,block,tag,date_raw,lambda op,wire:game.call(op,wire,request_id=f'{request_prefix}.p{index:02d}.catalog'))
@@ -845,8 +868,8 @@ def build_player_proposals(game, directory, tag, proposals, observed, *, request
                 op,payload=sea_air.payload(tag,kind,args,build=True)
             elif kind in justification.FIELDS:
                 op,payload=justification.payload(tag,kind,args,build=True)
-            elif kind in access_revoke.FIELDS:
-                op,payload=access_revoke.payload(tag,kind,args,build=True)
+            elif cancellation := DIPLOMATIC_RELATION_ACTIONS.get(kind):
+                op,payload=cancellation.payload(tag,kind,args,build=True)
             elif kind in template_edit.FIELDS:
                 op,payload=template_edit.payload(tag,kind,args,build=True)
             elif kind in templates.FIELDS:
@@ -883,8 +906,8 @@ def build_player_proposals(game, directory, tag, proposals, observed, *, request
                 if receipt is None:
                     raise
             result["build_receipt"] = copy.deepcopy(receipt)
-            if ((not army_receipts.build_ready(receipt,kind,args,units=(record.get("native_snapshot") or {}).get("divisions",{}).get("units")) if kind in army_receipts.KINDS else not justification.build_ready(receipt,args,country=tag,kind=kind) if kind in justification.FIELDS else not access_revoke.build_ready(receipt,args,country=tag) if kind in access_revoke.FIELDS else not diplomacy_actions.build_ready(receipt,args,country=tag) if kind in diplomacy_actions.FIELDS else not template_edit.build_ready(receipt,kind,args) if kind in template_edit.FIELDS else not logistics.build_ready(receipt,kind,args) if kind in logistics.FIELDS else not recruitment.build_ready(receipt,kind,args) if kind in recruitment.FIELDS else not templates.build_ready(receipt,kind,args) if kind in templates.FIELDS else not army_ef.build_ready(receipt,kind,args) if kind in army_ef.QUALIFIED_FIELDS else receipt.get("constructed_verified") is not True) or (False if kind in army_receipts.KINDS else not diplomacy_actions.build_ready(receipt,args,country=tag) if kind in diplomacy_actions.FIELDS else not advisor.build_ready(receipt, args, country=tag) if kind in advisor.FIELDS else not trade.build_ready(receipt, args) if kind in trade.FIELDS else receipt.get("can_execute") is not True)
-                    or (receipt.get("post_attempted") if kind in access_revoke.FIELDS else receipt.get("posted")) is not False):
+            if ((kind in sea_air.SUPPLY_RECEIPT_BOUND and not sea_air.matches_setting_receipt(kind, args, receipt, posted=False)) or (kind in occupation.FIELDS and not occupation.matches_receipt(kind, args, receipt, posted=False)) or (not army_receipts.build_ready(receipt,kind,args,units=(record.get("native_snapshot") or {}).get("divisions",{}).get("units")) if kind in army_receipts.KINDS else not justification.build_ready(receipt,args,country=tag,kind=kind) if kind in justification.FIELDS else not DIPLOMATIC_RELATION_ACTIONS[kind].build_ready(receipt,args,country=tag) if kind in DIPLOMATIC_RELATION_ACTIONS else not diplomacy_actions.build_ready(receipt,args,country=tag) if kind in diplomacy_actions.FIELDS else not template_edit.build_ready(receipt,kind,args) if kind in template_edit.FIELDS else not logistics.build_ready(receipt,kind,args) if kind in logistics.FIELDS else not recruitment.build_ready(receipt,kind,args) if kind in recruitment.FIELDS else not templates.build_ready(receipt,kind,args) if kind in templates.FIELDS else not army_ef.build_ready(receipt,kind,args) if kind in army_ef.QUALIFIED_FIELDS else not BILATERAL_ACTIONS[kind].matches_receipt(kind, args, receipt, posted=False) if kind in BILATERAL_ACTIONS else receipt.get("constructed_verified") is not True) or (False if kind in army_receipts.KINDS or kind in DIPLOMATIC_RELATION_ACTIONS else not diplomacy_actions.build_ready(receipt,args,country=tag) if kind in diplomacy_actions.FIELDS else not advisor.build_ready(receipt, args, country=tag) if kind in advisor.FIELDS else not trade.build_ready(receipt, args) if kind in trade.FIELDS else receipt.get("can_execute") is not True)
+                    or (receipt.get("post_attempted") if kind in DIPLOMATIC_RELATION_ACTIONS else receipt.get("posted")) is not False):
                 result.update(status="rejected", reason=receipt.get('error') or ("native army build did not verify its guarded non-posted construction receipt" if kind in army_receipts.KINDS else "native build did not verify a non-posted executable command"))
                 record["build_receipts"].append({"proposal_index": index, "request_id": request_id, "receipt": copy.deepcopy(receipt)})
                 _write(input_path, record)

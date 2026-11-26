@@ -2,7 +2,11 @@ import copy
 import json
 from pathlib import Path
 import unittest
-from own_native_logistics import native_logistics_collections
+from own_native_logistics import (
+    AVAILABILITY_COLLECTION, AVAILABILITY_OPERATION, HUB_COLLECTION, HUB_OPERATION,
+    native_logistics_collections, supply_availability_rows, supply_hub_rows,
+)
+from native_information_requests import collect_country
 from native_information import information_from_parsed,frozen_query,IDENTITY
 
 class NativeOwnLogisticsTests(unittest.TestCase):
@@ -31,4 +35,67 @@ class NativeOwnLogisticsTests(unittest.TestCase):
         q=frozen_query(observed,{k:observed[k] for k in IDENTITY},{'collection':'logistics_native_equipment_needs'})
         self.assertEqual(q['total'],1);self.assertEqual(q['rows'][0]['normal_production_total_need_raw'],74500000)
         with self.assertRaises(ValueError):information_from_parsed(p,'ITA',native_snapshot={'date':'1939.12.7.19','date_raw':60793823},native_equipment_needs=[f['equipment_need']])
+class NativeOwnSupplyTests(unittest.TestCase):
+    def availability(self, **kwargs):
+        return dict(dict(ok=True, schema='iron.native-own-supply-availability.v1', country='ENG',
+                         date_raw=100, province_id=2038, source='normal_supply_province_tooltip_0x16d4a60',
+                         state_local_raw=100000, province_local_node_raw=200000,
+                         eligible_hub_flow_raw=271111, hub_flow_deduction_raw=47111, remaining_raw=524000),
+                    **kwargs)
+
+    def hub(self, **kwargs):
+        return dict(dict(ok=True, schema='iron.native-own-supply-hub.v1', country='ENG', date_raw=100,
+                         province_id=385, source='normal_supply_hub_tooltip_0x16d6050',
+                         hub={'kind': 'rail_hub', 'connection': 'connected', 'capital_province_id': 6103,
+                              'capital_capacity_raw': 16380000, 'connection_supply_raw': 1500000,
+                              'bottlenecks': [
+                                  {'kind': 'railway', 'from_province_id': 3379, 'to_province_id': 385, 'capacity_raw': 1500000},
+                                  {'kind': 'railway', 'from_province_id': 6103, 'to_province_id': 9315, 'capacity_raw': 1500000}]}),
+                    **kwargs)
+
+    def test_collect_and_freeze_supply_rows_separately(self):
+        calls = []
+
+        def call(op, payload):
+            calls.append((op, payload))
+            return self.hub() if op == HUB_OPERATION else self.availability()
+
+        snapshot = {'date': '1936.1.1.0', 'date_raw': 100}
+        inputs = collect_country(call, 'ENG', 100, {'supply_availability': [2038], 'supply_hubs': [385]})
+        info = information_from_parsed({'date': snapshot['date'], 'countries': {'ENG': {}}, 'logistics_requested': True},
+                                       'ENG', native_snapshot=snapshot, **inputs)
+        observed = {'match_id': 'test', 'turn_id': 1, 'country': 'ENG', **snapshot,
+                    'observation_id': 'native-supply', 'information_context': info, 'divisions': []}
+        identity = {key: observed[key] for key in IDENTITY}
+        hub = frozen_query(observed, identity, {'collection': HUB_COLLECTION, 'ids': [385]})['rows'][0]['hub']
+        province = frozen_query(observed, identity, {'collection': AVAILABILITY_COLLECTION, 'province_id': 2038})['rows'][0]
+        self.assertEqual(calls, [(HUB_OPERATION, 'hub ENG 100 385'), (AVAILABILITY_OPERATION, 'remaining ENG 100 2038')])
+        self.assertEqual(hub['connection_supply'], 15)
+        self.assertEqual(len(hub['bottlenecks']), 2)
+        self.assertEqual(province['remaining'], 5.24)
+        observed['date_raw'] = 101
+        with self.assertRaisesRegex(ValueError, 'another frozen date'):
+            frozen_query(observed, identity, {'collection': AVAILABILITY_COLLECTION})
+
+    def test_hub_rejects_cross_scope_and_does_not_create_routes(self):
+        missing = self.hub(hub=None)
+        self.assertIsNone(supply_hub_rows([missing], 'ENG', 100)[0]['hub'])
+        disconnected = self.hub()
+        disconnected['hub'].update(connection='disconnected', connection_supply_raw=None, bottlenecks=None)
+        self.assertIsNone(supply_hub_rows([disconnected], 'ENG', 100)[0]['hub']['bottlenecks'])
+        self.assertIsNone(supply_hub_rows([disconnected], 'ENG', 100)[0]['hub']['connection_supply'])
+        with self.assertRaisesRegex(ValueError, 'requested provinces'):
+            supply_hub_rows([self.hub()], 'ENG', 100, expected_provinces=[386])
+        with self.assertRaisesRegex(ValueError, 'country/date'):
+            supply_hub_rows([self.hub(country='GER')], 'ENG', 100)
+
+    def test_province_remaining_inputs_are_checked_and_flow_floors_at_zero(self):
+        remaining = self.availability(eligible_hub_flow_raw=5, hub_flow_deduction_raw=6, remaining_raw=300000)
+        self.assertEqual(supply_availability_rows([remaining], 'ENG', 100)[0]['remaining'], 3)
+        for raw in [self.availability(remaining_raw=999), self.availability(hub_flow_deduction_raw=True),
+                    self.availability(country='GER'), self.availability(date_raw=99)]:
+            with self.assertRaises(ValueError):
+                supply_availability_rows([raw], 'ENG', 100)
+
+
 if __name__=='__main__':unittest.main()

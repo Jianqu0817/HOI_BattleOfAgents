@@ -20,6 +20,7 @@ GENERIC_CHOICE_BLOCK = (
 )
 GENERIC_CHOICE_OPERATION = "native_events_v4"
 NO_WINDOW_CHOICE_OPERATION = "native_events_v5"
+STOCK_WINDOW_CUTOFF = "stock_window_auto_selection_cutoff"
 
 
 def _registered_backend(operation):
@@ -84,6 +85,120 @@ def _string(reader, address):
     return value.decode("utf-8", errors="strict")
 
 
+def _gui_child(reader, base, container, map_offset, name, expected_vtable):
+    if _number(reader, container) != base + 0x2BBAE40:
+        return None
+    lookup = container + map_offset
+    slots = _number(reader, lookup + 0x20)
+    mask = _number(reader, lookup + 0x2C, "i")
+    overflow = _number(reader, lookup + 0x30, "B")
+    if not slots or not 0 <= mask <= 65535 or (mask & (mask + 1)):
+        return None
+    # The stock CContainerWindow lookups use a case-folded FNV-1a
+    # table (0x2331d90) with 48-byte entries and a probe-distance byte.
+    name_hash = 0x811C9DC5
+    for character in name.lower().encode("ascii"):
+        name_hash = ((name_hash ^ character) * 0x1000193) & 0xFFFFFFFF
+    bucket = name_hash & mask
+    sentinel = mask + overflow + 1
+    for probe in range(1, 256):
+        index = bucket + probe - 1
+        if index >= sentinel:
+            return None
+        entry = slots + index * 0x30
+        if _number(reader, entry + 4, "B") < probe:
+            return None
+        if _string(reader, entry + 8).lower() != name.lower():
+            continue
+        child = _number(reader, entry + 0x28)
+        return child if child and _number(reader, child) == base + expected_vtable else None
+    return None
+
+
+def _window_display_text(reader, base, window):
+    """Read the localized title and description the normal window has materialized."""
+    try:
+        root = _number(reader, window + 0x50)
+        if not root:
+            return None
+        result = {}
+        for section_name, widget_name, field in (("top_Window", "Title", "title"),
+                                                  ("midsection", "Description", "description")):
+            section = _gui_child(reader, base, root, 0x1508, section_name, 0x2BBAE40)
+            widget = _gui_child(reader, base, section, 0x1380, widget_name, 0x2BBC3C8) if section else None
+            if not widget:
+                return None
+            # Normal localization and dynamic substitutions already ran when
+            # CEventWindow setup called CInstantTextBox::SetText (0x2347db0).
+            result[field] = _string(reader, widget + 0x110)
+        if not result["title"] or result["title"] == "Title text here!" or result["description"] == "Long text here!":
+            return None
+        return result
+    except (OSError, RuntimeError, UnicodeError):
+        return None
+
+
+def _window_option_labels(reader, base, window, registered_options):
+    """Read visible captions, keyed by the exact option bound to each stock button."""
+    try:
+        grid = _number(reader, window + 0x1400)
+        if not grid or _number(reader, grid) != base + 0x2BBBD58:
+            return {}
+        captions = {}
+        # CEventWindow builds each grid row from event_option_entry; the
+        # exact CEventOption pointer is attached to its clickable child.
+        for entry in _array(reader, grid + 0x1A0, maximum=256):
+            if not entry or _number(reader, entry) != base + 0x2BBBA20:
+                return {}
+            container = _number(reader, entry + 0x10)
+            if not container or _number(reader, container) != base + 0x2BBAE40:
+                return {}
+            buttons = [child for child in _array(reader, container + 0x1258, maximum=32)
+                       if child and _number(reader, child) == base + 0x2BC1FE8]
+            if len(buttons) != 1:
+                return {}
+            option = _number(reader, buttons[0] + 8)
+            widget = _gui_child(reader, base, container, 0x1380, "Name", 0x2BBC3C8)
+            if option not in registered_options or widget is None or option in captions:
+                return {}
+            caption = _string(reader, widget + 0x110)
+            if caption:
+                captions[option] = caption
+        return captions if (_number(reader, window + 0x1400) == grid
+                            and reader.read(window + 0x338, 1) == b"\x01") else {}
+    except (OSError, RuntimeError, UnicodeError):
+        return {}
+
+
+def _deadline(cutoff, now, *, registered):
+    # CEventWindow ctor (0x12c645e) copies pending+0x28 into its timer;
+    # normal Update (0x12c9f32) compares it with the actual frozen hour.
+    if cutoff <= 0x29C55C0 or cutoff == 0x29C77F8:
+        return "unknown"
+    return {"kind": STOCK_WINDOW_CUTOFF, "date_raw": cutoff,
+            "hours_remaining": max(0, cutoff - now), "reached": now >= cutoff,
+            "witness": "pending_record_and_window" if registered else "pending_record_only"}
+
+
+def _window_deadline(reader, window, base, cutoff, now):
+    try:
+        timer_type = _number(reader, window + 0x13E0)
+        timer_date = _number(reader, window + 0x13E8, "i")
+    except (OSError, RuntimeError):
+        return "unknown"
+    if timer_type != base + 0x27963D0 or timer_date != cutoff:
+        return "unknown"
+    return _deadline(timer_date, now, registered=True)
+
+
+def require_before_window_cutoff(event, date_raw):
+    deadline = event.get("deadline")
+    if (isinstance(deadline, dict) and deadline.get("kind") == STOCK_WINDOW_CUTOFF
+            and deadline.get("witness") == "pending_record_and_window"
+            and type(deadline.get("date_raw")) is int and date_raw >= deadline["date_raw"]):
+        raise ValueError("stock event-window cutoff reached; refresh pending status")
+
+
 def _records(reader, state, base):
     data = _number(reader, state + 0x560)
     capacity = _number(reader, state + 0x568, "i")
@@ -98,7 +213,7 @@ def _records(reader, state, base):
         origin = _number(reader, address + 0x18, "i")
         if identifier <= 0 or identifier in result or origin <= 0 or _number(reader, event) != base + 0x2A16008:
             raise RuntimeError("native pending-record identity mismatch")
-        result[identifier] = (event, origin)
+        result[identifier] = (event, origin, _number(reader, address + 0x28, "i"))
     return result
 
 
@@ -116,7 +231,7 @@ def _no_window_scope_details(reader, state, base, records, labels, played_index)
         scope = _number(reader, address + 0x10)
         origin = _number(reader, address + 0x18, "i")
         record_date = _number(reader, address + 0x28, "i")
-        if records.get(identifier) != (event, origin):
+        if records.get(identifier) != (event, origin, record_date):
             raise RuntimeError("pending scope row disagrees with the shared record capture")
         if identifier in details:
             raise RuntimeError("duplicate pending record while reading scope")
@@ -162,12 +277,12 @@ def _no_window_scope_details(reader, state, base, records, labels, played_index)
 
 
 def read_pending(game, main_status, controls, *, reader_factory=ReadProcess,
-                 include_record_scope=False):
+                 include_record_scope=False, include_display_text=False):
     """Enumerate registered CEventWindow objects without UI or process writes.
 
-    Event fields below are raw native keys. Localized title/description and
-    eligibility are explicitly unavailable, so these rows are not executable
-    decisions. A positive row still interrupts pacing for review.
+    The pacing reader returns raw keys and conservative validity. The private
+    review can additionally read the current owner's already materialized title
+    and description. Use the native option inspector for real eligibility.
     """
     if (main_status.get("synthetic") is not False or main_status.get("build") != BUILD
             or main_status.get("sha256") != GAME_SHA256):
@@ -184,14 +299,15 @@ def read_pending(game, main_status, controls, *, reader_factory=ReadProcess,
         idler = _number(reader, base + 0x33DDB10)
         manager = _number(reader, idler + 0x4F8)
 
-        played_index = _number(reader, state + 0x520, "i") if include_record_scope else None
+        bind_controller = include_record_scope or include_display_text
+        played_index = _number(reader, state + 0x520, "i") if bind_controller else None
 
         def witness():
             if (_number(reader, base + 0x33DD6B0) != state
                     or _number(reader, state + 0x468, "i") != date_raw
                     or reader.read(idler + 0x6C1, 1) != b"\x01"
                     or _number(reader, idler + 0x4F8) != manager
-                    or (include_record_scope and _number(reader, state + 0x520, "i") != played_index)):
+                    or (bind_controller and _number(reader, state + 0x520, "i") != played_index)):
                 raise RuntimeError("native world changed during event capture")
 
         witness()
@@ -219,15 +335,15 @@ def read_pending(game, main_status, controls, *, reader_factory=ReadProcess,
             if _number(reader, window + 0x78) != base + 0x2852168:
                 raise RuntimeError("event scope identity mismatch")
             index = _number(reader, window + 0x80, "i")
-            options = []
+            registered_options = {}
             for option in _array(reader, event + 0x368, maximum=256):
                 if _number(reader, option) != base + 0x2A15F68:
                     raise RuntimeError("event option identity mismatch")
-                options.append({"index": _number(reader, option + 0x1F0, "i"),
-                                "native_key": _string(reader, option + 0x178),
-                                "eligibility": "unavailable", "actionable": False})
+                registered_options[option] = {"index": _number(reader, option + 0x1F0, "i"),
+                    "native_key": _string(reader, option + 0x178),
+                    "eligibility": "unavailable", "actionable": False}
             record = records.get(pending_id)
-            if record is not None and record != (event, origin_index):
+            if record is not None and record[:2] != (event, origin_index):
                 raise RuntimeError("event window and native pending record disagree")
             unresolved = record is not None
             represented.add(pending_id)
@@ -240,14 +356,24 @@ def read_pending(game, main_status, controls, *, reader_factory=ReadProcess,
                          "native_key": _string(reader, event + 0x20),
                          "native_auxiliary_key": _string(reader, event + 0x40),
                          "title": None, "description": None,
-                         "localized_text_available": False, "options": options,
+                         "localized_text_available": False, "options": list(registered_options.values()),
                          "decision_required": unresolved,
                          "pending_record_present": unresolved,
                          "window_active": reader.read(window + 0x338, 1) == b"\x01",
                          "status": "pending" if unresolved else "resolved_window"}
+            if unresolved:
+                row["deadline"] = _window_deadline(reader, window, base, record[2], date_raw)
+                if include_display_text and index == played_index and index in labels and row["window_active"]:
+                    display = _window_display_text(reader, base, window)
+                    if display is not None:
+                        row.update(display, localized_text_available=True,
+                                   localization_source="native_visible_event_window")
+                    captions = _window_option_labels(reader, base, window, registered_options)
+                    for pointer, caption in captions.items():
+                        registered_options[pointer]["display_text"] = caption
             (rows if unresolved else resolved).append(row)
         # A hidden or missing window cannot conceal an unresolved native record.
-        for identifier, (event, origin) in records.items():
+        for identifier, (event, origin, cutoff) in records.items():
             if identifier in represented:
                 continue
             row = {"event_handle": hex(_number(reader, event + 8)),
@@ -267,6 +393,8 @@ def read_pending(game, main_status, controls, *, reader_factory=ReadProcess,
                             "scope_choice_available": scope["scope_choice_available"],
                             "scope_reason": scope["scope_reason"],
                             "options": scope["options"]})
+                if scope["scope_choice_available"]:
+                    row["deadline"] = _deadline(cutoff, date_raw, registered=False)
             rows.append(row)
         witness()
         if _records(reader, state, base) != records:
@@ -283,12 +411,12 @@ def read_pending(game, main_status, controls, *, reader_factory=ReadProcess,
             "choice_api": {"availability": "unavailable", "reason": BLOCK},
             "source": {"kind": "native_read_only_memory", "build": BUILD, "sha256": GAME_SHA256},
             "limitations": ["all-country script event queues are not qualified",
-                            "localized event text and eligible option enumeration are not qualified"]}
+                            "localized option labels and eligible option enumeration are not provided by this reader"]}
     if include_record_scope:
         result["no_window_scope_capture"] = {"availability": "experimental",
             "audience": "admin_native_debug",
             "scope": "pending_record+0x10 country CEventScope only",
-            "record_date_semantics": "unknown",
+            "record_date_semantics": STOCK_WINDOW_CUTOFF,
             "current_played_index": played_index,
             "country_scope_rows": sum(1 for row in rows if row.get("scope_type") == "country"),
             "current_country_scope_candidates": sum(1 for row in rows
@@ -378,7 +506,8 @@ def select_no_window_choice(game, event, option, *, date_raw, played_index,
     payload = _no_window_payload("select_record" if post else "probe_record", event,
                                  date_raw=date_raw, played_index=played_index, option=option)
     return game.call(NO_WINDOW_CHOICE_OPERATION, payload,
-                     request_id=request_id or "event-record-probe-" + uuid.uuid4().hex)
+                     request_id=request_id or "event-record-probe-" + uuid.uuid4().hex,
+                     **({"allow_pending_replay": False} if post else {}))
 
 
 def select_choice(game=None, event=None, option_index=None, *, date_raw=None,
@@ -397,10 +526,13 @@ def select_choice(game=None, event=None, option_index=None, *, date_raw=None,
         raise ValueError("exact date, display scope country and news option are required")
     if post and not request_id:
         raise ValueError("posting a news choice requires an explicit durable request ID")
+    if post:
+        require_before_window_cutoff(event, date_raw)
     import uuid
     payload = (f"{'select' if post else 'probe'} {date_raw} {played_index} "
                f"{int(event['window_handle'], 16):x} {int(event['event_handle'], 16):x} {option_index}")
-    return game.call("native_events_v1", payload, request_id=request_id or "event-probe-" + uuid.uuid4().hex)
+    return game.call("native_events_v1", payload, request_id=request_id or "event-probe-" + uuid.uuid4().hex,
+                     **({"allow_pending_replay": False} if post else {}))
 
 
 def _integer(value, name, minimum=0):
@@ -493,11 +625,14 @@ def select_registered_choice(game, event, option, *, date_raw, played_index,
         raise ValueError("posting a generic event choice requires an explicit durable request ID")
     pending_id, window, handle, _event_key, event_key_hex = _registered_event(event, date_raw, played_index)
     index, _option_key, option_key_hex = _registered_option(event, option)
+    if post:
+        require_before_window_cutoff(event, date_raw)
     action = "select" if post else "probe"
     payload = (f"{action} {date_raw} {played_index} {window:x} {handle:x} {pending_id} "
                f"{index} {event_key_hex} {option_key_hex}")
     return game.call(_registered_backend(operation), payload,
-                     request_id=request_id or "event-choice-probe-" + uuid.uuid4().hex)
+                     request_id=request_id or "event-choice-probe-" + uuid.uuid4().hex,
+                     **({"allow_pending_replay": False} if post else {}))
 
 
 def close_resolved_choice(game, event, *, date_raw, played_index,
@@ -514,7 +649,8 @@ def close_resolved_choice(game, event, *, date_raw, played_index,
     action = "close_resolved" if post else "probe_close"
     payload = f"{action} {date_raw} {played_index} {window:x} {handle:x} {pending_id} {event_key_hex}"
     return game.call(_registered_backend(operation), payload,
-                     request_id=request_id or "event-close-probe-" + uuid.uuid4().hex)
+                     request_id=request_id or "event-close-probe-" + uuid.uuid4().hex,
+                     **({"allow_pending_replay": False} if post else {}))
 
 
 def close_resolved_window(game, event, *, date_raw, played_index, post=False, request_id=None):
@@ -526,4 +662,5 @@ def close_resolved_window(game, event, *, date_raw, played_index, post=False, re
     import uuid
     payload = (f"{'close_resolved' if post else 'probe_close'} {date_raw} {played_index} "
                f"{int(event['window_handle'], 16):x} {int(event['event_handle'], 16):x} {event['pending_instance_id']}")
-    return game.call("native_events_v2", payload, request_id=request_id or "event-close-probe-" + uuid.uuid4().hex)
+    return game.call("native_events_v2", payload, request_id=request_id or "event-close-probe-" + uuid.uuid4().hex,
+                     **({"allow_pending_replay": False} if post else {}))

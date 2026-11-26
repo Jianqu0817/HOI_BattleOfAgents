@@ -16,6 +16,33 @@ from naval_air_actions import air_wings, many, ident
 import native_air_transfer as transfer
 import native_navy_home as home
 import native_supply_motorization_actions as supply
+import native_supply_allies_actions as allies
+import native_supply_transport_priority as priority
+import native_equipment_priorities as equipment
+import native_army_motorization as army_motor
+import native_army_exercise as exercise
+import native_army_area_defense as area_defense
+import native_army_area_defense_two as area_defense_two
+import native_land_equipment_priorities as land_equipment
+import native_navy_engagement as engagement
+import native_navy_exercise as navy_exercise
+import native_navy_repair_order as repair_order
+import native_navy_repair_port as repair_port
+import native_navy_movement as movement
+import native_navy_ship_repair as ship_repair
+import native_navy_dock_queue as dock_queue
+import native_navy_dock_last as dock_last
+import native_navy_dock_return as dock_return
+import native_province_construction_actions as province
+import native_doctrine_actions as doctrine
+import native_scientist_assignment as scientist
+import native_scientific_project_start as scientific_project
+import native_scientific_project_stop_restart as project_lifecycle
+import native_factory_conversion as factory
+import native_repair_priority as repair_priority
+import native_production_equipment_conversion as stockpile_conversion
+import native_production_naval_amount as naval_amount
+import native_production_naval_deployment as naval_deployment
 
 PERIOD='air.period.set'
 REINFORCE='navy.reinforcement.set'
@@ -26,16 +53,87 @@ MERGE='air.wings.consolidate'
 TRANSFER=transfer.KIND
 HOME=home.KIND
 SUPPLY=supply.KIND
+SUPPLY_ALLIES=allies.KIND
+SUPPLY_PRIORITY=priority.KIND
+EQUIPMENT_PRIORITIES=equipment.KIND
+ARMY_MOTORIZATION=army_motor.KIND
+ARMY_EXERCISE=exercise.KIND
+LAND_EQUIPMENT_PRIORITY=land_equipment.KIND
+NAVAL_ENGAGEMENT=engagement.KIND
+NAVAL_REPAIR_ORDER=repair_order.KIND
+NAVAL_REPAIR_PORT=repair_port.KIND
+NAVAL_MOVEMENT=movement.KIND
+NAVAL_SHIP_REPAIR=ship_repair.KIND
+NAVAL_DOCK_QUEUE=dock_queue.KIND
+NAVAL_DOCK_LAST=dock_last.KIND
+NAVAL_DOCK_RETURN=dock_return.KIND
+
+
+SUPPLY_MODULES={SUPPLY:supply, SUPPLY_ALLIES:allies, SUPPLY_PRIORITY:priority,
+                EQUIPMENT_PRIORITIES:equipment, ARMY_MOTORIZATION:army_motor, ARMY_EXERCISE:exercise, LAND_EQUIPMENT_PRIORITY:land_equipment,
+                NAVAL_ENGAGEMENT:engagement, NAVAL_REPAIR_ORDER:repair_order, NAVAL_REPAIR_PORT:repair_port, NAVAL_MOVEMENT:movement, NAVAL_SHIP_REPAIR:ship_repair, NAVAL_DOCK_QUEUE:dock_queue, NAVAL_DOCK_LAST:dock_last, NAVAL_DOCK_RETURN:dock_return}
+MULTI_KIND_MODULES = (province, doctrine, factory, repair_priority, area_defense, area_defense_two,
+                      stockpile_conversion, naval_amount, naval_deployment, scientist, scientific_project,
+                      project_lifecycle, navy_exercise)
+PROJECT_SETTINGS = {kind: module for module in (scientific_project, project_lifecycle) for kind in module.FIELDS}
+TERMINAL_SAVED_SETTINGS = {**PROJECT_SETTINGS, **dict.fromkeys(navy_exercise.FIELDS, navy_exercise)}
+PROJECT_COST_STATUS = {scientific_project.START: 'verified_breakthrough_points',
+                       **{kind: 'verified_no_breakthrough_or_political_power_charge' for kind in project_lifecycle.FIELDS}}
+WORLD_SCOPED_MODULES = (province, naval_deployment)
+SAVED_MODULES = (*SUPPLY_MODULES.values(), *MULTI_KIND_MODULES)
+SAVED_BY_OPERATION = {module.OPERATION: module for module in SAVED_MODULES}
+SAVED_BY_OPERATION[province.SUPPLY_OPERATION] = province
+SAVED_BY_BLOCK = {module.BLOCK: module for module in SAVED_MODULES}
+SAVED_BY_BLOCK[province.SUPPLY_BLOCK] = province
+MULTI_KIND_SETTINGS = {kind: module for module in MULTI_KIND_MODULES for kind in module.FIELDS}
+SUPPLY_SETTINGS = SUPPLY_MODULES.keys() | MULTI_KIND_SETTINGS.keys()
+SUPPLY_RECEIPT_BOUND=SUPPLY_SETTINGS-{SUPPLY}
+
+
+def supply_module(kind):
+    return SUPPLY_MODULES[kind]
 PROPOSALS={PERIOD:{'wing_handle','period'},REINFORCE:{'task_force_handle','enabled'},
            REPAIR:{'task_force_handle','mode'},SPLIT_REPAIR:{'task_force_handle','enabled'},
-           SPLIT:{'wing_handle'},MERGE:{'wing_handles'},TRANSFER:transfer.PROPOSAL,HOME:home.PROPOSAL,SUPPLY:supply.PROPOSAL}
+           SPLIT:{'wing_handle'},MERGE:{'wing_handles'},TRANSFER:transfer.PROPOSAL,HOME:home.PROPOSAL,
+           **{k:m.PROPOSAL for k,m in SUPPLY_MODULES.items()}, **{kind: fields for module in MULTI_KIND_MODULES for kind, fields in module.PROPOSALS.items()}}
 LIFECYCLE={SPLIT,MERGE}
 FIELDS={k:v|{'expected_date','native_state'}|({'private_evidence'}if k in LIFECYCLE else set())for k,v in PROPOSALS.items()}
 FIELDS[TRANSFER]=transfer.FIELDS
 FIELDS[HOME]=home.FIELDS
-FIELDS[SUPPLY]=supply.FIELDS
+FIELDS.update({k:m.FIELDS for k,m in SUPPLY_MODULES.items()})
+FIELDS.update({kind: module.FIELDS[kind] for kind, module in MULTI_KIND_SETTINGS.items()})
 DOMAINS={
  'supply_motorization':{'operation':supply.OPERATION,'flag':supply.FLAG,'block':supply.BLOCK,'features':{SUPPLY:'supply_motorization_set'}},
+ 'supply_allies':{'operation':allies.OPERATION,'flag':allies.FLAG,'block':allies.BLOCK,'features':{SUPPLY_ALLIES:'supply_allies_set'}},
+ 'supply_transport_priority':{'operation':priority.OPERATION,'flag':priority.FLAG,'block':priority.BLOCK,'features':{SUPPLY_PRIORITY:'supply_transport_priority_set'}},
+ 'country_equipment_priorities':{'operation':equipment.OPERATION,'flag':equipment.FLAG,'block':equipment.BLOCK,'features':{EQUIPMENT_PRIORITIES:'equipment_priority_set'}},
+ 'land_equipment_priorities':{'operation':land_equipment.OPERATION,'flag':land_equipment.FLAG,'block':land_equipment.BLOCK,'features':{LAND_EQUIPMENT_PRIORITY:'land_equipment_priority_set'}},
+ 'army_area_defense':{'operation':area_defense.OPERATION,'flag':area_defense.FLAG,'block':area_defense.BLOCK,'features':area_defense.FEATURES},
+ 'army_area_defense_two':{'operation':area_defense_two.OPERATION,'flag':area_defense_two.FLAG,'block':area_defense_two.BLOCK,'features':area_defense_two.FEATURES},
+ 'army_exercise':{'operation':exercise.OPERATION,'flag':exercise.FLAG,'block':exercise.BLOCK,'features':{ARMY_EXERCISE:'army_exercise_set'}},
+ 'army_motorization':{'operation':army_motor.OPERATION,'flag':army_motor.FLAG,'block':army_motor.BLOCK,'features':{ARMY_MOTORIZATION:'army_motorization_set'}},
+ 'navy_engagement':{'operation':engagement.OPERATION,'flag':engagement.FLAG,'block':engagement.BLOCK,'features':{NAVAL_ENGAGEMENT:'navy_engagement_set'}},
+ 'navy_exercise':{'operation':navy_exercise.OPERATION,'flag':navy_exercise.FLAG,'block':navy_exercise.BLOCK,'features':navy_exercise.FEATURES},
+ 'navy_repair_order':{'operation':repair_order.OPERATION,'flag':repair_order.FLAG,'block':repair_order.BLOCK,'features':{NAVAL_REPAIR_ORDER:'navy_repair_order_set'}},
+ 'navy_repair_port':{'operation':repair_port.OPERATION,'flag':repair_port.FLAG,'block':repair_port.BLOCK,'features':{NAVAL_REPAIR_PORT:'navy_repair_explicit_port'}},
+ 'navy_movement':{'operation':movement.OPERATION,'flag':movement.FLAG,'block':movement.BLOCK,'features':{NAVAL_MOVEMENT:'navy_task_force_movement'}},
+ 'navy_ship_repair':{'operation':ship_repair.OPERATION,'flag':ship_repair.FLAG,'block':ship_repair.BLOCK,'features':{NAVAL_SHIP_REPAIR:'navy_ship_repair_detach'}},
+ 'navy_dock_queue':{'operation':dock_queue.OPERATION,'flag':dock_queue.FLAG,'block':dock_queue.BLOCK,'features':{NAVAL_DOCK_QUEUE:'navy_dock_queue_set'}},
+ 'navy_dock_last':{'operation':dock_last.OPERATION,'flag':dock_last.FLAG,'block':dock_last.BLOCK,'features':{NAVAL_DOCK_LAST:'navy_dock_queue_last'}},
+ 'navy_dock_return':{'operation':dock_return.OPERATION,'flag':dock_return.FLAG,'block':dock_return.BLOCK,'features':{NAVAL_DOCK_RETURN:'navy_dock_return'}},
+ 'province_construction':{'operation':province.OPERATION,'flag':province.FLAG,'block':province.BLOCK,'features':province.FEATURES},
+ 'supply_node_construction':{'operation':province.SUPPLY_OPERATION,'flag':province.SUPPLY_FLAG,'block':province.SUPPLY_BLOCK,'features':province.SUPPLY_FEATURES},
+ 'production_naval_amount':{'operation':naval_amount.OPERATION,'flag':naval_amount.FLAG,'block':naval_amount.BLOCK,'features':naval_amount.FEATURES},
+ 'production_naval_deployment':{'operation':naval_deployment.OPERATION,'flag':naval_deployment.FLAG,'block':naval_deployment.BLOCK,'features':naval_deployment.FEATURES},
+ 'production_equipment_conversion':{'operation':stockpile_conversion.OPERATION,'flag':stockpile_conversion.FLAG,'block':stockpile_conversion.BLOCK,'features':stockpile_conversion.FEATURES},
+ 'repair_priority':{'operation':repair_priority.OPERATION,'flag':repair_priority.FLAG,'block':repair_priority.BLOCK,'features':repair_priority.FEATURES},
+ 'factory_conversion':{'operation':factory.OPERATION,'flag':factory.FLAG,'block':factory.BLOCK,'features':factory.FEATURES},
+ 'scientist_assignment':{'operation':scientist.OPERATION,'flag':scientist.FLAG,'block':scientist.BLOCK,'features':scientist.FEATURES},
+ 'scientific_project_start':{'operation':scientific_project.OPERATION,'flag':scientific_project.FLAG,'block':scientific_project.BLOCK,
+                             'features':{scientific_project.START:'stock_project_chooser'}},
+ 'scientific_project_stop_restart':{'operation':project_lifecycle.OPERATION,'flag':project_lifecycle.FLAG,
+                                    'block':project_lifecycle.BLOCK,'features':project_lifecycle.FEATURES},
+ 'doctrine_actions':{'operation':doctrine.OPERATION,'flag':doctrine.FLAG,'block':doctrine.BLOCK,'features':doctrine.FEATURES},
  'navy_home':{'operation':home.OPERATION,'flag':'native_navy_home','block':'navy_home_native','features':{HOME:'navy_home_port'}},
  'air_transfer':{'operation':transfer.OPERATION,'flag':'native_air_transfer','block':'air_transfer_native','features':{TRANSFER:'air_base_transfer'}},
  'air_operations':{'operation':'native_air_operations_v5','flag':'native_air_operations','block':'air_operations_native','features':{PERIOD:'air_period_set'}},
@@ -45,19 +143,46 @@ FLAGS=tuple(v['flag']for v in DOMAINS.values())
 BLOCKS=tuple(v['block']for v in DOMAINS.values())
 
 
+def verify_saved_setting(kind, args, parsed, observed):
+    if module := MULTI_KIND_SETTINGS.get(kind):
+        return module.saved_checks(kind, args, parsed, observed=observed)
+    if kind in {NAVAL_MOVEMENT, NAVAL_SHIP_REPAIR, NAVAL_DOCK_QUEUE, NAVAL_DOCK_LAST, NAVAL_DOCK_RETURN, NAVAL_REPAIR_PORT, ARMY_EXERCISE}:
+        return supply_module(kind).saved_checks(args, parsed, observed=observed)
+    return supply_module(kind).saved_checks(args, parsed)
+
+
+def matches_setting_receipt(kind, args, receipt, *, posted):
+    if module := MULTI_KIND_SETTINGS.get(kind):
+        return module.matches_receipt(kind, args, receipt, posted=posted)
+    return supply_module(kind).matches_receipt(args, receipt, posted=posted)
+
+
 def domain(kind):
     return next(v for v in DOMAINS.values()if kind in v['features'])
 
 
 def ready(status,kind=None):
     choices=[domain(kind)]if kind is not None else list(DOMAINS.values())
+    if kind in MULTI_KIND_SETTINGS:
+        return MULTI_KIND_SETTINGS[kind].ready(status, kind)
+    if kind is None and any(module.ready(status) for module in MULTI_KIND_MODULES):
+        return True
     return any(isinstance(status,dict)and status.get('operation')==d['operation']and status.get('experimental')is False
         and all(status.get(k)is True for k in ('ready','abi_ready','live_validated','normal_command_queue'))
         and all(status.get(f)is True for f in ([d['features'][kind]]if kind else d['features'].values()))for d in choices)
 
 
+def list_wire(domain_spec, tag, date_raw=None):
+    if domain_spec['operation'] in {province.OPERATION, province.SUPPLY_OPERATION, doctrine.OPERATION, factory.OPERATION, repair_priority.OPERATION,
+                                    stockpile_conversion.OPERATION, naval_amount.OPERATION, naval_deployment.OPERATION,
+                                    area_defense_two.OPERATION}:
+        return f'list {tag} {date_raw}'
+    return f'list {tag}'
+
+
 def state(raw,tag,date_raw=None):
-    if isinstance(raw,dict) and raw.get("operation")==supply.OPERATION:return supply.state(raw,tag,date_raw)
+    if isinstance(raw, dict) and (module := SAVED_BY_OPERATION.get(raw.get("operation"))):
+        return module.state(raw, tag, date_raw)
     if (not isinstance(raw,dict)or raw.get('ok')is not True or raw.get('country')!=tag or raw.get('played')is not True
         or raw.get('paused')is not True or type(raw.get('date_raw'))is not int
         or(date_raw is not None and raw['date_raw']!=date_raw)):
@@ -144,7 +269,9 @@ def bind(kind,target,block,tag,date_raw):
     if kind not in FIELDS or set(target)!=PROPOSALS[kind]or not ready(block.get('capabilities'),kind):raise ValueError('formal sea/air action unavailable')
     if kind==TRANSFER:return transfer.bind(target,block,tag,date_raw)
     if kind==HOME:return home.bind(target,block,tag,date_raw)
-    if kind==SUPPLY:return supply.bind(target,block,tag,date_raw)
+    if module := MULTI_KIND_SETTINGS.get(kind):
+        return module.bind(kind, target, block, tag, date_raw)
+    if kind in SUPPLY_SETTINGS:return supply_module(kind).bind(target,block,tag,date_raw)
     s=state(block.get('state'),tag,date_raw)
     args={'expected_date':date_raw,'native_state':s,**copy.deepcopy(target)}
     if kind in LIFECYCLE:
@@ -178,7 +305,9 @@ def payload(tag,kind,args,*,build=False):
     if kind not in FIELDS or set(args)!=FIELDS[kind]:raise ValueError('wrong sea/air action fields')
     if kind==TRANSFER:return transfer.payload(tag,args,build=build)
     if kind==HOME:return home.payload(tag,args,build=build)
-    if kind==SUPPLY:return supply.payload(tag,args,build=build)
+    if module := MULTI_KIND_SETTINGS.get(kind):
+        return module.payload(tag, kind, args, build=build)
+    if kind in SUPPLY_SETTINGS:return supply_module(kind).payload(tag,args,build=build)
     s=state(args['native_state'],tag,args['expected_date'])
     if kind==PERIOD:
         value=air_prepare(tag,args['expected_date'],_one(s['wings'],args['wing_handle']),'daynight',args['period'],post=not build)
@@ -199,7 +328,9 @@ def payload(tag,kind,args,*,build=False):
 def baseline(kind,args,current):
     if kind==TRANSFER:return transfer.baseline(args,current)
     if kind==HOME:return home.baseline(args,current)
-    if kind==SUPPLY:return supply.baseline(args,current)
+    if module := MULTI_KIND_SETTINGS.get(kind):
+        return module.baseline(kind, args, current)
+    if kind in SUPPLY_SETTINGS:return supply_module(kind).baseline(args,current)
     before=state(args['native_state'],current['country'],args['expected_date']);current=state(current,current['country'],args['expected_date'])
     if kind in LIFECYCLE:
         if before!=current:raise ValueError('complete air lifecycle inventory changed')
@@ -210,8 +341,66 @@ def baseline(kind,args,current):
         if f['handle']!=g['handle']or [x['handle']for x in f['task_forces']]!=[x['handle']for x in g['task_forces']]or t!=u:raise ValueError('navy policy baseline changed')
 
 
+def validate_navy_mutation_batch(kinds):
+    navy = [kind for kind in kinds if kind.startswith('navy.')]
+    guarded = {NAVAL_ENGAGEMENT, NAVAL_REPAIR_ORDER, NAVAL_REPAIR_PORT, NAVAL_MOVEMENT, NAVAL_SHIP_REPAIR,
+               NAVAL_DOCK_QUEUE, NAVAL_DOCK_LAST, NAVAL_DOCK_RETURN, *navy_exercise.FIELDS}
+    if len(navy) > 1 and guarded.intersection(navy):
+        raise ValueError('A navy action with full task-force inventory proof requires a separate frozen navy batch')
+
+
+def validate_construction_queue_batch(kinds):
+    kinds = list(kinds)
+    if set(kinds) & (province.FIELDS.keys() | factory.FIELDS.keys() | repair_priority.FIELDS.keys()):
+        from native_logistics_construction_actions import FIELDS as logistics
+        if sum(kind.startswith('construction.') or kind in province.FIELDS or kind in logistics for kind in kinds) > 1:
+            raise ValueError('A construction action with a full queue baseline needs a separate frozen construction batch')
+
+
+def validate_scientist_focus_batch(kinds):
+    kinds = list(kinds)
+    science = scientist.FIELDS.keys() | PROJECT_SETTINGS.keys()
+    if 'focus.select' in kinds and science.intersection(kinds):
+        raise ValueError('Research facility actions bind political power; focus selection needs a separate frozen batch')
+    if PROJECT_SETTINGS.keys() & set(kinds) and sum(kind in science for kind in kinds) > 1:
+        raise ValueError('Special project actions need a separate frozen facility and scientist batch')
+
+
+def validate_production_inventory_batch(kinds):
+    kinds = list(kinds)
+    if set(kinds) & {stockpile_conversion.SET, naval_amount.SET, naval_deployment.PORT} and (
+            sum(kind.startswith('production.') for kind in kinds) > 1
+            or any(kind.startswith(('recruitment.', 'division_template.in_use.')) for kind in kinds)):
+        raise ValueError('This action needs a separate frozen production and equipment batch')
+
+
+def validate_army_inventory_batch(kinds):
+    kinds = list(kinds)
+    if set(kinds) & ({ARMY_EXERCISE} | area_defense.FIELDS.keys() | area_defense_two.FIELDS.keys()) and sum(
+            kind.startswith(("army.", "army_group.", "division.", "commander.")) for kind in kinds) > 1:
+        raise ValueError("Army exercise or area defense requires a separate frozen army batch")
+
+
 def resources(kind,args):
-    if kind==SUPPLY:return [("supply.node.setting",":".join(map(str,args["node_key"])))]
+    if module := MULTI_KIND_SETTINGS.get(kind):
+        return module.resources(kind, args)
+    if kind==SUPPLY_PRIORITY:return [("supply.transport.priority","national")]
+    if kind==EQUIPMENT_PRIORITIES:return [("equipment.priority.inventory","national")]
+    if kind in (NAVAL_DOCK_QUEUE,NAVAL_DOCK_LAST,NAVAL_DOCK_RETURN):
+        return [('navy.command',int(args['task_force_handle'],16)>>32), ('navy.dock.queue', None)]
+    if kind==NAVAL_SHIP_REPAIR:
+        return [('navy.command',int(args['task_force_handle'],16)>>32), ('navy.ship.repair.inventory', None)]
+    if kind==NAVAL_MOVEMENT:
+        return [('navy.command',int(args['task_force_handle'],16)>>32), ('navy.movement.inventory', None)]
+    if kind in (NAVAL_REPAIR_ORDER,NAVAL_REPAIR_PORT):
+        return [('navy.command',int(args['task_force_handle'],16)>>32), ('navy.repair.inventory', None)]
+    if kind==NAVAL_ENGAGEMENT:
+        return [('navy.command',int(args['task_force_handle'],16)>>32), ('navy.engagement.inventory', None)]
+    if kind==LAND_EQUIPMENT_PRIORITY:
+        scoped = [('recruitment', None), ('equipment_inventory', None)] if args['setting']=='recruitment' else [('army.organization', None)]
+        return [('land.equipment.priority', None), *scoped]
+    if kind in {ARMY_MOTORIZATION, ARMY_EXERCISE}:return [("army.organization",None)]
+    if kind in SUPPLY_SETTINGS:return [("supply.node.setting",":".join(map(str,args["node_key"])))]
     if kind==HOME:
         f=home.fleet(args['native_state'],args['fleet_handle'])
         return [('navy.command',int(t['handle'],16)>>32)for t in f['task_forces']]+[('navy.parent_fleet.regions',int(f['handle'],16)>>32)]
@@ -230,7 +419,10 @@ def effect(kind,args,current,*,before=None,after_clock=False,created_handle=None
     except (KeyError,ValueError,TypeError):return False
     if kind==TRANSFER:return transfer.effect(args,current,before=before,after_clock=after_clock,verified_target=verified_target)
     if kind==HOME:return home.effect(args,current,before=before,after_clock=after_clock,verified_target=verified_target)
-    if kind==SUPPLY:return supply.effect(args,current,before=before,after_clock=after_clock,verified_target=verified_target)
+    if module := MULTI_KIND_SETTINGS.get(kind):
+        return module.effect(kind, args, current, before=before, after_clock=after_clock,
+                               verified_target=verified_target)
+    if kind in SUPPLY_SETTINGS:return supply_module(kind).effect(args,current,before=before,after_clock=after_clock,verified_target=verified_target)
     if not after_clock and current['date_raw']!=args['expected_date']:return False
     original=copy.deepcopy(before or args['native_state'])
     if after_clock:
@@ -265,7 +457,11 @@ def effect(kind,args,current,*,before=None,after_clock=False,created_handle=None
 def retention_target(kind,args,current,*,handles=None):
     if kind==TRANSFER:return transfer.retention_target(args)
     if kind==HOME:return home.retention_target(args)
-    if kind==SUPPLY:return supply.retention_target(args)
+    if kind==NAVAL_SHIP_REPAIR:return ship_repair.retention_target(args,current)
+    if kind==NAVAL_MOVEMENT:return movement.retention_target(args,current)
+    if module := MULTI_KIND_SETTINGS.get(kind):
+        return module.retention_target(kind, args, current)
+    if kind in SUPPLY_SETTINGS:return supply_module(kind).retention_target(args)
     if kind not in LIFECYCLE:return None
     if handles is None:
         handles=([args['wing_handle'],created_wing(args,current)]if kind==SPLIT else [h for h in args['wing_handles']if h in{w['handle']for w in current['wings']}])
@@ -299,7 +495,8 @@ def saved_checks(kind,args,parsed):
 
 
 def collections(block,tag,date_raw):
-    if block["state"].get("operation")==supply.OPERATION:return supply.collections(block,tag,date_raw)
+    if module := SAVED_BY_OPERATION.get(block["state"].get("operation")):
+        return module.collections(block, tag, date_raw)
     s=state(block['state'],tag,date_raw)
     if s.get('operation')==home.OPERATION:
         return [{'id':f['handle'],**copy.deepcopy(f)}for f in s['fleets']]

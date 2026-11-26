@@ -8,10 +8,16 @@ from __future__ import annotations
 from copy import deepcopy
 import re
 
+import native_visible_contacts as contacts
+import own_railway_topology as railway
+from own_native_logistics import (HUB_INPUT, HUB_OPERATION, HUB_TARGETS, supply_hub_rows,
+                                  AVAILABILITY_INPUT, AVAILABILITY_OPERATION, AVAILABILITY_TARGETS,
+                                  supply_availability_rows)
+
 GEOMETRY_OPERATION = 'native_information_read_v2'
 SUPPLY_OPERATION = 'native_supply_flow_v1'
 NEED_OPERATION = 'native_equipment_need_v2'
-FIELDS = {'tactics', 'railway_provinces', 'supply_provinces', 'equipment_model_handles', 'battle_widths', 'battle_modifiers', 'country_intelligence_targets','division_template_slots'}
+FIELDS = {'tactics', 'railway_provinces', 'supply_provinces', 'equipment_model_handles', 'battle_widths', 'battle_modifiers', 'country_intelligence_targets','division_template_slots','air_regions','equipment_divisions',HUB_TARGETS,AVAILABILITY_TARGETS,contacts.TARGETS,railway.TARGETS}
 MAX_TARGETS = 16
 
 
@@ -25,10 +31,10 @@ def validate_queries(value, countries):
     for tag, targets in value.items():
         if not isinstance(targets, dict) or set(targets) - FIELDS:
             raise ValueError('unknown native information target field')
-        for field in ('tactics', 'battle_widths', 'battle_modifiers'):
+        for field in ('tactics', 'battle_widths', 'battle_modifiers', railway.TARGETS):
             if field in targets and type(targets[field]) is not bool:
                 raise ValueError(field + ' must be boolean')
-        for field in ('railway_provinces', 'supply_provinces', 'equipment_model_handles', 'country_intelligence_targets'):
+        for field in ('railway_provinces', 'supply_provinces', 'equipment_model_handles', 'country_intelligence_targets', 'air_regions', 'equipment_divisions', HUB_TARGETS, AVAILABILITY_TARGETS, contacts.TARGETS):
             if field not in targets:
                 continue
             rows = targets[field]
@@ -45,7 +51,7 @@ def validate_queries(value, countries):
                 identities = [int(h, 16) for h in rows]
             else:
                 if any(type(p) is not int or p <= 0 or p > 0x7fffffff for p in rows):
-                    raise ValueError('province targets require positive native IDs')
+                    raise ValueError(field + ' targets require positive native IDs')
                 identities = rows
             if len(identities) != len(set(identities)):
                 raise ValueError('duplicate native information target')
@@ -76,6 +82,11 @@ def collect_country(call, country, date_raw, targets, *, tactics_native=None):
         raise ValueError('positive frozen native date required')
     targets = validate_queries({country: targets}, [country])[country]
     inputs = {}
+    if contacts.TARGETS in targets:
+        selected = targets[contacts.TARGETS]
+        records = [call(contacts.OPERATION, f'province {country} {date_raw} {p}') for p in selected]
+        contacts.project(records, country, date_raw, expected_provinces=selected)
+        inputs[contacts.INPUT] = deepcopy(records)
     if 'country_intelligence_targets' in targets:
         from country_intelligence import OPERATION, read_payload, intelligence_rows
         records = [call(OPERATION, read_payload(country, target, date_raw))
@@ -99,6 +110,10 @@ def collect_country(call, country, date_raw, targets, *, tactics_native=None):
         raw = tactics_native if tactics_native is not None else call(GEOMETRY_OPERATION, f'tactics {date_raw}')
         tactic_catalog(raw, date_raw)
         inputs['tactics_native'] = deepcopy(raw)
+    if targets.get(railway.TARGETS):
+        raw = call(railway.OPERATION, railway.list_payload(country, date_raw))
+        railway.native_inventory(raw, country, date_raw)
+        inputs[railway.INPUT] = deepcopy(raw)
     if 'railway_provinces' in targets:
         rows = []
         for province in targets['railway_provinces']:
@@ -114,6 +129,16 @@ def collect_country(call, country, date_raw, targets, *, tactics_native=None):
         if [r.get('province_id') for r in rows] != targets['supply_provinces']:
             raise ValueError('native supply receipt differs from its requested province')
         inputs['native_supply_flows'] = deepcopy(rows)
+    if HUB_TARGETS in targets:
+        selected = targets[HUB_TARGETS]
+        records = [call(HUB_OPERATION, f'hub {country} {date_raw} {p}') for p in selected]
+        supply_hub_rows(records, country, date_raw, expected_provinces=selected)
+        inputs[HUB_INPUT] = deepcopy(records)
+    if AVAILABILITY_TARGETS in targets:
+        selected = targets[AVAILABILITY_TARGETS]
+        records = [call(AVAILABILITY_OPERATION, f'remaining {country} {date_raw} {p}') for p in selected]
+        supply_availability_rows(records, country, date_raw, expected_provinces=selected)
+        inputs[AVAILABILITY_INPUT] = deepcopy(records)
     if 'equipment_model_handles' in targets:
         rows = [call(NEED_OPERATION, f'need {country} {date_raw} {h}') for h in targets['equipment_model_handles']]
         if [int(r.get('model_handle', '0x0'), 16) for r in rows] != [int(h, 16) for h in targets['equipment_model_handles']]:

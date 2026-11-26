@@ -2,6 +2,10 @@ import native_air_navy_actions as sea_air
 """One bounded trial: five isolated countries, public diplomacy, sealed orders and a referee."""
 import copy
 import native_military_access_revoke_actions as access_revoke
+import native_military_access_granted_revoke as granted_revoke
+import native_diplomatic_guarantee_revoke as guarantee
+import native_diplomatic_guarantee_create as guarantee_create
+import native_diplomatic_improve_relations as improve_relations
 import native_justification_actions as justification
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -298,6 +302,26 @@ def native_proposal_targets(observed, *, row_limit=32):
                "laws": None, "construction_lines": None}
     if justification.BLOCK in observed:
         targets["war_goal_justification"]={"query":"native_justifications","proposals":[{"type":justification.CREATE,"args":{"recipient":"TAG","cb_type_index":"native index","state_id":"native state ID"}},{"type":justification.CANCEL,"args":{"recipient":"TAG","handle":"fresh own instance"}}],"meaning":"正常单州正当化创建或取消本国唯一目标实例；目标不要求参赛国，先公开补读和正常报价"}
+    if granted_revoke.BLOCK in observed:
+        targets["military_access_granted_revoke"] = {
+            "query": granted_revoke.FLAG,
+            "proposal": {"type": granted_revoke.KIND, "args": {"recipient": "TAG"}},
+            "meaning": "撤回对方进入本国的现有通行许可，不放弃本国进入对方的许可。"}
+    if guarantee.BLOCK in observed:
+        targets["diplomatic_guarantee_revoke"] = {
+            "query": guarantee.FLAG,
+            "proposal": {"type": guarantee.KIND, "args": {"recipient": "TAG"}},
+            "meaning": "仅撤回本国已向同桌国家提供的独立保障。原版报价；必须单独密封一轮。"}
+    if guarantee_create.BLOCK in observed:
+        targets["diplomatic_guarantee_create"] = {
+            "query": guarantee_create.FLAG,
+            "proposal": {"type": guarantee_create.KIND, "args": {"recipient": "TAG"}},
+            "meaning": "按原版资格向同桌国家提供新的独立保障，费用随本国已有保障改变，不自动参战。"}
+    if improve_relations.BLOCK in observed:
+        targets["diplomatic_improve_relations"] = {
+            "query": improve_relations.FLAG,
+            "proposals": [{"type": kind, "args": {"recipient": "TAG"}} for kind in improve_relations.KINDS],
+            "meaning": "按原版资格开始或停止本国对同桌国家的改善关系；分开看即时费用和生效后每日报价。"}
     if access_revoke.BLOCK in observed:
         targets["military_access_renounce"]={"query":access_revoke.FLAG,"proposal":{"type":access_revoke.KIND,"args":{"recipient":"TAG"}},"meaning":"放弃本国进入对方的许可，费用与冷却未知"}
     if 'diplomacy_actions_native' in observed:
@@ -308,7 +332,7 @@ def native_proposal_targets(observed, *, row_limit=32):
             'query_pending':'native_diplomacy_pending','query_outgoing':'native_diplomacy_outgoing',
             'cost_raw':None,'cooldown_raw':None,'delivery_status':'unknown','recipient_decision':'unknown'}
     from native_game import management_snapshot
-    for module in ("research_focus", "production", "politics", "construction", "decisions", "progression", "construction_add", "research_replace", "production_lifecycle", "production_active_naval"):
+    for module in ("research_focus", "production", "politics", "construction", "decisions", "progression", "construction_add", "research_replace", "production_lifecycle", "production_active_naval", "occupation", "garrison_support", "conditional_peace"):
         block = blocks.get(module)
         if block is None:
             continue
@@ -319,7 +343,70 @@ def native_proposal_targets(observed, *, row_limit=32):
             continue
         if state.get("country") != tag or state.get("date_raw") != date_raw or state.get("paused") is not True:
             raise ValueError("v6 proposal targets do not match the current own-country date")
-        if module == "research_replace":
+        if module == "conditional_peace":
+            targets[module] = {
+                "queries": ["native_conditional_peace_state"],
+                "peers": list(state["pairs"]),
+                "proposals": [
+                    {"type": "conditional_peace.send", "args": {"peer": "允许提出投降的对手政府标签"}},
+                    {"type": "conditional_peace.reply", "args": {"peer": "对方向本国提出投降的政府标签",
+                         "request_key": "本人待处理来件的原生键", "decision": "accept 或 reject"}},
+                ],
+                "meaning": "recipient_fraction_raw 以 100000 为满值，是引擎当前报价而非最终分。接受单独占用一回合，会开启真实参战方和会，尚不结束战争；拒绝保留原战争。",
+            }
+        elif module == "garrison_support":
+            targets[module] = {
+                "queries": ["native_garrison_support_state"],
+                "peers": list(state["pairs"]),
+                "proposals": [
+                    {"type": "garrison_support.request", "args": {"peer": "本国有报价的支援国标签"}},
+                    {"type": "garrison_support.amend", "args": {"peer": "来函国标签", "request_key": "本人收件箱请求键",
+                         "manpower": ("不超过本人 amendment_max、以 1000 为步长的正整数"
+                                      if "amendment_max" in state else "小于原数量的正整数")}},
+                    {"type": "garrison_support.reply", "args": {"peer": "来函国标签", "request_key": "本人收件箱请求键", "decision": "accept 或 reject"}},
+                    {"type": "garrison_support.cancel", "args": {"peer": "当前接受本国人力的国家标签"}},
+                ],
+                "meaning": "申请只确认已提交；回复或取消后才验证驻军合同。待处理请求只对收件方可见。",
+            }
+        elif module == "occupation":
+            targets["occupation"] = section = {"queries": [], "proposals": []}
+            if not state.get("subject_only"):
+                section.update(
+                    garrison_priority=state["garrison_priority"],
+                    occupied_tags=[peer for peer, row in state["targets"].items() if row["active_states"] > 0],
+                    queries=["native_occupation_targets", "native_occupation_policy_keys"],
+                    policy_keys_meaning="游戏定义全集；合法性以针对占领国的原生构造和 CanExecute 为准",
+                    proposals=[{"type": "occupation.country_law", "args": {"target": "TAG", "law": "原生政策键"}},
+                               {"type": "occupation.garrison_priority", "args": {"priority": "0|1|2（整数）"}}],
+                )
+            if not state.get("subject_only") and block["capabilities"].get("occupied_state_override"):
+                targets["occupation"]["queries"].append("native_occupation_states")
+                targets["occupation"]["proposals"].append({"type": "occupation.state_law",
+                    "args": {"target": "原占领国标签", "state_id": "州 ID（整数）", "law": "原生政策键或 null（清除）"}})
+            if block["capabilities"].get("garrison_template") and "template_ids" in state:
+                targets["occupation"].update(main_garrison_template=state["main_template"])
+                targets["occupation"]["queries"].append("native_garrison_template_candidates")
+                targets["occupation"]["proposals"].append({"type": "occupation.garrison_template",
+                    "args": {"target": "占领国标签或 null（本国默认）", "state_id": "州 ID；0 为上一级（整数）",
+                             "template": "原生 {type:52,id}，或 null 清除占领国／州覆盖"}})
+            subjects = state.get("subjects", {})
+            if subjects.get("release"):
+                section["queries"].append("native_release_targets")
+                section["release_targets"] = [peer for peer, row in subjects["release"].items() if row["state_ids"]]
+                section["proposals"].append({"type": "occupation.release_country",
+                    "args": {"target": "获释国标签", "puppet": "布尔值：释放为本国附庸", "retain_cores": "布尔值：保留本国共同核心州"}})
+            if "promotion" in subjects:
+                section["queries"].append("native_own_autonomy_promotion")
+                promotion = {"type": "occupation.promote_autonomy", "args": {"overlord": "自己当前的宗主国标签"}}
+                if subjects["promotion"].get("next_level") == "independent":
+                    promotion["effect"] = "升到终点：脱离当前宗主国成为独立国家。"
+                section["proposals"].append(promotion)
+            if subjects.get("reduction"):
+                section["queries"].append("native_overlord_autonomy_reduction")
+                section["proposals"].append({"type": "occupation.reduce_autonomy",
+                    "args": {"subject": "当前自己的附庸标签",
+                             "annex": "布尔值：只有下一步为 annexed 并确实要并吞该国时才填 true"}})
+        elif module == "research_replace":
             targets["research_replace_slots"] = {"total":len(state.get("slots", [])),
                 "preview":[{"slot_id":r.get("slot_id"),"current_technology":r.get("technology")} for r in state.get("slots", [])[:row_limit]]}
         elif module == "research_focus":
@@ -419,12 +506,28 @@ def native_proposal_targets(observed, *, row_limit=32):
     for domain_name,d in sea_air.DOMAINS.items():
         if d['block']in observed:
             block=observed[d['block']];rows=sea_air.collections(block,tag,date_raw)
+            if isinstance(rows,dict):
+                notice = ('Only currently legal blank folder or track slots. Exact price and experience pool come from the original engine.'
+                          if domain_name == 'doctrine_actions'
+                          else 'Queue and built level are different. Enqueue adds one level; stock Can decides the selected target.')
+                targets[domain_name]={'queries':list(rows),
+                    'collections':{key:{'total':len(value),'preview':value[:row_limit]} for key,value in rows.items()},
+                    'enabled_actions':[kind for kind in d['features'] if sea_air.ready(block['capabilities'],kind)],
+                    'proposal_fields':{kind:sorted(sea_air.PROPOSALS[kind]) for kind in d['features']},
+                    'notice':notice}
+                continue
             targets[domain_name]={'total':len(rows),'preview':rows[:row_limit],
                 'enabled_actions':[kind for kind in d['features']if sea_air.ready(block['capabilities'],kind)],
                 'notice':('Own controlled active-hub setting only; full node_key and target 0/1/2. Setting/effective readback is not actual supply gain; vehicle costs unknown.'if domain_name=='supply_motorization'else'Fleet home setting only, not relocation; ports are known controlled structures, normal per-fleet gate runs at proposal. Cache -1 means invalidated, not actual range; costs unknown.'if domain_name=='navy_home'else'Policies and own same-pool split/consolidation only; queue is not arrival/support. Lifecycle inventory evidence stays private.')}
             if domain_name=='navy_home':targets[domain_name]['ports']={'total':len(block.get('ports',[])),'preview':copy.deepcopy(block.get('ports',[])[:row_limit]),'discovery':copy.deepcopy(block.get('port_discovery'))}
             if domain_name in ('air_transfer','navy_home','supply_motorization'):
                 targets[domain_name]['proposal_fields']={kind:sorted(sea_air.PROPOSALS[kind]) for kind in d['features']}
+            if domain_name=='army_exercise':
+                targets[domain_name]['notice']='Start or stop ordinary training on an independent own army with no assigned or moving divisions. No set-until-trained mode or claim of XP and progress.'
+            if domain_name=='navy_repair_port':
+                targets[domain_name]['notice']='Explicit alternative naval base for a damaged own independent task force without a mission. The stock probe checks province control and reachability; queue and route retention are not repair completion.'
+            if domain_name=='navy_dock_return':
+                targets[domain_name]['notice']='Return one still-damaged detached ship while it and its idle parent are at the same own dock. Immediate effect removes it from the queue and stops its repairs; it does not heal. The original parent automatic repair mode becomes zero.'
             if domain_name=='air_transfer':
                 targets[domain_name]['notice']='Own known healthy airfields only; query native_air_transfer_bases. Accepted transfer is not arrival; inspect arrival_status. Allied bases and in-transit cancellation are not open.'
     import native_army_ef_actions as army_ef
@@ -1281,6 +1384,16 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                 if show_config.get('native_division_template_in_use')is True:payload['task']+=' 可查native_division_template_in_use与native_division_template_in_use_candidates；提议division_template.in_use.regiment.remove/add或support.add/replace/remove。remove仅{template_handle,x,y}，add/replace再含真实offered的definition_id,key；营仅已有列同组。完整三grid/单位关联/XP守卫软件填写；正常Save/Can与真实XP费用，资源退还和人力需求变化另记ledger，freepool未知不说已全部守恒。'
                 if show_config.get('native_division_template_edit')is True:payload['task']+=' 可查native_division_template_edit并仅提议division_template.support.remove {template_handle,x,y}；当前只覆盖normally-deletable unused模板的实际支援槽移除，正常Save/Update真实报价，目标同ID更新；原模板和全部兵力/库存/人力/征募及精确XP须同日独立保存验收。正费用不补回，不把scope当引擎全部编辑资格。'
                 if show_config.get('native_recruitment')is True:payload['task']+=' 可查native_recruitment_templates与native_recruitment本国队列概览；训练、装备、人力明细查native_recruitment_lines。概览的lines_offset/line_count用于详情查询的offset/limit（limit最多50，余页用next_offset），不是查询参数名。提议recruitment.create {template_handle}创建一条训练线，recruitment.location.set {conveyor_handle,province_id}选正常合法位置，recruitment.remove {conveyor_handle}停止队列，recruitment.deploy {conveyor_handle}只选所有line正常门均通过者。日期、数量、完整native/saved身份和quote由软件绑定；amount仅raw不解释循环次数。训练、装备与人力按matching-save原始字段查询，未知不说0；Deploy以实际新师ID/模板/位置独立读回。'
+                if show_config.get('native_scientist_assignment') is True:payload['task']+=' 查 native_scientist_assignment；用 research.facility.scientist.assign 或 .remove {program_handle,scientist_handle} 在本国完好空闲设施任命或撤任；任命限原版候选。这不会开启项目或增加研究进度。'
+                if show_config.get('native_doctrine_actions') is True:payload['task']+=' 查 native_doctrine_status 和 native_doctrine_choices；从引擎当前可买的候选提议 doctrine.grand.unlock {doctrine_key} 或 doctrine.sub.unlock {folder,track_key,doctrine_key}。只解锁空位，不覆盖现有学说；原版费用和经验类别以同日证据为准。'
+                if show_config.get('native_army_area_defense') is True:payload['task']+=' 查 native_army_area_defense。用 army.plan.area_defense.create {group_handle,state_id} 给空闲独立军创建单州区域防御；用 army.plan.area_defense.cancel {group_handle,state_id,order_id} 取消确切普通计划。计划与成员不代表部队已移动到位。'
+                if show_config.get('native_army_exercise') is True:payload['task']+=' 查 native_army_exercise，提议 army.exercise.set {group_handle,enabled} 开始或停止独立本国军队的普通演习。只选未领作战命令且成员静止的军队；开关不代表已有练度或经验收益。'
+                if show_config.get('native_repair_priority') is True:payload['task']+=' 查 native_building_repairs 和 native_repair_priority_order。选确切受损建筑行 construction.repair_priority.add {line_handle} 将其建筑类型加进全国维修优先级；用 construction.repair_priority.remove {building_type_id} 移除该类型。不取消维修或改变建筑损伤。'
+                if show_config.get('native_production_naval_amount') is True:payload['task']+=' 查 native_naval_production_amount_lines；用 production.naval_amount.set {line_handle,amount} 给普通本国舰线按原版单击调整生产数量，从该行的可选值选，-1 表无限量，不能用 0 删线。'
+                if show_config.get('native_production_equipment_conversion') is True:payload['task']+=' 查 native_production_equipment_conversion_lines；用 production.equipment_conversion.set {line_handle,enabled} 启停本国合格军工线的库存改装。源型号由原版按库存候选选择，不能指定；设置不等于已经消耗或产出装备。'
+                if show_config.get('native_factory_conversion') is True:payload['task']+=' 查 native_factory_conversion_choices 和 native_factory_conversion_queue；用 construction.factory.convert {state_id,direction}（civ_to_mil 或 mil_to_civ）排一个工厂转换，用 construction.factory.convert.cancel {line_handle} 取消确切转换。排队不代表已转换。'
+                if show_config.get('native_supply_node_construction') is True:payload['task']+=' 查 native_supply_node_construction_queue；用 logistics.supply_node.enqueue {province_id} 新排一个本国补给中心，logistics.supply_node.cancel {line_handle} 取消确切队列。原版检查位置，排队不代表已建成或有补给。'
+                if show_config.get('native_province_construction') is True:payload['task']+=' 查 native_province_construction_types 和 native_province_construction_queue；提议 construction.province.enqueue {province_id,building_type_id} 加一级、construction.province.reduce {line_handle,amount} 减少但保留、construction.province.cancel {line_handle} 删除整行。同一冻结队列只做一项；原版资格在提交前核对，入队不等于建成。'
                 if show_config.get('native_logistics_construction')is True:payload['task']+=' 可查native_logistics_ports、native_logistics_queue、native_logistics_railways。提议logistics.port.upgrade {province_id,building_type_id}或logistics.port.cancel {line_handle}，logistics.railway.upgrade {province_a,province_b}仅真实既有本国铁路边+1，logistics.railway.cancel {line_handle}只取消真实单级队列。日期、完整队列守卫与等级由软件绑定；铁路mode0正常插队，费用/进度未知不编造，排队不等于建成。'
                 if show_config.get('native_division_templates')is True:payload['task']+=' 可查native_division_templates和division_templates，只提议division_template.duplicate/delete {template_handle}；Duplicate由正常引擎按需报价并用默认中文名，Delete只按正常资格删unused模板。未知XP费用不是0；原模板、全部单位链接/库存/人力/征募及精确XP须同日保存核对，不重发未知结果。'
                 if show_config.get('native_army_plan_lifecycle')is True:payload['task']+=' 可提议army.plan.front.create {group_handle,front_handle,section_id}，仅普通顶层army无旧plan、全成员、正常同战区front整section；army.plan.front.delete {group_handle,order_id}仅单个停止type2叶front，须全成员绑定。查native_army_fronts/native_army_plan_lifecycle。独立读回定位新ID，队列回执effect=false不重发，未含进攻线或推进。'
@@ -1304,9 +1417,22 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                     payload['task'] += ' 可提议diplomacy.access.reply {incoming_handle,decision:accept|reject}，只从native_diplomacy_pending选择本国真实来件。软件绑定精确wrapper/action/双方/date；接受须请求方向actor-owned关系生效，拒绝须来件处理且关系不变。'
                 if show_config.get('native_advisors') is True:
                     payload['task'] += ' 可提议advisor.change {role,old,new}，仅当前冻结采集的runtime角色；移除new="-"，新增old="-"，替换给两人ID。查native_advisor_candidates/native_advisor_roles。软件取原生完整PP/CP生命周期报价并冻结守卫，不提交费用字段；脚本或资源相关/动态traits未支持时拒绝。'
-                if any(show_config.get(flag)is True for flag in sea_air.FLAGS if flag not in ('native_air_transfer','native_navy_home','native_supply_motorization')):
+                if any(show_config.get(sea_air.DOMAINS[name]['flag']) is True for name in ('air_operations','air_lifecycle','navy_operations')):
                     payload['task']+=' 可提议air.period.set {wing_handle,period:0白天/1夜间/2昼夜}；navy.reinforcement.set {task_force_handle,enabled:true/false}；navy.repair.mode {task_force_handle,mode:0不修/1低/2中/3高}；navy.repair.split {task_force_handle,enabled:true/false}；air.wing.split {wing_handle}均分或air.wings.consolidate {wing_handles}同池同经验合并。只用已启用native_air_operations/native_air_lifecycle/native_navy_operations查询句柄；不是到达/支援/已修好证明。'
                 if show_config.get('native_supply_motorization')is True:payload['task']+=' 可提议supply.motorization.set {node_key,target}：从native_supply_motorization查询完整二元node_key，target仅0/1/2；软件绑定日期、played、本国活动hub与当前值。只设置本国节点机动化，不代表实际供给改善，cost和全国卡车需求分别查询，不编造缺项为0。'
+                if show_config.get('native_supply_allies') is True:payload['task']+=' 可提议 supply.allies.set {node_key,enabled}，从 native_supply_allies 查询本国补给中心／港口完整键。只改盟友供给许可，不代表实际供给已经改变。'
+                if show_config.get('native_supply_transport_priority') is True:payload['task']+=' 可提议 supply.transport.priority.set {priority}：0 低、1 中、2 高。查 native_supply_transport_priority 查看本国卡车补充优先级；它不是铁路或节点火车优先级。'
+                if show_config.get('native_country_equipment_priorities') is True:payload['task']+=' 可提议 equipment.priority.set {setting,priority}：setting 仅 reinforcement（前线补充）或 upgrades（替换升级），priority 0低／1中／2高。先查 native_country_equipment_priorities，同一冻结批次只改一项。'
+                if show_config.get('native_land_equipment_priorities') is True:payload['task']+=' 查 native_land_equipment_priorities，提议 land.equipment.priority.set {setting,handle,priority}；setting 仅 recruitment（征募项目）或 theater（陆军战区），priority 0低／1中／2高。只改配置，不代表装备已分配。'
+                if show_config.get('native_army_motorization') is True:payload['task']+=' 可提议 army.motorization.set {group_handle,level}：查 native_army_motorization 选择现有军队／集团军，0/1/2；集团军同步影响查询所列直接下辖，不改变部队编制。'
+                if show_config.get('native_navy_dock_queue') is True:payload['task']+=' 查 native_navy_dock_queue，提议 navy.ship.repair.queue.set {task_force_handle,ship_handle,enabled}。只改在本国当前维修基地、整队维修中的所选舰；撤下时须同队另有舰在队列，撤下会把该整队的自动维修策略置 0。当前已分离队及最后一舰不在此入口。'
+                if show_config.get('native_navy_repair_port') is True:payload['task']+=' 查 native_navy_repair_port，提议 navy.repair.order.start_at_port {task_force_handle,port_province}。独立受损且未分配任务的本国舰队可选择不同军港；原版先核港口控制和能否抵达，接受指令不等于抵港或修毕。'
+                if show_config.get('native_navy_dock_return') is True:payload['task']+=' 查 native_navy_dock_return，提议 navy.ship.repair.dock.return {task_force_handle,ship_handle}。选择同港的分离维修子队与其中唯一受损舰；撤出维修队列后原版返原父队，但不恢复强度。父队自动维修档位归零。'
+                if show_config.get('native_navy_dock_last') is True:payload['task']+=' 查 native_navy_dock_last，提议 navy.ship.repair.queue.remove_last {task_force_handle,ship_handle}。只撤下本国港口的一支整队手动维修的最后一舰；原版同时结束本队当前维修，不代表损伤已修复。'
+                if show_config.get('native_navy_ship_repair') is True:payload['task']+=' 查 native_navy_ship_repair 的原版单舰分离维修候选，提议 navy.ship.repair.detach {task_force_handle,ship_handle}；从当前本国父队只分离所选受损舰，原版选邻近维修港。新子队和同日舰艇守恒必须实际核对；分离不等于已修好或返队。'
+                if show_config.get('native_navy_movement') is True:payload['task']+=' 查 native_navy_movement，提议 navy.task_force.route {task_force_handle,mode,destination_province_id}。mode 用 replace（新建或替换）、append（加入现有路线之外的航点）或 stop（清除路线，目的地 null）。只限一支未分离、非维修状态的特遣队；目的地须通过原版 Can。设置路线不等于到达。'
+                if show_config.get('native_navy_repair_order') is True:payload['task']+=' 查 native_navy_repair_order，提议 navy.repair.order {task_force_handle,command}，command 用当前候选的 start 或 cancel。start 只用于没有现有移动路径且需维修的本国独立特遣队，前往原版选择的最近港口；不是已经抵达或修好。取消时如果仍需维修，原版会关闭该队自动维修。'
+                if show_config.get('native_navy_engagement') is True:payload['task']+=' 查 native_navy_engagement，提议 navy.engagement.set {task_force_handle,rule}，只用该任务的 selectable_rules；0不接战、1低风险、2中风险、3高风险、4总是接战。改变规则不等于实际接战。'
                 if show_config.get('native_navy_home')is True:payload['task']+=' 可提议navy.home.set {fleet_handle,target_province_id}：从native_navy_home选本国舰队，native_navy_home_ports是本国已知港口结构，不保证该fleet可用；提议时正常门禁判定。只设置母港，不代表移泊；正常range缓存失效为-1，不是实际航程，费用未知。'
                 if show_config.get('native_air_transfer')is True:payload['task']+=' 可提议air.base.transfer {wing_handle,target_state_id}，从native_air_transfer选本国联队、native_air_transfer_bases选已知本国机场；软件填基地handle和状态守卫。正常命令接受只表示调动已设置，arrival_status区分in_transit和arrived，不等于已执行支援任务；在途取消回当前源机场未开放。'
                 if show_config.get('native_resource_trade_all_resources') is True:

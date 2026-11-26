@@ -150,6 +150,23 @@ class CampaignCompletionTests(unittest.TestCase):
                 self.assertEqual(fake.steps, [24])
                 self.assertFalse(result.get('ending', {}).get('finished', False))
 
+    def test_uncommitted_replacement_does_not_resume_or_reissue_the_load(self):
+        from native_session import campaign_epoch_path
+        with tempfile.TemporaryDirectory() as folder, CompletionFixture(Path(folder)) as fake:
+            run_campaign('checkpoint', 'unused', 1, 'unused', through_turn=1)
+            directory = Path(folder) / 'runs' / 'campaigns' / 'checkpoint'
+            journal = campaign_epoch_path(directory, 2) / 'native_requests'
+            journal.mkdir(parents=True)
+            (journal / 'reattachment.json').write_text('{"status":"loading"}')
+            with patch('native_campaign.NativeGame', side_effect=AssertionError('must not reconnect')):
+                with self.assertRaisesRegex(ValueError, 'uncommitted game reattachment'):
+                    run_campaign('checkpoint', 'unused', 1, 'unused', resume=True)
+                with self.assertRaisesRegex(ValueError, 'reconciled; do not load again'):
+                    run_campaign('checkpoint', 'unused', 2, 'private/save games', resume=True,
+                                 reattach_userdir=Path('private'), creation_time=9)
+            self.assertEqual(fake.steps, [24])
+            self.assertEqual(fake.decide.call_count, 1)
+
     def test_legacy_unconfigured_runs_fixed_limit(self):
         with tempfile.TemporaryDirectory() as folder, CompletionFixture(Path(folder)) as fake:
             result = run_campaign('legacy', 'unused', 1, 'unused')

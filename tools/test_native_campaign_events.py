@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from native_campaign_events import process_pending
+from native_campaign_events import _same_pending_instance, confirmed_event_choices, process_pending
 from native_event_review import EventReview, installed_text_provider
-from test_native_event_review import World
+from test_native_event_review import RecordWorld, World
 
 
 class CampaignWorld(World):
@@ -27,16 +27,20 @@ class CampaignWorld(World):
         self.controller = target
         return {'ok': True}
 
-    def call(self, operation, payload='', *, request_id):
+    def call(self, operation, payload='', *, request_id, allow_pending_replay=True):
         if operation == 'main_status':
             return {'ok': True}
         assert self.controller == 'ITA'
-        return super().call(operation, payload, request_id=request_id)
+        return super().call(operation, payload, request_id=request_id, allow_pending_replay=allow_pending_replay)
 
     def read(self, game, main, controls):
         result = self.observe('ITA')
         result['played_index'] = {'GER': 3, 'ITA': 16, 'FRA': 7}[self.controller]
         return result
+
+
+class CampaignRecordWorld(CampaignWorld, RecordWorld):
+    pass
 
 
 class CampaignEventsTests(unittest.TestCase):
@@ -60,6 +64,47 @@ class CampaignEventsTests(unittest.TestCase):
         return process_pending(self.world, ['GER', 'ITA'], self.root, self.config,
                                kwargs.pop('model_complete', self.complete),
                                pending_reader=self.world.read, **kwargs)
+
+    def test_same_pending_event_can_gain_its_normal_window_after_switching_owner(self):
+        record = RecordWorld().row
+        registered = World().row
+        self.assertTrue(_same_pending_instance(record, registered))
+        self.assertFalse(_same_pending_instance(record, {**registered, "event_handle": "0xABC"}))
+        self.assertFalse(_same_pending_instance(record, {**registered, "country": "GER"}))
+        self.assertFalse(_same_pending_instance(record, {**registered, "pending_record_present": False}))
+
+    def test_record_scope_routes_to_actual_owner_and_only_remembers_confirmed_selection(self):
+        self.world = CampaignRecordWorld()
+        self.config["native_event_record_scope"] = True
+        result = self.run_events(own_context=lambda tag: {"owner_context": tag})
+        self.assertEqual(self.world.switches, [("GER", "ITA"), ("ITA", "GER")])
+        self.assertEqual(len(self.requests), 1)
+        model, messages = self.requests[0]
+        payload = json.loads(messages[1]["content"])
+        self.assertEqual(payload["own_context"], {"owner_context": "ITA"})
+        self.assertIsNone(payload["window_handle"])
+        self.assertEqual(model["model"], "italy")
+        self.assertNotIn("scope_handle", payload)
+        self.assertEqual(result["handled"][0]["result"]["mode"], "no_window_record")
+        self.assertEqual(confirmed_event_choices(self.root, "ITA")[0]["option_key"], "news.12.a")
+        self.assertEqual(confirmed_event_choices(self.root, "GER"), [])
+
+    def test_owner_receives_a_live_deadline_and_no_expired_choice_is_requested(self):
+        cutoff = {"kind": "stock_window_auto_selection_cutoff", "date_raw": self.world.date + 12,
+                  "hours_remaining": 12, "reached": False, "witness": "pending_record_and_window"}
+        self.world.row["deadline"] = cutoff
+        self.run_events()
+        self.assertEqual(json.loads(self.requests[0][1][1]["content"])["deadline"], cutoff)
+
+    def test_expired_event_stops_before_prompt_or_post(self):
+        self.world.row["deadline"] = {
+            "kind": "stock_window_auto_selection_cutoff", "date_raw": self.world.date,
+            "hours_remaining": 0, "reached": True, "witness": "pending_record_and_window"}
+        with self.assertRaisesRegex(ValueError, "cutoff reached"):
+            self.run_events()
+        self.assertEqual(self.requests, [])
+        self.assertFalse(any(payload.startswith("select ") for _, payload, _ in self.world.calls))
+        self.assertEqual(self.world.controller, "GER")
 
     def test_meaningful_single_eligible_still_calls_only_owner_private_model(self):
         result = self.run_events(own_context=lambda tag: {'intent': tag + ' private'})

@@ -29,28 +29,19 @@ def management_block(tag="AUS", date=100, *, native_construction=False):
                      "laws": [{"id": "old_law", "slot": "economy", "owned": True},
                               {"id": "new_law", "slot": "economy", "owned": False}]}}
     result = {}
-    modules = dict(MANAGEMENT_MODULES)
-    modules.pop('decisions', None)
-    modules.pop('progression', None)
-    modules.pop('construction_add', None)
-    modules.pop('research_replace', None)
-    modules.pop('production_lifecycle', None)
-    modules.pop('production_active_naval',None)
-    if not native_construction:
-        modules.pop("construction", None)
-    else:
+    if native_construction:
         states["construction"] = {"country": tag, "date_raw": date, "paused": True,
             "lines": [{"handle": "0x300000010", "id": 16, "type": 1, "kind": "building_construction",
                        "priority": 1, "amount_raw": 3},
                       {"handle": "0x300000011", "id": 17, "type": 1, "kind": "building_construction",
                        "priority": 2, "amount_raw": 4}]}
-    for module, operation in modules.items():
-        capability = {"operation": operation, "ready": True, "abi_ready": True,
+    for module, state in states.items():
+        capability = {"operation": MANAGEMENT_MODULES[module], "ready": True, "abi_ready": True,
                       "live_validated": True, "normal_command_queue": True,
                       "research_select": True, "focus_select": True,
                       "factories_delta": True, "queue_priority": True, "law_replace": True}
         if module == "construction": capability.update(construction_priority=True, construction_remove=True)
-        result[module] = {"capabilities": capability, "state": states[module], "candidates": [],
+        result[module] = {"capabilities": capability, "state": state, "candidates": [],
                           "coverage": {"mode": "explicit_proposal_subset", "exhaustive": False,
                                        "proposed": 0, "build_attempted": 0, "accepted": 0}}
     return result

@@ -29,15 +29,16 @@ def march_support_review(observed, deployments):
     if not moving:
         return []
     from native_information import _collections
+    from own_native_logistics import HUB_COLLECTION, AVAILABILITY_COLLECTION
     collections = _collections(observed)
     routes = {p for a in moving for p in [a['location'], *a['path']]}
     reviews = []
     specs = [
         ('air', ('native_air_transfer', 'native_air_transfer_bases', 'air'),
          '检查本国机场、联队当前基地/转场目标与沿途空域任务；确认航程、任务收益和燃油负担再提议，已有效不重复。'),
-        ('motorization', ('native_supply_motorization', 'logistics_native_supply_flows'),
+        ('motorization', ('native_supply_motorization', AVAILABILITY_COLLECTION, 'logistics_native_supply_flows'),
          '检查行军省份真实补给来源与现有本国中心的有效摩托化档位；已有足够档位不重复，卡车/燃油和覆盖收益未知先查。'),
-        ('construction', ('logistics_railways', 'native_logistics_queue', 'native_logistics_railways', 'native_building_types', 'native_construction_lines'),
+        ('construction', (HUB_COLLECTION, 'logistics_railways', 'native_logistics_queue', 'native_logistics_railways', 'native_building_types', 'native_construction_lines'),
          '核对沿途既有铁路、补给建设资格及队列；有真实缺口且能及时受益才建设/修复，不每轮随机升级铁路，已有工程不重复。')]
     for domain, names, instruction in specs:
         discovered = {}
@@ -46,9 +47,7 @@ def march_support_review(observed, deployments):
             if not isinstance(rows, list):
                 continue
             selected = rows
-            if name == 'logistics_native_supply_flows':
-                selected = [r for r in rows if r.get('province_id') in routes]
-            elif name == 'logistics_railways':
+            if name in ('logistics_native_supply_flows', 'logistics_railways', HUB_COLLECTION, AVAILABILITY_COLLECTION):
                 selected = [r for r in rows if r.get('province_id') in routes]
             discovered[name] = copy.deepcopy(selected[:8])
         reviews.append(dict(id='march_support.'+domain, domain=domain,
@@ -156,20 +155,52 @@ def build_turn_agenda(observed, settings=None):
 
     # These existing raw fields have no verified conversion or consumption rate.
     # Do not invent low-fuel percentages or turn an 81.75 raw supply value into %.
-    gap('logistics.supply_units', 'logistics', '现有补给 raw 不能可靠换算供需比或路线瓶颈。',
-        '查询带明确单位的本国补给供需与路径容量。', '/information_context/logistics/query_collections/unit_logistics')
+    gap('logistics.supply_units', 'logistics', '部队补给 raw 不能可靠换算供需比。',
+        '查看已采集的省份剩余补给与中心瓶颈；另核实部队实际供需。', '/information_context/logistics/query_collections/unit_logistics')
     gap('logistics.fuel_endurance', 'logistics', '燃油存量/容量 raw 缺少已核实单位与消耗时段，续航未知。',
         '查询同单位燃油存量、消耗率及时间范围。', '/information_context/resources/fuel')
-    gap('intelligence.border_enemy_estimate', 'intelligence', '未取得可靠可见边境敌军估算。',
-        '查询公开可见敌军情报；不从全存档隐藏敌军推算。')
-    gap('air.superiority_percent', 'air', '未取得有明确分母与地区范围的空域控制百分比。',
-        '查询该空域可见空情与百分比口径。', '/information_context/air_execution')
+    from native_visible_contacts import COLLECTION as VISIBLE_CONTACTS, LOWER_BOUND
+    contacts = info.get(VISIBLE_CONTACTS) or []
+    known = [(i, row) for i, row in enumerate(contacts)
+             if row.get('country') == country and row.get('date_raw') == observed.get('date_raw')
+             and type(row.get(LOWER_BOUND)) is int and row[LOWER_BOUND] > 0]
+    if not known:
+        gap('intelligence.border_enemy_estimate', 'intelligence', '本轮未取得确认的逐省敌方陆师接触。',
+            '查询当前视角的已知接触；未知省份不能当作没有敌军。')
+    for i, row in known[:3]:
+        alert('intelligence.land_contact.' + str(row['province_id']), 'intelligence',
+              f"省份 {row['province_id']} 确认可见至少 {row[LOWER_BOUND]} 个交战方陆师。",
+              '结合本国战斗和移动路径判断；可见下限不等于敌方总数。',
+              '/information_context/' + VISIBLE_CONTACTS + '/' + str(i))
+    air_power = (observed.get('information_context') or {}).get('native_air_superiority') or []
+    qualified_air = [(i, row) for i, row in enumerate(air_power) if row.get('country') == country
+                     and row.get('date_raw') == observed.get('date_raw') and _number(row.get('friendly_share_percent'))]
+    if not qualified_air:
+        gap('air.superiority_percent', 'air', '未取得有明确分母与地区范围的空域控制百分比。',
+            '查询该空域可见空情与百分比口径。', '/information_context/air_execution')
+    for i, row in qualified_air:
+        if row['friendly_share_percent'] < 50:
+            alert('air.superiority.' + str(row['region_id']), 'air',
+                  '原版空域面板显示该区敌侧总空中力量超过友侧。',
+                  '按该区任务目标评估是否调整联队；不要把空中力量百分比当成飞机数量。',
+                  '/information_context/native_air_superiority/' + str(i))
 
-    gap('equipment.live_deficit', 'production',
-        '带日期的装备请求不等于当前缺编；静态模板基准未应用游戏修正，不能据此算当前缺编率。',
-        '查询并核对本国当前装备库存、现役有效需求与产线缺口，不把历史请求当当前百分比。',
-        '/information_context/logistics/query_collections/equipment_requests',
-        '/information_context/logistics/query_collections/template_base_requirements')
+    equipment = (observed.get('information_context') or {}).get('native_division_equipment') or []
+    confirmed = [(i, row) for i, row in enumerate(equipment)
+                 if row.get('country') == country and row.get('date_raw') == observed.get('date_raw')
+                 and row.get('availability') == 'available']
+    if not confirmed:
+        gap('equipment.live_deficit', 'production',
+            '带日期的装备请求不等于当前缺编；静态模板基准未应用游戏修正，不能据此算当前缺编率。',
+            '查询并核对本国当前装备库存、现役有效需求与产线缺口，不把历史请求当当前百分比。',
+            '/information_context/logistics/query_collections/equipment_requests',
+            '/information_context/logistics/query_collections/template_base_requirements')
+    for i, row in confirmed:
+        if any(item['missing'] > 0 for item in row['equipment']):
+            alert('equipment.live_deficit.' + str(row['unit_id']), 'production',
+                  '该师现有装备低于原版当前编制需求。',
+                  '先检查缺少的装备类别、库存与补充优先级，再决定是否调整产线。',
+                  '/information_context/native_division_equipment/' + str(i))
 
     phase = 'deployment_review' if turn <= 2 else 'readiness_review' if turn <= 4 else 'bottleneck_and_results_review'
     why, action = {

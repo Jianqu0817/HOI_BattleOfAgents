@@ -15,7 +15,10 @@ The brief contains only a small summary and query counts. Read full records with
 | `systems_command_resources` | Saved XP, command power, convoy/nuclear structures; original units and source paths. |
 | `systems_recruitment` | Deployment conveyors/lines, saved template references, equipment and raw training; not a count of completed divisions. |
 | `systems_character_roles` | Own saved character role records. Saved handles are not native pointers. |
-| `systems_occupation` | Own occupation policy and recorded metrics; no implicit percent conversion. |
+| `systems_occupation` | Own occupied countries and active states. `state_rows` reports each state's explicitly recorded law, template override and available garrison strength, manpower and equipment needs. The occupied-country template appears when recorded. Inactive states from old records are excluded, and metrics keep their original units. |
+| `systems_garrison_policy` | Own recorded country-wide priority and saved garrison template handle. Missing priority stays unknown; the saved template handle is not native command authority. |
+| `systems_garrison_support` | Own active agreements. Receiving records carry the exact saved manpower; providing records carry the recipient and start date, not the amount. Pending requests are only available through the separate scoped native player interface. |
+| `systems_subject_relations` | Current government's subject and overlord relationships, level and start date. Own autonomy progress and adjacent levels are available only to the subject; no other country's effects or private progress are included. Ambiguous records stay unknown. |
 | `systems_agency` | Limited own agency fields. The raw `building` field is not a ready flag. Enemy cryptology is excluded. |
 | `systems_land_theatres` | Saved theatres and members matched to the own force inventory. |
 | `systems_army_groups` | Own saved armies, matched members, leader reference and limited order metadata. Raw order types are not translated into unverified commands. |

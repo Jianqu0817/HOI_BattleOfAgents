@@ -24,15 +24,31 @@ from model_trial import (decide, digest, own_history, NATIVE_BRIEF_V3, NATIVE_BR
                          native_projection_schedule, native_projection_version, NATIVE_BRIEF_V5,
                          NATIVE_BRIEF_V6)
 from native_capture import capture, static_context, read_world, read_campaign_world
-from native_game import NativeGame
+from native_game import NativeGame, DIPLOMATIC_RELATION_ACTIONS
+from native_air_navy_actions import FLAGS as REGISTERED_POLICY_FLAGS
 from native_observation import build_observation, to_native_plan
 from native_turn import NativeTurn, MOVEMENT_KINDS, action_arrival
+from native_session import campaign_epoch_path, campaign_process_epochs
 import player_change_review as change_review
 import private_review_clock as private_clock
+import native_campaign_peace as peace_agenda
 from show_context import select_show_step, war_capture_kwargs, apply_war_stage, turn_show_context, deal_show, with_show_events
 from story_channels import build_public_events, compress_own_memory, settle_commitments
 from performance import post_seal
-from native_campaign_ending import validate_ending, evaluate_ending
+from native_campaign_ending import capitulation_capture_kwargs, validate_ending, evaluate_ending
+
+
+NATIVE_REGISTERED_ACTION_FLAGS = (
+    'native_army_reassignment', 'native_army_hierarchy', 'native_army_lifecycle',
+    'native_army_tree', 'native_army_commanders', 'native_army_tree_extension',
+    'native_army_plan_execution', 'native_army_plan_lifecycle', 'native_army_offensive',
+    'native_army_plan_management', 'native_army_plan_chain_assignment', 'native_recruitment',
+    'native_logistics_construction', 'native_division_templates', 'native_division_template_edit',
+    'native_division_template_in_use',
+    *REGISTERED_POLICY_FLAGS,
+)
+NATIVE_DIPLOMACY_ACTION_FLAGS = ('native_diplomacy_send', 'native_diplomacy_reply', 'native_justification',
+                                 *dict.fromkeys(domain.FLAG for domain in DIPLOMATIC_RELATION_ACTIONS.values()))
 
 
 def read(path):
@@ -135,18 +151,11 @@ def capture_after_event(game, tags, directory, name, index, context, config, *,
                         matching_save, previous, capture_management):
     # The same enabled domains as the ordinary before/after captures; no new
     # capability is implied by choosing an event.
-    flags = ('native_country_management', 'native_country_systems', 'native_construction',
+    flags = ('native_country_management', 'native_country_systems', 'native_scientific_programs', 'native_construction',
              'native_decisions', 'native_progression', 'native_construction_enqueue',
-             'native_research_replace', 'native_army_organization', 'native_army_reassignment',
-             'native_army_hierarchy', 'native_army_lifecycle', 'native_army_tree',
-             'native_army_commanders', 'native_army_tree_extension', 'native_army_plan_execution',
-             'native_army_plan_lifecycle', 'native_army_offensive', 'native_army_plan_management',
-             'native_army_plan_chain_assignment', 'native_recruitment', 'native_logistics_construction',
-             'native_division_templates', 'native_division_template_edit', 'native_division_template_in_use',
-             'native_air_operations', 'native_air_transfer', 'native_navy_home', 'native_supply_motorization',
-             'native_air_lifecycle', 'native_navy_operations', 'native_diplomacy_requests',
-             'native_diplomacy_send', 'native_diplomacy_reply', 'native_military_access_revoke',
-             'native_justification', 'native_production_lifecycle', 'native_production_extended',
+             'native_research_replace', 'native_army_organization',
+             *NATIVE_REGISTERED_ACTION_FLAGS, 'native_diplomacy_requests', *NATIVE_DIPLOMACY_ACTION_FLAGS,
+             'native_production_lifecycle', 'native_production_extended',
              'native_production_active_naval', 'native_resource_trade', 'native_resource_trade_lifecycle',
              'native_resource_trade_all_resources', 'native_advisors')
     kwargs = {flag: True for flag in flags if config.get(flag)}
@@ -154,9 +163,13 @@ def capture_after_event(game, tags, directory, name, index, context, config, *,
         kwargs.update(enable_management_actions=True, management_proposals=config.get('management_proposals'))
     if 'native_information_queries' in config:
         kwargs['native_information_queries'] = config['native_information_queries']
+    for scope in ('native_occupation_targets', 'native_subject_actions', 'native_garrison_support', 'native_conditional_peace'):
+        if scope in config:
+            kwargs[scope] = config[scope]
     return capture(game, tags, directory, name, index, map_context=context,
                    observer_tags=config.get('observer_countries', ()), matching_save_path=matching_save,
                    **war_capture_kwargs(config, save_path=matching_save),
+                   **capitulation_capture_kwargs(config.get('native_ending')),
                    previous_observations=previous, native_army_orders=config.get('native_army_orders', False),
                    native_army_groups=config.get('native_army_groups', False), **kwargs)
 
@@ -271,12 +284,40 @@ def adapt_actions(native, execution, requests):
                 final = next(r for r in native["effects"] if (r["country"], r["action_id"]) == (tag, action["id"]))
                 attach_stop_evidence(actions[-1], effect, final, native.get("opening_effects_date_raw", native["date_raw"]))
     import native_diplomacy_actions as diplomacy_actions
+    import native_diplomatic_guarantee_revoke as guarantee
+    import native_diplomatic_guarantee_create as guarantee_create
+    import native_diplomatic_improve_relations as improve_relations
+    from native_game import BILATERAL_SENDS
     for entry in actions:
-        if entry['action']['type']==diplomacy_actions.SEND:
+        for domain in (guarantee, guarantee_create):
+            if entry['action']['type'] == domain.KIND:
+                source = effects[(entry['country'], entry['action']['id'])]
+                if source.get(domain.SAVE_PURPOSE, {}).get('verified') is True:
+                    entry[domain.MODULE] = {
+                        'recipient': entry['action']['args']['recipient'],
+                        'political_power_cost_raw': source['cost_raw'],
+                        'world_tension_quote_raw': source['tension_quote_raw'],
+                        'world_tension_before_raw': source['world_tension_before_raw'],
+                        'world_tension_after_raw': source['world_tension_after_raw'],
+                        'same_hour_save_verified': True,
+                    }
+        if entry['action']['type'] in improve_relations.KINDS:
+            source = effects[(entry['country'], entry['action']['id'])]
+            if source.get(improve_relations.SAVE_PURPOSE, {}).get('verified') is True:
+                entry['diplomatic_improve_relations'] = {
+                    'recipient': entry['action']['args']['recipient'],
+                    'active': entry['action']['type'] == improve_relations.START,
+                    'immediate_political_power_cost_raw': source['cost_raw'],
+                    'daily_political_power_quote_raw': source['daily_cost_quote_raw'],
+                    'same_hour_save_verified': True,
+                }
+        if entry['action']['type'] in {diplomacy_actions.SEND, *BILATERAL_SENDS}:
             source=effects[(entry['country'],entry['action']['id'])]
             entry.update(status='submitted' if source.get('submission_verified') else 'unknown',effect_status='unknown',
                 submission_verified=source.get('submission_verified',False),submission_scope='this_module_local_queue_evidence',
-                delivery_status='unknown',recipient_decision='unknown',access_effect_verified=False)
+                delivery_status='unknown',recipient_decision='unknown')
+            if entry['action']['type'] == diplomacy_actions.SEND:
+                entry['access_effect_verified'] = False
     import native_air_navy_actions as sea_air
     for entry in actions:
         if entry['action']['type']in sea_air.FIELDS:
@@ -287,8 +328,87 @@ def adapt_actions(native, execution, requests):
                 cost_status='unknown',arrival_status='unknown',support_status='unknown',
                 stock_save_verified=source.get('stock_save_verified',False),
                 inventory_verification=copy.deepcopy(source.get('air_inventory_save')))
-            if entry['action']['type']==sea_air.SUPPLY:
-                entry.update(effect_scope='own_hub_setting_not_actual_supply_gain',supply_save_verification=copy.deepcopy(source.get('supply_save_verification')),supply_save_verified=source.get('supply_save_verified',False),actual_setting_verified=source.get('effect_verified',False),actual_supply_effect=None,cost=None,vehicles_in_use=None)
+            if entry['action']['type'] in sea_air.SUPPLY_SETTINGS:
+                scope = {sea_air.SUPPLY_PRIORITY:'own_national_truck_priority_not_actual_supply_gain',
+                         sea_air.EQUIPMENT_PRIORITIES:'own_equipment_priority_not_inventory_change',
+                         sea_air.ARMY_MOTORIZATION:'own_army_and_immediate_children_motorization_not_supply_gain',
+                         sea_air.ARMY_EXERCISE:'own_independent_army_exercise_setting_not_training_progress',
+                         sea_air.LAND_EQUIPMENT_PRIORITY:'own_recruitment_or_theater_equipment_priority_not_inventory_change',
+                         sea_air.NAVAL_ENGAGEMENT:'own_task_force_engagement_rule_not_combat_or_engagement',
+                         sea_air.NAVAL_REPAIR_ORDER:'own_task_force_repair_order_not_completed_repairs',
+                         sea_air.NAVAL_REPAIR_PORT:'exact_own_repair_destination_not_repair_completion',
+                         sea_air.NAVAL_MOVEMENT:'exact_own_task_force_navigation_route_not_teleport',
+                         sea_air.NAVAL_SHIP_REPAIR:'exact_ship_detached_to_new_repair_child',
+                         sea_air.NAVAL_DOCK_QUEUE:'selected_ship_in_exact_owned_repair_dock_queue',
+                         sea_air.NAVAL_DOCK_LAST:'last_queued_ship_removed_and_whole_manual_repair_ended',
+                         sea_air.NAVAL_DOCK_RETURN:'detached_ship_repair_stopped_then_rejoined_exact_parent',
+                         sea_air.naval_amount.SET:'exact_remaining_requested_ship_production_quantity',
+                         sea_air.naval_deployment.PORT:'selected_ship_line_deployment_port_not_current_fleet_movement',
+                         **{kind:'exact_own_two_state_plan_scope_and_members_not_troop_movement'
+                            for kind in sea_air.area_defense_two.FIELDS}}
+                entry.update(effect_scope=scope.get(entry['action']['type'],'own_hub_setting_not_actual_supply_gain'),supply_save_verification=copy.deepcopy(source.get('supply_save_verification')),supply_save_verified=source.get('supply_save_verified',False),actual_setting_verified=source.get('effect_verified',False),actual_supply_effect=None,cost=None,vehicles_in_use=None)
+            if entry['action']['type'] in sea_air.doctrine.FIELDS:
+                entry.update(effect_scope='selected_own_doctrine_and_exact_experience_charge',
+                    doctrine_effect=copy.deepcopy(source.get('verified_air_navy_target')))
+            if entry['action']['type'] in sea_air.area_defense.FIELDS:
+                entry.update(effect_scope='exact_own_single_state_area_defense_plan_and_members_not_troop_movement',
+                    area_defense_effect=copy.deepcopy(source.get('verified_air_navy_target')))
+            kind = entry['action']['type']
+            if kind in sea_air.PROJECT_SETTINGS:
+                final = next((row for row in native.get('effects', [])
+                              if (row['country'], row['action_id']) == (entry['country'], entry['action']['id'])), {})
+                checked = (source.get('supply_save_verification') or {}).get('checks', {})
+                if checked.get('verified') is True:
+                    entry.update(cost_status=sea_air.PROJECT_COST_STATUS[kind], stock_save_verified=True)
+                    verified = {'target': copy.deepcopy(checked['target']), 'same_hour_save_verified': True,
+                                'after_clock_save_verified': final.get('scientific_project_terminal_save_verified') is True}
+                    if kind == sea_air.scientific_project.START:
+                        entry.update(effect_scope='exact_own_project_started_and_paid_not_completed',
+                                     scientific_project_start={**verified, 'initial_phase': copy.deepcopy(checked['phase']),
+                                         'breakthrough_cost_points': copy.deepcopy(checked['breakthrough_cost_points'])})
+                    else:
+                        entry.update(effect_scope='exact_own_project_stage_changed_not_completed_or_detached',
+                                     scientific_project_transition={**verified, 'prototype_state': copy.deepcopy(checked['phase']),
+                                         'stop_days_remaining': checked['stop_days_remaining']})
+            if kind in sea_air.navy_exercise.FIELDS:
+                checked = (source.get('supply_save_verification') or {}).get('checks', {})
+                if checked.get('verified') is True:
+                    final = next((row for row in native.get('effects', [])
+                                  if (row['country'], row['action_id']) == (entry['country'], entry['action']['id'])), {})
+                    entry.update(effect_scope='exact_ordinary_naval_exercise_mission_not_training_gain_or_port_arrival',
+                                 stock_save_verified=True, navy_exercise={
+                                     'target': copy.deepcopy(checked['target']),
+                                     'route_after_post': copy.deepcopy(checked['observed_route']),
+                                     'same_hour_save_verified': True,
+                                     'after_clock_save_verified': final.get('navy_exercise_terminal_save_verified') is True})
+            if entry['action']['type'] in sea_air.scientist.FIELDS:
+                entry.update(effect_scope='exact_own_idle_facility_scientist_not_research_progress',
+                    scientist_assignment_effect=copy.deepcopy(source.get('verified_air_navy_target')))
+            if entry['action']['type'] in sea_air.naval_amount.FIELDS:
+                entry.update(effect_scope='exact_own_naval_line_amount_setting_not_ship_completion',
+                    naval_amount_effect=copy.deepcopy(source.get('verified_air_navy_target')))
+            if entry['action']['type'] in sea_air.stockpile_conversion.FIELDS:
+                entry.update(effect_scope='exact_own_production_conversion_mode_not_stock_consumption_or_output',
+                    stockpile_conversion_effect=copy.deepcopy(source.get('verified_air_navy_target')))
+            if entry['action']['type'] in sea_air.repair_priority.FIELDS:
+                entry.update(effect_scope='own_construction_repair_type_order_not_damage_or_completion',
+                    repair_priority_effect=copy.deepcopy(source.get('verified_air_navy_target')))
+            if entry['action']['type'] in sea_air.factory.FIELDS:
+                entry.update(effect_scope='one_existing_factory_conversion_queued_or_cancelled',
+                    construction_queue_effect=copy.deepcopy(source.get('verified_air_navy_target')),
+                    construction_completion_status='not_claimed')
+            if entry['action']['type'] in sea_air.province.FIELDS:
+                entry.update(effect_scope='exact_own_province_construction_queued_quantity_and_identity',
+                    construction_queue_effect=copy.deepcopy(source.get('verified_air_navy_target')),
+                    construction_completion_status='not_claimed')
+            if entry['action']['type'] in {sea_air.NAVAL_ENGAGEMENT, sea_air.NAVAL_REPAIR_ORDER, sea_air.NAVAL_REPAIR_PORT,
+                                           sea_air.NAVAL_MOVEMENT, sea_air.NAVAL_SHIP_REPAIR, sea_air.NAVAL_DOCK_QUEUE,
+                                           sea_air.NAVAL_DOCK_LAST, sea_air.NAVAL_DOCK_RETURN}:
+                end = next(e for e in native['effects'] if
+                           (e['country'], e['action_id']) == (entry['country'], entry['action']['id']))
+                receipt = source.get('verified_air_navy_target') if source.get('supply_save_verified') is True else None
+                entry['navy_effect'] = {'verified_same_hour': copy.deepcopy(receipt),
+                                        'retained_after_clock': end.get('effect_observed_after_clock') is True}
             if entry['action']['type']==sea_air.HOME:
                 entry.update(effect_scope='fleet_home_setting_not_relocation',home_save_verification=copy.deepcopy(source.get('home_save_verification')),home_save_verified=source.get('home_save_verified',False))
             if entry['action']['type']==sea_air.TRANSFER:
@@ -579,8 +699,134 @@ def private_turn_decisions(game, config, tags, trial, show, initial, previous, n
     return requests, observed
 
 
+def _peace_phase(trial, prefix, date_raw, head):
+    return Path(trial) / "native_peace_reviews" / f"{prefix}_{date_raw}_{head['id']}_{head['type']}"
+
+
+def _resolve_peace(game, config, tags, trial, save_dir, prefix, date_raw, head):
+    phase = _peace_phase(trial, prefix, date_raw, head)
+    return peace_agenda.process(game, tags, phase, save_dir, config, complete,
+                                conference={k: head[k] for k in ("id", "type")}, date_raw=date_raw)
+
+
+def resolve_clock_interruptions(game, runner, native, config, tags, trial, save_dir, *, text_provider):
+    while native.get("status") != "completed":
+        boundary = native.get("clock_interruption", {})
+        details = boundary.get("details") or {}
+        head = details.get("peace_conference")
+        previous = native
+        if config.get(peace_agenda.FLAG) and boundary.get("reason") == "peace_conference" and head:
+            result = _resolve_peace(game, config, tags, trial, save_dir, "clock", native["date_raw"], head)
+            if result["status"] != "completed":
+                return native
+            native = runner.resume_interrupted(peace_resolution=peace_agenda.resolution(game, tags, result))
+        elif config.get(peace_agenda.FLAG) and boundary.get("reason") == "public_state_changed" and details.get("war_changed"):
+            # Recovery for a same-hour stop on the peace-induced war change.
+            candidates = sorted((Path(trial) / "native_peace_reviews").glob(f"clock_{native['date_raw']}_*/result.json"))
+            if len(candidates) != 1 or not (closed := read(candidates[0])).get("status") == "completed":
+                break
+            native = runner.resume_interrupted(peace_resolution=peace_agenda.resolution(game, tags, closed))
+        elif config.get("native_event_review") and (boundary.get("reason") == "pending_decision"
+                                                     or details.get("pending") or details.get("resolved_windows")):
+            native = resume_event_turn(game, runner, native, config, tags, trial, text_provider=text_provider())
+        if native == previous:
+            break
+    return native
+
+
+def _opening_peace(game, config, tags, trial, save_dir, date_raw):
+    # A stored phase may have ended the conference just before writing its own
+    # completion or the refreshed capture; reconcile it before looking for a new one.
+    root = Path(trial) / "native_peace_reviews"
+    for recorded in sorted(root.glob(f"before_{date_raw}_*/phase.json")):
+        phase = read(recorded)
+        finished = recorded.with_name("result.json")
+        if not finished.exists() or read(finished).get("status") != "completed":
+            result = _resolve_peace(game, config, tags, trial, save_dir, "before", date_raw, phase["conference"])
+            if result["status"] != "completed":
+                raise RuntimeError("Peace agenda is waiting for an eligible player or the game")
+    controls, controller = peace_agenda._controls(game, tags)
+    control = controls[controller]
+    if control["date_raw"] != date_raw:
+        raise RuntimeError("Opening peace observation differs from the frozen date")
+    main = game.status(request_id=peace_agenda._key("opening"))
+    while head := peace_agenda.boundary(game, main, control):
+        result = _resolve_peace(game, config, tags, trial, save_dir, "before", date_raw, head)
+        if result["status"] != "completed":
+            raise RuntimeError("Peace agenda is waiting for an eligible player or the game")
+    finished = list(root.glob(f"before_{date_raw}_*/result.json"))
+    if finished:
+        return max((read(p) for p in finished), key=lambda r: Path(r["completion"]["snapshot"]["witness"]["checkpoint"]["path"]).stat().st_mtime_ns)
+    return None
+
+
+def reattach_campaign_game(directory, manifest, config, current, pid, save_dir, userdir, creation_time,
+                           *, capture_management):
+    """Bind a fully committed turn to an owned replacement game; do not run the next turn."""
+    from native_frontend import NativeFrontend
+    from native_session import completed_campaign_checkpoint, prepare_players, reattach_verified_checkpoint
+
+    entries = manifest['turns']
+    if (manifest['status'] != 'ready_for_next_turn' or not entries
+            or len(entries) >= config['turn_limit']
+            or any(row['status'] != 'completed' or row['index'] != index
+                   for index, row in enumerate(entries, 1))):
+        raise ValueError('reattach only between completed campaign turns')
+    index = len(entries) + 1
+    next_turn = f'turn_{index:03d}'
+    if any((directory / folder / next_turn).exists() for folder in ('trials', 'native_turns', 'turns')):
+        raise ValueError('next turn already has work on disk; reconcile it before changing process')
+    stage = campaign_epoch_path(directory, index)
+    journal = stage / 'native_requests'
+    if (journal / 'reattachment.json').exists():
+        raise ValueError('an existing session reattachment must be reconciled; do not load again')
+    if Path(save_dir).resolve() != Path(userdir).resolve() / 'save games':
+        raise ValueError('save directory must belong to the new private game userdir')
+    execution = directory / 'native_turns' / f'turn_{index - 1:03d}'
+    expected = completed_campaign_checkpoint(execution)
+    tags, prior = config['countries'], entries[-1]
+    if (bool(expected.get('private_review_segments')) != bool(config.get('show', {}).get(private_clock.FLAG))
+            or expected['old_process'] != current or expected['date_raw'] != prior['final_date_raw']
+            or expected['date'] != prior['final_date'] or expected['countries'] != tags
+            or Path(expected['save']['path']).resolve().parent == Path(save_dir).resolve()):
+        raise ValueError('completed turn must match the campaign and be copied to a separate private save directory')
+    context = static_context()
+    before = load_capture(directory / 'captures' / f'after_{index - 1:03d}', context)
+    if (any(before['manifest'].get(key) != value for key, value in current.items())
+            or before['manifest']['date_raw'] != expected['date_raw']):
+        raise ValueError('campaign after-capture does not match the completed turn checkpoint')
+    game = NativeGame(pid, journal)
+    frontend = NativeFrontend(game, userdir, creation_time)
+    identity = {'pid': game.pid, 'creation_time': game.creation_time}
+    epoch = {'before_turn': index, 'old_process': current, 'new_process': identity, 'date_raw': expected['date_raw']}
+    epochs = [*manifest.get('game_process_epochs', []), epoch]
+    campaign_process_epochs({**manifest, 'game_process_epochs': epochs})
+    retained = reattach_verified_checkpoint(frontend, expected)
+    prepared = prepare_players(game, tags, expected_date=expected['date'],
+                               observer_countries=config.get('observer_countries', ()))
+    write_json(stage / 'preparation.json', prepared)
+    fresh = capture_after_event(game, tags, stage / 'baseline', manifest['name'], index, context, config,
+                                matching_save=retained['checkpoint_copy'], previous=before['observations'],
+                                capture_management=capture_management)
+    if (fresh['manifest']['date_raw'] != expected['date_raw']
+            or fresh['manifest']['restored_country'] != expected['country']
+            or any(fresh['manifest'].get(key) != value for key, value in identity.items())):
+        raise RuntimeError('replacement baseline does not match the settled campaign boundary')
+    manifest['game_process_epochs'] = epochs
+    write_json(directory / 'manifest.json', manifest)
+    return manifest
+
+
 def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn=None,
-                 provider_check=False, switch_model=None, switch_reason=None, before_turn=None, on_clock_boundary=None):
+                 provider_check=False, switch_model=None, switch_reason=None, before_turn=None, on_clock_boundary=None,
+                 reattach_userdir=None, creation_time=None):
+    if reattach_userdir is not None:
+        if not resume or type(creation_time) is not int or save_dir is None:
+            raise ValueError('campaign reattachment requires --resume, --creation-time and a private save directory')
+        if through_turn is not None or provider_check or switch_model is not None:
+            raise ValueError('reattach first; run or change the next model turn with a separate resume')
+    elif creation_time is not None:
+        raise ValueError('--creation-time requires --reattach-userdir')
     directory = ROOT / "runs" / "campaigns" / name_ok(name)
     manifest_path = directory / "manifest.json"
     if resume:
@@ -615,9 +861,20 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
         raise ValueError("audience_timing must be inline or postmatch")
     ending_spec = validate_ending(config.get('native_ending'), participants=config.get('countries', []),
                                   public_countries=config.get('observer_countries', ()))
+    capitulation_capture = capitulation_capture_kwargs(ending_spec)
+    if type(config.get(peace_agenda.FLAG, False)) is not bool:
+        raise ValueError(f"{peace_agenda.FLAG} must be boolean")
+    if config.get(peace_agenda.FLAG) and save_dir is None:
+        raise ValueError("Peace agenda needs the private game's normal save directory")
     if type(config.get('native_event_review', False)) is not bool:
         raise ValueError('native_event_review must be boolean')
+    if type(config.get('native_event_record_scope', False)) is not bool:
+        raise ValueError('native_event_record_scope must be boolean')
+    if config.get('native_event_record_scope') and not config.get('native_event_review'):
+        raise ValueError('native_event_record_scope requires native_event_review')
     if resume and manifest.get('ending', {}).get('finished') is True:
+        if reattach_userdir is not None:
+            raise ValueError('a finished campaign has no turn to reattach')
         return manifest
     limit = config["turn_limit"] if through_turn is None else through_turn
     if not 1 <= limit <= config["turn_limit"]:
@@ -629,6 +886,10 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
     if information_targets and(not config.get('native_country_systems')or not config.get('initial_military_save')):raise ValueError('native information targets require country systems and an explicit initial matching save')
     if type(config.get("native_country_systems", False)) is not bool:
         raise ValueError("native_country_systems must be boolean")
+    if type(config.get("native_scientific_programs", False)) is not bool:
+        raise ValueError("native_scientific_programs must be boolean")
+    if config.get('native_scientific_programs') and not (config.get('native_country_systems') and config.get('initial_military_save')):
+        raise ValueError('scientific programs require native_country_systems and an explicit initial matching save')
     if type(config.get("native_construction", False)) is not bool:
         raise ValueError("native_construction must be boolean")
     if type(config.get('native_decisions', False)) is not bool:
@@ -637,11 +898,11 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
         raise ValueError('native_progression must be boolean')
     if type(config.get('native_construction_enqueue', False)) is not bool:
         raise ValueError('native_construction_enqueue must be boolean')
-    for flag in ('native_army_reassignment','native_army_hierarchy','native_army_lifecycle','native_army_tree','native_army_commanders','native_army_tree_extension','native_army_plan_execution','native_army_plan_lifecycle','native_army_offensive','native_army_plan_management','native_army_plan_chain_assignment','native_recruitment','native_logistics_construction','native_division_templates','native_division_template_edit','native_division_template_in_use','native_air_operations','native_air_transfer','native_navy_home','native_supply_motorization','native_air_lifecycle','native_navy_operations'):
+    for flag in NATIVE_REGISTERED_ACTION_FLAGS:
         if type(config.get(flag,False)) is not bool: raise ValueError(flag+' must be boolean')
     if type(config.get('native_army_organization', False)) is not bool:
         raise ValueError('native_army_organization must be boolean')
-    for flag in ('native_diplomacy_send','native_diplomacy_reply','native_military_access_revoke','native_justification'):
+    for flag in NATIVE_DIPLOMACY_ACTION_FLAGS:
         if type(config.get(flag,False)) is not bool:raise ValueError(flag+' must be boolean')
     if type(config.get('native_diplomacy_requests', False)) is not bool:
         raise ValueError('native_diplomacy_requests must be boolean')
@@ -668,10 +929,40 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
     if type(config.get('enable_management_actions', False)) is not bool:
         raise ValueError('enable_management_actions must be boolean')
     from management_candidates import validate_proposals
+    import native_occupation_actions as occupation
+    import native_garrison_support_actions as support
+    import native_conditional_peace_actions as surrender
+    occupation_scope = occupation.validate_scope(config.get(occupation.SCOPE), config.get('countries', []))
+    subject_scope = occupation.subjects.validate_scope(config.get(occupation.subjects.SCOPE), config.get('countries', []))
+    support_scope = support.validate_scope(config.get(support.SCOPE), config.get('countries', []))
+    peace_scope = surrender.validate_scope(config.get(surrender.SCOPE), config.get('countries', []))
+    if (occupation_scope or subject_scope or support_scope or peace_scope) and not config.get('enable_management_actions'):
+        raise ValueError('Occupation, subject and bilateral management scopes require enable_management_actions')
+    if (occupation_scope or subject_scope or support_scope or peace_scope) and save_dir is None:
+        raise ValueError('Occupation, subject and bilateral management actions require the private save directory for effect verification')
+    if peace_scope and config.get(peace_agenda.FLAG) is not True:
+        raise ValueError('Conditional surrender requires the existing native_peace_review agenda')
     proposals = validate_proposals(config.get('management_proposals'), config.get('countries', []))
+    for tag, rows in proposals.items():
+        for row in rows:
+            occupation.validate_proposal_scope(row["type"], row["args"], occupation_scope.get(tag), subject_scope.get(tag))
+            support.validate_proposal_scope(row["type"], row["args"], support_scope.get(tag))
+            surrender.validate_proposal_scope(row["type"], row["args"], peace_scope.get(tag))
     if proposals and not config.get('enable_management_actions'):
         raise ValueError('management_proposals requires enable_management_actions')
+    epochs = campaign_process_epochs(manifest)
+    bound_identity = list(epochs.values())[-1]['new_process'] if epochs else manifest.get('game_identity')
+    if reattach_userdir is not None:
+        return reattach_campaign_game(directory, manifest, config, bound_identity, pid, save_dir,
+                                      reattach_userdir, creation_time, capture_management=capture_management)
+    next_index = len(manifest['turns']) + 1
+    if next_index not in epochs and (
+            campaign_epoch_path(directory, next_index) / 'native_requests' / 'reattachment.json').exists():
+        raise ValueError('uncommitted game reattachment; reconcile existing receipts before resuming')
     game = NativeGame(pid, directory / "native_requests")
+    identity = {"pid": pid, "creation_time": game.creation_time}
+    if bound_identity is not None and bound_identity != identity:
+        raise ValueError("game process changed; original pending orders require reconciliation")
     if config.get("clock_policy", {}).get("combat_start_interrupt"):
         from own_battle_information import OPERATION
         try:
@@ -690,10 +981,7 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
             write_json(manifest_path, manifest)
             raise
 
-    identity = {"pid": pid, "creation_time": game.creation_time}
-    if manifest.get("game_identity", identity) != identity:
-        raise ValueError("game process changed; original pending orders require reconciliation")
-    manifest["game_identity"] = identity
+    manifest.setdefault("game_identity", identity)
     tags = config["countries"]
     if config.get("prepare_players") and not (directory / "initial_capture" / "capture.json").exists():
         from native_session import prepare_players
@@ -704,10 +992,16 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
         prepared = prepare_players(game, tags, expected_date=expected_date,
                                    observer_countries=config.get("observer_countries", ()))
         write_json(directory / "session_preparation.json", prepared)
-    load_model_environment(config)
-    for key in key_envs(config):
-        if not os.environ.get(key):
-            raise ValueError("model API key environment variable is missing: " + key)
+    def check_model_environment():
+        load_model_environment(config)
+        for key in key_envs(config):
+            if not os.environ.get(key):
+                raise ValueError("model API key environment variable is missing: " + key)
+
+    # An already capitulated opening can settle without a configured model service.
+    model_ready = not capitulation_capture or provider_check
+    if model_ready:
+        check_model_environment()
     if provider_check and not (directory / "provider_check.json").exists():
         value, metadata = complete({**config["model"], "max_tokens": 64},
                                    [{"role": "user", "content": 'Reply only with JSON {"ready":true}.'}])
@@ -718,15 +1012,33 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
     initial = directory / "initial_capture"
     started = time.monotonic()
     if not (initial / "capture.json").exists():
+        matching_save = config.get("initial_military_save")
+        if capitulation_capture:
+            from native_capture import _save_date
+            from native_checkpoint import checkpoint_date, save_checkpoint
+            control = game.country_status(tags[0], request_id="initial-capitulation-" + uuid.uuid4().hex)["state"]
+            if control.get("paused") is not True:
+                raise RuntimeError("Initial capitulation capture requires the paused game")
+            live_date = _save_date(control)
+            if matching_save and checkpoint_date(matching_save) != live_date:
+                raise ValueError("Initial military save date does not match the paused game")
+            # A matching hour alone cannot prove that a same-hour event did not change capitulation.
+            matching_save = save_checkpoint(game, directory / "initial_checkpoint", save_dir, live_date)["path"]
         baseline = capture(game, tags, initial, name, 1, map_context=context,
                            observer_tags=config.get("observer_countries", ()),
-                           **war_capture_kwargs(config, save_path=config.get('initial_military_save')),
-                           matching_save_path=config.get("initial_military_save"),
+                           **war_capture_kwargs(config, save_path=matching_save),
+                           **capitulation_capture,
+                           matching_save_path=matching_save,
                            native_army_orders=config.get("native_army_orders", False),
                            native_army_groups=config.get('native_army_groups', False),
                            **({'native_country_management': True} if config.get('native_country_management') else {}),
                            **({'enable_management_actions': True, 'management_proposals': config.get('management_proposals')} if capture_management else {}),
+                           **({'native_occupation_targets': occupation_scope} if occupation_scope else {}),
+                           **({'native_subject_actions': subject_scope} if subject_scope else {}),
+                           **({'native_garrison_support': support_scope} if support_scope else {}),
+                           **({'native_conditional_peace': peace_scope} if peace_scope else {}),
                            **({'native_country_systems': True} if config.get('native_country_systems') else {}),
+                           **({'native_scientific_programs': True} if config.get('native_scientific_programs') else {}),
                            **({'native_information_queries':config['native_information_queries']}if 'native_information_queries'in config else {}),
                            **({'native_construction': True} if config.get('native_construction') else {}),
                            **({'native_decisions': True} if config.get('native_decisions') else {}),
@@ -734,9 +1046,9 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                            **({'native_construction_enqueue': True} if config.get('native_construction_enqueue') else {}),
                            **({'native_research_replace': True} if config.get('native_research_replace') else {}),
                            **({'native_army_organization': True} if config.get('native_army_organization') else {}),
-                           **{flag: True for flag in ('native_army_reassignment','native_army_hierarchy','native_army_lifecycle','native_army_tree','native_army_commanders','native_army_tree_extension','native_army_plan_execution','native_army_plan_lifecycle','native_army_offensive','native_army_plan_management','native_army_plan_chain_assignment','native_recruitment','native_logistics_construction','native_division_templates','native_division_template_edit','native_division_template_in_use','native_air_operations','native_air_transfer','native_navy_home','native_supply_motorization','native_air_lifecycle','native_navy_operations') if config.get(flag)},
+                           **{flag: True for flag in NATIVE_REGISTERED_ACTION_FLAGS if config.get(flag)},
                            **({'native_diplomacy_requests': True} if config.get('native_diplomacy_requests') else {}),
-                           **{flag:True for flag in ('native_diplomacy_send','native_diplomacy_reply','native_military_access_revoke','native_justification') if config.get(flag)},
+                           **{flag:True for flag in NATIVE_DIPLOMACY_ACTION_FLAGS if config.get(flag)},
                            **({'native_production_lifecycle': True} if config.get('native_production_lifecycle') else {}),
                            **({'native_production_extended':True} if config.get('native_production_extended')else {}),
                            **({'native_production_active_naval':True}if config.get('native_production_active_naval')else {}),
@@ -766,6 +1078,14 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
     event_text = None
     try:
         for index in range(1, limit + 1):
+            if index in epochs:
+                epoch = epochs[index]
+                fresh = load_capture(campaign_epoch_path(directory, index) / 'baseline', context)
+                if (baseline['manifest']['date_raw'] != epoch['date_raw']
+                        or fresh['manifest']['date_raw'] != epoch['date_raw']
+                        or any(fresh['manifest'].get(key) != value for key, value in epoch['new_process'].items())):
+                    raise ValueError('fresh game capture is not bound to the committed turn boundary')
+                baseline = fresh
             if ending_spec is not None:
                 initial_ending = evaluate_ending(ending_spec, world=baseline['state'],
                     date_raw=baseline['manifest']['date_raw'], turn_index=index - 1,
@@ -788,6 +1108,9 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                 public_board = read(turn / "public_events.json") if (turn / "public_events.json").exists() else []
                 host_messages = read(trial / "performance.json").get("host", []) if (trial / "performance.json").exists() else []
                 continue
+            if not model_ready:
+                check_model_environment()
+                model_ready = True
             if entry and entry.get('event_baseline_capture'):
                 baseline = load_capture(Path(entry['event_baseline_capture']), context)
             scenario_war = None
@@ -834,6 +1157,20 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                 entry['event_baseline_capture'] = str(refreshed.resolve())
                 write_json(manifest_path, manifest)
             require_no_pending_choice(baseline["state"])
+            if config.get(peace_agenda.FLAG):
+                refreshed = directory / 'captures' / f'peace_before_{index:03d}'
+                if refreshed.joinpath('capture.json').exists():
+                    baseline = load_capture(refreshed, context)
+                elif not (trial / "observations").exists() and not execution.exists():
+                    peace = _opening_peace(game, config, tags, trial, save_dir, baseline['manifest']['date_raw'])
+                    if peace:
+                        saved = peace["completion"]["snapshot"]["witness"]["checkpoint"]
+                        baseline = capture_after_event(game, tags, refreshed, name, index, context, config,
+                            matching_save=saved["path"], previous=baseline.get("observations"),
+                            capture_management=capture_management)
+                if refreshed.joinpath('capture.json').exists():
+                    entry["peace_baseline_capture"] = str(refreshed.resolve())
+                require_no_pending_choice(baseline["state"])
             if manifest.get("error"):
                 entry.setdefault("previous_stops", []).append({"at": manifest.pop("stopped_at", None),
                                                               "error": manifest.pop("error")})
@@ -866,11 +1203,11 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                 turn_show['native_construction_enqueue'] = True
             if config.get('native_research_replace'):
                 turn_show['native_research_replace'] = True
-            for flag in ('native_army_reassignment','native_army_hierarchy','native_army_lifecycle','native_army_tree','native_army_commanders','native_army_tree_extension','native_army_plan_execution','native_army_plan_lifecycle','native_army_offensive','native_army_plan_management','native_army_plan_chain_assignment','native_recruitment','native_logistics_construction','native_division_templates','native_division_template_edit','native_division_template_in_use','native_air_operations','native_air_transfer','native_navy_home','native_supply_motorization','native_air_lifecycle','native_navy_operations'):
+            for flag in NATIVE_REGISTERED_ACTION_FLAGS:
                 if config.get(flag): turn_show[flag]=True
             if config.get('native_army_organization'):
                 turn_show['native_army_organization'] = True
-            for flag in ('native_diplomacy_send','native_diplomacy_reply','native_military_access_revoke','native_justification'):
+            for flag in NATIVE_DIPLOMACY_ACTION_FLAGS:
                 if config.get(flag):turn_show[flag]=True
             if config.get('native_diplomacy_requests'):
                 turn_show['native_diplomacy_requests'] = True
@@ -999,25 +1336,46 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                     value = game_boundary(runner, controls)
                     on_clock_boundary(index, runner, controls)
                     return value
+            def existing_execution(path, sealed, make_runner):
+                result_path = path / "result.json"
+                if result_path.is_file():
+                    if read(path / "plan.json") != sealed:
+                        raise ValueError("Existing native execution differs from the sealed plan")
+                    result = read(result_path)
+                    if result.get("status") != "completed":
+                        result = make_runner().recover_finalization() or result
+                    return result
+                if path.exists():
+                    result = make_runner().recover_finalization()
+                    if result is None:
+                        raise ValueError("Native execution has no settled clock or final receipt; reconcile without replaying orders")
+                    return result
+                return None
+
+            peace_observer = ((lambda runner, control: peace_agenda.boundary(game, runner.main_status, control))
+                              if config.get(peace_agenda.FLAG) else None)
+
+            def interruption_text():
+                nonlocal event_text
+                event_text = event_text or event_text_provider()
+                return event_text
+
             if turn_show.get(private_clock.FLAG):
                 def execute_segment(path, segment, samples):
-                    nonlocal event_text
+                    def make_runner():
+                        return NativeTurn(game, segment, path, save_dir=save_dir, poll_interval=0.5,
+                                          boundary_observer=boundary, prior_change_samples=samples,
+                                          peace_observer=peace_observer)
+
                     runner = None
-                    if (path / "result.json").exists():
-                        native = read(path / "result.json")
-                        if read(path / "plan.json") != segment:
-                            raise ValueError("Existing private segment differs from its sealed plan and deadlines")
-                    else:
-                        if path.exists():
-                            raise ValueError("Private segment has no final receipt; reconcile without replaying orders")
-                        runner = NativeTurn(game, segment, path, save_dir=save_dir, poll_interval=0.5,
-                                            boundary_observer=boundary, prior_change_samples=samples)
+                    native = existing_execution(path, segment, make_runner)
+                    if native is None:
+                        runner = make_runner()
                         native = runner.run()
-                    if native["status"] != "completed" and config.get("native_event_review"):
-                        event_text = event_text or event_text_provider()
-                        runner = runner or NativeTurn(game, segment, path, save_dir=save_dir, poll_interval=0.5,
-                                                       boundary_observer=boundary, prior_change_samples=samples)
-                        native = resume_event_turn(game, runner, native, config, tags, trial, text_provider=event_text)
+                    if native["status"] != "completed" and (config.get("native_event_review") or peace_observer):
+                        runner = runner or make_runner()
+                        native = resolve_clock_interruptions(game, runner, native, config, tags, trial, save_dir,
+                                                             text_provider=interruption_text)
                     return native
 
                 def decide_segment(path, start, end, due, orders, last):
@@ -1030,25 +1388,21 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                     selection["step_hours"], execute=execute_segment, decide=decide_segment)
                 plan["step_hours"] = selection["step_hours"]
             else:
+                def make_runner():
+                    return NativeTurn(game, plan, execution, save_dir=save_dir, poll_interval=0.5,
+                                      boundary_observer=boundary if 'clock_policy' in config else None,
+                                      peace_observer=peace_observer)
+
                 runner = None
-                if (execution / "result.json").exists():
-                    native = read(execution / "result.json")
-                    if read(execution / "plan.json") != plan:
-                        raise ValueError("existing native execution differs from sealed decisions")
-                else:
-                    if execution.exists():
-                        raise ValueError("native execution has no final receipt; reconcile without replaying orders")
+                native = existing_execution(execution, plan, make_runner)
+                if native is None:
                     entry["status"] = "executing"; write_json(manifest_path, manifest)
-                    runner = NativeTurn(game, plan, execution, save_dir=save_dir, poll_interval=0.5,
-                                        boundary_observer=boundary if "clock_policy" in config else None)
+                    runner = make_runner()
                     native = runner.run()
-                if native.get('status') != 'completed' and config.get('native_event_review'):
-                    if event_text is None:
-                        event_text = event_text_provider()
-                    if runner is None:
-                        runner = NativeTurn(game, plan, execution, save_dir=save_dir, poll_interval=0.5,
-                                            boundary_observer=boundary if 'clock_policy' in config else None)
-                    native = resume_event_turn(game, runner, native, config, tags, trial, text_provider=event_text)
+                if native.get('status') != 'completed' and (config.get("native_event_review") or peace_observer):
+                    runner = runner or make_runner()
+                    native = resolve_clock_interruptions(game, runner, native, config, tags, trial, save_dir,
+                                                         text_provider=interruption_text)
             if native.get("status") != "completed":
                 entry.update(status="interrupted", interruption=native.get("clock_interruption"))
                 raise RuntimeError("native turn interrupted; preserve sealed orders and reconcile its remaining clock budget")
@@ -1060,13 +1414,19 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                 after = capture(game, tags, after_dir, name, index + 1, map_context=context,
                                 observer_tags=config.get("observer_countries", ()),
                                 **war_capture_kwargs(config, native['date_raw']),
+                                **capitulation_capture,
                                 matching_save_path=native["save"].get("path") if native["save"].get("file_verified") else None,
                                 previous_observations=baseline.get("observations"),
                                 native_army_orders=config.get("native_army_orders", False),
                                 native_army_groups=config.get('native_army_groups', False),
                                 **({'native_country_management': True} if config.get('native_country_management') else {}),
                            **({'enable_management_actions': True, 'management_proposals': config.get('management_proposals')} if capture_management else {}),
+                           **({'native_occupation_targets': occupation_scope} if occupation_scope else {}),
+                           **({'native_subject_actions': subject_scope} if subject_scope else {}),
+                           **({'native_garrison_support': support_scope} if support_scope else {}),
+                           **({'native_conditional_peace': peace_scope} if peace_scope else {}),
                            **({'native_country_systems': True} if config.get('native_country_systems') else {}),
+                           **({'native_scientific_programs': True} if config.get('native_scientific_programs') else {}),
                            **({'native_information_queries':config['native_information_queries']}if 'native_information_queries'in config else {}),
                            **({'native_construction': True} if config.get('native_construction') else {}),
                            **({'native_decisions': True} if config.get('native_decisions') else {}),
@@ -1074,9 +1434,9 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
                            **({'native_construction_enqueue': True} if config.get('native_construction_enqueue') else {}),
                            **({'native_research_replace': True} if config.get('native_research_replace') else {}),
                            **({'native_army_organization': True} if config.get('native_army_organization') else {}),
-                           **{flag: True for flag in ('native_army_reassignment','native_army_hierarchy','native_army_lifecycle','native_army_tree','native_army_commanders','native_army_tree_extension','native_army_plan_execution','native_army_plan_lifecycle','native_army_offensive','native_army_plan_management','native_army_plan_chain_assignment','native_recruitment','native_logistics_construction','native_division_templates','native_division_template_edit','native_division_template_in_use','native_air_operations','native_air_transfer','native_navy_home','native_supply_motorization','native_air_lifecycle','native_navy_operations') if config.get(flag)},
+                           **{flag: True for flag in NATIVE_REGISTERED_ACTION_FLAGS if config.get(flag)},
                            **({'native_diplomacy_requests': True} if config.get('native_diplomacy_requests') else {}),
-                           **{flag:True for flag in ('native_diplomacy_send','native_diplomacy_reply','native_military_access_revoke','native_justification') if config.get(flag)},
+                           **{flag:True for flag in NATIVE_DIPLOMACY_ACTION_FLAGS if config.get(flag)},
                            **({'native_production_lifecycle': True} if config.get('native_production_lifecycle') else {}),
                            **({'native_production_extended':True} if config.get('native_production_extended')else {}),
                            **({'native_production_active_naval':True}if config.get('native_production_active_naval')else {}),
@@ -1246,6 +1606,8 @@ def main():
     parser.add_argument("--save-dir", type=Path)
     parser.add_argument("--postmatch", action="store_true", help="Generate audience interviews and commentary without the game")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--reattach-userdir", type=Path, help="bind a private replacement game at a committed turn boundary")
+    parser.add_argument("--creation-time", type=int, help="exact creation FILETIME of the replacement game")
     parser.add_argument("--turns", type=int)
     parser.add_argument("--prompt-key", action="store_true")
     parser.add_argument("--provider-check", action="store_true")
@@ -1255,6 +1617,8 @@ def main():
     if not args.postmatch and (args.pid is None or args.save_dir is None):
         parser.error("--pid and --save-dir are required when running the game")
     if args.prompt_key:
+        if args.reattach_userdir is not None:
+            parser.error("reattachment does not need model credentials")
         if args.resume or args.postmatch:
             manifest = read(ROOT / "runs" / "campaigns" / name_ok(args.name) / "manifest.json")
             spec = None
@@ -1280,13 +1644,14 @@ def main():
             if not os.environ.get(key):
                 os.environ[key] = getpass.getpass(f"{key} (hidden): ")
     if args.postmatch:
-        if args.switch_model or args.provider_check:
-            parser.error("--postmatch reuses recorded providers and does not perform provider checks")
+        if args.switch_model or args.provider_check or args.reattach_userdir or args.creation_time is not None:
+            parser.error("--postmatch reuses recorded providers and does not interact with the game")
         manifest = complete_audience(args.name, through_turn=args.turns)
     else:
         manifest = run_campaign(args.name, args.config, args.pid, args.save_dir,
                                 resume=args.resume, through_turn=args.turns, provider_check=args.provider_check,
-                                switch_model=args.switch_model, switch_reason=args.switch_reason)
+                                switch_model=args.switch_model, switch_reason=args.switch_reason,
+                                reattach_userdir=args.reattach_userdir, creation_time=args.creation_time)
     print(json.dumps({"status": manifest["status"], "turns": len(manifest["turns"]),
                       "elapsed_seconds": manifest.get("elapsed_seconds"), "usage": manifest["usage"]}, ensure_ascii=False))
 
