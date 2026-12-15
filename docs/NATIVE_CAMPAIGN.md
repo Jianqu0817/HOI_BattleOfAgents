@@ -122,7 +122,7 @@ python tools/native_frontend.py --binding "runs/<NAME>/launch.json" --journal "r
 
 接口走原版单人菜单、本地文件列表、读档和开始回调。云端「继续游戏」不作为文件来源。开始前核对设置界面的存档名、日期和玩家身份，开始后独立读回实际当前国家与暂停时钟。游戏界面和文本存档使用一基小时；`1939.12.21.3` 对应原生回执 ISO 02:00。结果未知时保留 journal，核对现状再接续。完成后按上文运行 `native_session.py`，仅恢复本场参赛国 AI 覆盖。普通 `HOI4bin` 档加 `--save-format binary`；程序先核对文件头、再核对原版载入设置中的玩家与日期。铁人、压缩包和云端存档未在此入口开放。
 
-加载 `build-session-exit.ps1` 构建的 `iron_session_exit_v1.dll` 后，可用同一入口退出到主菜单：将子命令换成 `save-and-exit --country ENG --date 1939.12.21.3`。程序先在绑定目录正常保存和核对检查点，再走原版返回菜单的确认流程。私有游戏设置为 `save_as_binary=yes` 时，同样加 `--save-format binary`；对局回合的共享存档解析仍需要文本格式。只有同一进程实读到主菜单才算返回成功；场景更换时取消的只读轮询可以继续观察，不重发退出。
+加载 `build-session-exit.ps1` 构建的 `iron_session_exit_v1.dll` 后，可用同一入口退出到主菜单：将子命令换成 `save-and-exit --country ENG --date 1939.12.21.3`。程序先在绑定目录正常保存和核对检查点，再走原版返回菜单的确认流程。私有游戏设置为 `save_as_binary=yes` 时，同样加 `--save-format binary`；对局回合的共享存档解析仍需要文本格式。用新建的独立 userdir 做对局验收时，在启动该副本前核对其 `settings.txt` 含 `save_as_binary=no`；不用更改安装目录、Steam 设置或用户原目录。只有同一进程实读到主菜单才算返回成功；场景更换时取消的只读轮询可以继续观察，不重发退出。
 
 同一入口用 `new-and-start GATHERING_STORM_NAME --country ENG --date 1936.1.1.12 --historical-ai off --difficulty veteran` 可从主菜单新建当前原版书签的普通对局。默认从书签面板选国；面板未列目标时用 `new-and-start BLITZKRIEG_NAME --country NEP --date 1939.8.14.12 --map-country`，走原版「其他国家」地图，核对目标标签、可选陆地省份和书签日期。若已在匹配的选国面板或未指定国家的地图，可加 `--from-picker` 接续，不重发书签。
 
@@ -224,13 +224,72 @@ python tools/verify_native_campaign.py --name native_show
 
 `native_diplomacy_send` 与 `native_diplomacy_reply` 是独立的场次 opt-in；不会由旧 `native_diplomacy_requests` 推导。二者采用 v6 提议／修订观察／精确密封流程，并冻结当前进程身份。发送的兼容结果是 `submitted` 而非 `applied`，只允许在本 DLL 提交记录已核对后继续时钟；投递和对方决定仍未知。中断接续只补剩余时钟，不重新发送。底层字段与结果语义见 [PLAYER_PROPOSALS](../native/iron_bridge/PLAYER_PROPOSALS.md#explicit-player-send-and-reply-v5-backend)。
 
+## 现役师更换编制（1.19.5.0）
+
+加载 `build-division-template-assignment-v1.ps1` 生成的原生模块，显式开启 `native_division_template_assignment: true`。查询 `native_division_assignment_units` 和 `native_division_assignment_templates`，提议 `division.template.assign {unit_handles,template_handle}`。选择的师必须现役且属于当前玩家，目标必须是本国已有模板；按同一批正规命令为一支或多支师换用目标。
+
+正常命令当刻独立核对各师的主模板关联，原模板本身不被编辑。存档和推进可核对持续采用；装备、人力和训练按原版重新计算。
+
+## 陆军限时指挥能力（1.19.5.0）
+
+加载 `build-army-command-ability-v6.ps1` 构建的 `iron_army_command_ability_v6.dll`，显式开启 `native_army_command_ability: true`。从 `native_army_command_ability_armies` 选有将领的普通军队，从 `native_army_command_ability_catalog` 选原版技能键，提议 `army.command_ability.activate {group_handle,ability}`。目录是原版定义；是否可用和实际指挥点由当前将领、部队和国家的原版报价决定。
+
+一次性扣点的限时技能走原版将领命令。核实指挥点变动后，在 `native_army_active_abilities` 查看已生效的将领、起始时间和剩余小时。当前不开放集团军批量施放、取消持续型技能或长期占用指挥点的开关。
+
+## 后撤线（1.19.5.0）
+
+在独立开发进程加载 `build-army-fallback-v1.ps1` 构建的 `iron_army_fallback_v1.dll`，开启 `native_army_fallback: true`。查 `native_fallback_candidates` 和 `native_fallback_plans`，按地图顺序指定相邻的本国控制陆地省份。查询模块的 `neighbors TAG date_raw province_id` 可确认某省的本国控制陆地邻省。
+
+- `army.plan.fallback.create {group_handle,province_ids,unit_handles}`：画一条新线。可同时分配当前候选师，也可用空 `unit_handles` 只画线。
+- `army.plan.fallback.replace_group {group_handle,old_root_ids,province_ids,unit_handles}`：用一条新线替换该军队的所有旧后撤线。只有候选标记 `may_replace_all_lines` 为真且传入全部旧根 ID 时才可提交。提交后读回新的根 ID。
+- `army.plan.fallback.delete {group_handle,order_id}`：取消指定根及其线段，不撤销其他订单。
+
+回执核对新的根、原版划分的线段和所分配的师。该回执只证明后撤线变更；部队是否真正移动由部队位置另证。
+
+## 两栖登陆计划（1.19.5.0）
+
+在独立游戏加载 `build-army-amphibious-v1.ps1` 构建的 `iron_army_amphibious_v1.dll`，显式启用 `native_army_amphibious: true`。查 `native_amphibious_candidates` 选择本军师与原版认可的出发港，提议 `army.plan.amphibious.create {group_handle,source_port_id,unit_handles}`。独立读回新计划 ID 后，用该 ID 执行其余动作。
+
+- `army.plan.amphibious.source.set {group_handle,order_id,source_port_id}` 换起点。
+- 查 `native_amphibious_targets`，用 `army.plan.amphibious.target.add {group_handle,order_id,target_province_id}` 增加一个落点；同字段的 `army.plan.amphibious.target.remove` 撤掉已选落点。后续目标依照当前路线重新列出。
+- `army.plan.amphibious.execution.set {group_handle,order_id,enabled}` 启停原版执行开关。先停止再编辑，或用 `army.plan.amphibious.delete {group_handle,order_id}` 精确撤销。
+
+`native_amphibious_plans` 显示已登记的师、港口与落点。提供同小时正常保存时，还可显示与该计划匹配的航线记录、运输船需求和已登记的运输对象。运输对象需同时对应同一支师与计划目标。
+
+要看出航条件，另加载 `build-army-amphibious-readiness-v1.ps1` 构建的模块，开启 `native_army_amphibious_readiness: true`，查 `native_amphibious_readiness`。该集合分开显示原版已准备／所需游戏小时、预留／需要的运输船、选定师到港状态、海区门和原版总判定。启用执行开关不等于满足这些条件，也不表示已经出航或登陆。
+
+## 空降计划（开发线，1.19.5.0）
+
+用 `build-army-paradrop-v1.ps1` 构建 `iron_army_paradrop_v1.dll`，在独立开发进程加载并显式开启 `native_army_paradrop: true`。查询 `native_paradrop_candidates` 选择本国普通军队、该部队的伞兵师与原版起飞机场省份。
+
+- `army.plan.paradrop.create {group_handle,source_province_id,unit_handles}` 在起点新建计划。读回后再使用新计划 ID。
+- `army.plan.paradrop.target.set {group_handle,order_id,target_province_id}` 对同一未启动计划设定原版认可的目标省，填 0 清除目标。
+- `army.plan.paradrop.delete {group_handle,order_id}` 取消同一未启动计划，不会按所选师批量撤销其他路线。
+- 新构建的模块另提供 `army.plan.paradrop.execution.set {group_handle,order_id,enabled}`，只开关所选完整计划的原版执行状态。旧模块仍可查询和编辑计划，不显示此动作。
+
+查询 `native_paradrop_readiness` 区分「有可选伞兵但原版未提供起点」和可展开起点。实机已验证英国现役第 74 师可选，但原档没有英国运输机与可选起点，尚未发送空降写令。执行开关已编译，未实机提交；打开开关不等于起飞、落地或夺取目标。
+
 ## 海空策略与同日联队库存验收
 
-显式启用 `native_air_operations=true`（时段）、`native_navy_operations=true`（自动补充／非即时维修策略）、`native_air_lifecycle=true`（同池同经验拆并）。加载对应正式 air5／navy6b／airlife2 新 DLL；不覆盖进程内已加载的实验 DLL。默认场次不调用新增模块。
+显式启用 `native_air_operations=true`（时段）、`native_navy_operations=true`（自动补充／非即时维修策略）、`native_air_lifecycle=true`（同库联队拆并）。加载对应正式 air5／navy6b／airlife2 新 DLL；不覆盖进程内已加载的实验 DLL。默认场次不调用新增模块。
 
 联队拆并需要显式 matching-save：capture 复用这一次解析，私存本国完整航空与 `production.equipments` 基线，模型只看到冻结句柄、数量、规则和不含 stock 的证据引用。NativeTurn 要提供 `save_dir`。Post 后先独立读取，再暂停同日正常保存一次，核对所选型号／人数与整库存守恒；通过后才推进 clock。库存不一致或副作用结果 unknown 时停在原请求，不重发。推进后允许正常生产和补充改变库存，只继续核同一实例、成员和规则。
 
 查询 `native_air_operations`、`native_air_lifecycle`、`native_navy_operations`，提议字段见[玩家目标协议](../native/iron_bridge/PLAYER_PROPOSALS.md#explicit-seaair-policy-and-wing-lifecycle-targets)。`stock_save_verified` 只来自同日真实 save 解析，不由 queue 或 count 字段推导。
+
+开启 `native_air_merge_experience: true`（同时开启 `native_air_lifecycle`），并加载带 `native_air_merge_experience_v1` 的 1.19.5.0 空军模块。查 `native_air_lifecycle` 中的 `stock_merge`，用 `air.wings.consolidate {wing_handles}` 整并两支同一地面机场、同库的非空联队；第一支保留，总架数必须不超过原版容量。同小时正常存档按两队飞机数加权核对经验，并核对型号、总机数、人力和库存。已有同经验合并不需要新增开关。
+
+### 空军转场后分配任务
+
+此流程已在 1.19.5.0 的独立实机验证：意大利一支 80 架战斗机的联队从拉齐奥转往西西里，确认落地后分配意大利空域 23，再启用制空。三条指令各一次，末档读取同一联队、目标机场、空域和任务开关。
+
+启用 `native_air_transfer=true` 的新冻结回合，查询 `native_air_transfer`（联队、当前机场和转场目的地）及 `native_air_transfer_bases`（本国可用机场）。联队的 `ground_orders_ready` 表示新冻结已确认到达本国机场；具体动作仍需原版资格检查。先用 `air.base.transfer {wing_handle,target_state_id}` 正常转场。任务和空域动作必须等同一联队抵达、仍有飞机，且新冻结的同小时存档确认它停在本国可用机场；在途的提交回执不是到达证据。
+
+Steam **1.19.5.0** 用 `build-air-operations-v6.ps1` 构建当前原生模块时，`native_air_transfer_bases` 还显示原版机场容量、计入面板的在驻飞机合计、本国已在途架数及当前余位。伪装成其他国家的请求不能读取。转场提案显示加入所选联队后预计超额多少；这是拥挤风险，不是禁令，提交仍由原版资格判断。预计负载不包括尚未到达的其他国家联队，也不承诺抵达时其他联队的数量没变。
+
+到达后先提议 `air.region {wing_id,target_region}`，下一次冻结后再提议 `air.mission {wing_id,mission_bit,enabled}`。常用原版位 1 为制空、2 为近距支援、4 为拦截。系统在构造和提交前重新核对该联队及机场，拒绝同一批次对同一联队既转场又下任务，或同时改空域与任务。读回确认的是原版任务开关和地区登记，不是航程、真实出击或制空结果。未启用转场查询的旧场次保留原海空入口。
+
+**可达空域**：以 `build-air-navy.ps1 -RegionCoverage` 构建并加载 `iron_air_region_coverage_v1.dll`，配合同日正常存档及 `native_country_systems: true`。例如 `native_information_queries: {"ITA":{"air_region_wings":[106]}}`；冻结查询 `{"collection":"native_air_region_coverage","ids":[106]}` 列出该联队从当前基地可达的空域及每区覆盖省份数。已查询联队的默认建议优先用原版目录；显式提案对目录外目标先拒绝，保留原版命令在构造和提交时的检查。演习等原版阻挡或不支持的基地会显示状态，不给可达建议。覆盖数不是任务效率，分配空域不会自动启用作战任务。
 
 ### 按需读取本国军情和补给
 
@@ -240,6 +299,10 @@ python tools/verify_native_campaign.py --name native_show
 
 例如 `native_information_queries: {"ENG":{"air_regions":[21]}}`。意图和决策简报给出该区当前友侧份额；冻结查询用 `{"collection":"native_air_superiority","ids":[21]}` 获取双方汇总值与分母。口径与原版空域提示一致：友侧（含盟友）的有效空中力量除以双方合计，不是飞机数；两侧合计为零时份额为 `null`。没有逐国、逐联队敌情。
 
+**实际出击与空战结果（1.19.5.0）**：用 `build-air-combat-report-v1.ps1` 构建并加载 `iron_air_combat_report_v1.dll`，启用 `native_country_systems: true`，配置 `native_information_queries: {"GER":{"air_combat_regions":[21]}}` 并提供同小时正常存档。查询 `{"collection":"native_air_combat_reports","ids":[21]}` 读取原版「天、月、年」图表的 24 项累计（按各自保存的统计桶合计，不把三组相加），以及正常存档中该区最近一批本国出击记录。友敌两侧是原版在当前玩家视角展示的汇总，不公开外军联队；出击条目所列是编队记录架数，不是架次。没有图表记录时是 `no_history`，不是零损失。
+
+**本国联队的当前任务效率**：用 `build-air-navy.ps1 -Telemetry` 构建并加载 `iron_air_telemetry_v1.dll`。在同日已确认的正常存档上启用 `native_country_systems: true`，例如 `native_information_queries: {"ITA":{"air_wings":[101,104]}}`。用 `{"collection":"native_air_telemetry","ids":[104]}` 按联队编号查询原版当前计算的效率百分比和有效飞机数。限本国陆基区域任务；无任务、演习、转场或不满足原版条件时保留原因，读数为 `null`。有效飞机数是原版按当前条件算出的任务规模，不是已出击架数。旧 `air` 冻结集合只报告明确标记的上次存档计算值；无可归属任务时不显示缓存。
+
 `equipment_divisions: [81,84]` 请求本国现役师的装备缺编。查询 `{"collection":"native_division_equipment","ids":[81]}` 可取得按装备类别的现有数量、当前编制需求及缺口；现有数量逐型号与同日存档核对，需求取原版当前编制面板。它和 `equipment_model_handles` 的产线需求不是同一指标。没有确认是本国现役师，或现有数量无法与同日档核对时，不显示缺编数值。
 
 `supply_availability: [2038]` 查询 `logistics_native_supply_availability`：取本国受控省份的原版「省份剩余补给」，含当前视角允许的盟友贡献，只给汇总。它不是师补给率，也不是 `supply_provinces` 的本国来源列表。`supply_hubs: [385,1269]` 查询 `logistics_native_supply_hubs`：取原版中心／港口的首都连接供给及并列铁路、河流、海运瓶颈。没有中心时 `hub:null`，中心断开时连接和瓶颈数值为 `null`。两者均可按省 ID 查询。同日重载后实时分配可由引擎重算，冻结读数绑定当次观察，不沿用上次缓存。
@@ -247,6 +310,36 @@ python tools/verify_native_campaign.py --name native_show
 采集上述两项前，在独立游戏加载由 `native/iron_bridge/build-supply-flow-v1.ps1 -ProvinceAvailability` 和 `-HubQuery` 分别构建的 `iron_supply_availability_v1.dll`、`iron_supply_hub_v1.dll`；只请求其中一项时只需该模块。旧 `iron_supply_flow_v1.dll` 已有用法不变。
 
 `land_contact_provinces: [1130,12723]` 查询 `native_visible_land_contacts`。只统计当前玩家迷雾内、原版计数器已识别、与该国实际交战的可见陆师下限；不返回敌方身份、编制、战力或隐藏兵数。没有确认的接触时下限为 `null`，不代表清空。`last_confirmed` 可保留同一国家、同一省此前确认的下限和日期，不代表当前仍在原处。采集前加载 `native/iron_bridge/build-visible-contacts-v1.ps1` 生成的 `iron_visible_contacts_v1.dll`。迷雾关闭或缓存属于另一视角时拒绝采集。
+
+### 飞行员演习
+
+以 `build-air-navy.ps1 -Training` 构建并加载 `iron_air_training_v1.dll`，开启 `native_air_training: true` 并提供同日存档。查询 `native_air_training` 后用 `air.training.set {wing_handle,mode}`：`continuous` 持续演习，`until_trained` 练满自动停止，`stop` 停掉当前演习。开启任一演习都会清掉该联队的旧任务，提案列出将清掉的任务掩码；停止演习不会恢复旧任务。
+
+只接受有飞机且未转场的当前本国陆基联队；原版经验已到上限时不会接受自动训练。动作单独冻结，不和其他空军操作混提。正常队列回执只说明入队；同小时原生及存档另核本国联队和实际任务模式，下一小时读回复核设置。
+
+### 空军联队补充设置
+
+Steam 1.19.5.0：用 `build-air-navy.ps1 -Reinforcement` 构建并加载 `iron_air_reinforcement_v1.dll`，开启 `native_air_reinforcement: true` 并提供同小时正常存档。查询 `native_air_reinforcement`，选本国联队的 `wing_handle` 和不同于当前值的选项。
+
+- `air.reinforcement.priority.set {wing_handle,priority}`：`low` 低、`medium` 中、`high` 高，调整该联队的补充顺序。
+- `air.reinforcement.preference.set {wing_handle,preference}`：`outdated_only` 只用过时机型、`any` 任意可用机型、`current_only` 只用现役设计、`same_models` 只用该联队已有的机型。
+
+在一个冻结批次中只提一项空军操作。原版资格通过后走正常队列，同小时正常存档独立核对只改变目标联队的所选设置。这两个入口不是机场或全国优先级，也不代表飞机已经补入。
+
+### 战略轰炸优先目标
+
+Steam 1.19.5.0：用 `build-air-bombing-priorities-v2.ps1` 构建并加载 `iron_air_bombing_priorities_v2.dll`。原版已启用该功能时，开启 `native_air_bombing_priorities: true` 并提供同小时正常存档。查询同名集合，根据本国联队的 `categories` 选择 `category_id`，提议 `air.bombing_priority.set {wing_handle,category_id,enabled}`。
+
+同一原版分类可能包括多个建筑定义，查询显示 `enabled`、`disabled` 或 `mixed`；设为真或假只改变需要切换的定义。一批只提一项空军操作。普通命令回执区分实际入队数量和效果，后者由同小时正常存档和下一小时读回核实。这个设置不改变已有任务、目的地或飞机数，也不等于出击或命中。要启用任务本身，用已落地联队的普通 `air.mission {wing_id,mission_bit:8,enabled:true}`；原版资格和空域要求仍适用。
+
+### 普通海军编组
+
+Steam 1.19.5.0：用 `build-navy-organization-v6.ps1` 构建并加载 `iron_navy_organization_v6.dll`，开启 `native_navy_organization: true`，提供同小时正常存档。查询同名集合查看本国舰队和各自可选的特遣舰队。
+
+- `navy.fleet.reassign {source_fleet_handle,destination_fleet_handle,task_force_handles}`：把选中的特遣舰队调入另一支现有舰队。只选 `accepts_task_forces: true` 的目的地；原版执行会拒绝预备舰队作目的地。
+- `navy.fleet.create {source_fleet_handle,task_force_handles}`：在来源的海军战区内，用所选特遣舰队新建舰队；实际新编号从命令后的独立读回取得。
+
+两项各在一个冻结海军批次执行。它们改变特遣舰队归属，舰只仍随原特遣舰队，不是逐舰转移、航行或抵达命令。
 
 ### 海军接战规则与立即维修
 
@@ -278,6 +371,14 @@ python tools/verify_native_campaign.py --name native_show
 - `stop` 取消现有航线，`destination_province_id` 须为 `null`，不取消舰队任务。
 
 分离或处于维修状态的队伍不在此动作范围。所有新目的地由原版门禁判断，Post 后先对照同日原生／完整存档路径，推进后再读实际位置和剩余航线。入队不等于到达。
+
+在 **1.19.5.0**，追加使用原版 `CNavalMoveCommand`，从现有航线末点计算新航段并保留整条旧路线。暂停时正常构造和实际提交回执各给出 `route_preview`；需要旧路径、任务及位置仍匹配，目标在现有路线中或原版不允许航行时拒绝。新版停泊任务前往非港口会被原版清除，先显式改任务再设线。取消只清除明确绑定的旧航线；原有巡逻任务可以在推进后生成另一条。旧版入口和合同不变。
+
+**驶回母港**：从同小时的 `native_navy_home` 查母舰队当前母港，再将它作为 `navy.task_force.route` 的 `replace` 目的地。停任务的 `navy.mission`（`mission_type:0`）与实际返航分开：1.19.5.0 实机只下达任务 0 后，编队仍在海上；单独设原版航线到现有母港后，才看到同一编队实际进入拉斯佩齐亚。
+
+### 普通海军演习
+
+加载 `build-navy-exercise-v1.ps1` 构建的 `iron_navy_exercise_v1.dll`，启用 `native_navy_exercise: true` 并提供同日存档。查询 `native_navy_exercise` 选择可演习的己方特遣舰队，再提议 `navy.exercise.start {task_force_handle}`；已在进行的普通演习用 `navy.exercise.stop {task_force_handle}` 下达 Hold。1.19.5.0 可直接从己方军港的普通停泊状态开启，不用先提交临时待命。仍要求舰船健康、没有维修或既有航线、母编队未分配海区。正常存档核对同队和任务，不把启停当作经验增加、出航或返港。
 
 ### 补给节点盟友访问
 
@@ -333,7 +434,7 @@ python tools/verify_native_campaign.py --name native_show
 
 ### 无窗口国家事件（实验）
 
-在新场同时启用 `native_event_review: true` 和 `native_event_record_scope: true`，并加载 `native_events_v5`，才会尝试接续无窗口的已知国家 scope。独立 CLI 需在子命令前加 `--record-scope`。仅将当前国家、引擎已明确判为可选且不依赖窗口模式的选项交给本人；独立确认 pending 消失，不调用关窗。未知作用域、依赖未提供窗口模式、结果未知均停止该事件事务。无窗口接线已通过模拟检查，仍缺自然发生的实机正例，不作正式录制默认项。
+在新场同时启用 `native_event_review: true` 和 `native_event_record_scope: true`，并加载 `native_events_v5`，才会尝试接续无窗口的已知国家 scope。独立 CLI 需在子命令前加 `--record-scope`。仅将当前国家、引擎已明确判为可选且不依赖窗口模式的选项交给本人；独立确认 pending 消失，不调用关窗。未知作用域、依赖未提供窗口模式、结果未知均停止该事件事务。无窗口接线已通过模拟检查，仍缺自然发生的实机正例，不作正式录制默认项。 1.19.5.0 的 v5 限定已注册窗口，拒绝无窗口执行。
 
 ### 撤回已授予的军事通行权
 

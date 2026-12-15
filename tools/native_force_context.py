@@ -105,10 +105,10 @@ def force_context_from_parsed(parsed, country, context=None, native_snapshot=Non
                             "naval_capabilities": "舰种与当前任务可见，未验证其他任务能力"}}
 
 def region_assignment_candidates(force_context, native_snapshot, map_context, *, enabled=False,
-                                 own_battles=()):
-    """Bounded V4 opt-in geography suggestions, not reachability certification.
+                                 own_battles=(), air_coverage=()):
+    """Bounded region suggestions; opt-in wing coverage takes precedence.
 
-    Air uses the base's land region and graph-adjacent land regions. Naval uses
+    Unqueried wings use the base's land region and adjacent land regions. Naval uses
     the TF's actual sea region, or the nearest sea-province centre within 48 map
     pixels of its saved home port (a geometric suggestion, not a sea route).
     Exact expected values always come from the supplied native snapshot.
@@ -134,28 +134,54 @@ def region_assignment_candidates(force_context, native_snapshot, map_context, *,
     native_air = {row["id"]: row for row in native_snapshot.get("air", {}).get("units", [])}
     native_navy = {row["id"]: row for row in native_snapshot.get("navy", {}).get("units", [])}
     risk = "航程、任务效率及实际覆盖未知；正常引擎处理分配，读回只验证命令，不证明任务生效"
-    for wing in sorted(force_context.get("air_wings", []), key=lambda w: (bool(native_air.get(w["id"], {}).get("region")), w["id"])):
+    coverage_by_wing = {row["id"]: row for row in air_coverage}
+    ordered_wings = sorted(force_context.get("air_wings", []), key=lambda wing: (
+        wing["id"] not in coverage_by_wing, bool(native_air.get(wing["id"], {}).get("region")), wing["id"]))
+    for wing in ordered_wings:
         native = native_air.get(wing["id"])
         if native is None or not wing.get("planes"):
             continue
-        sid = (wing.get("base") or {}).get("state_id")
-        if sid is None:
-            continue
-        base_provinces = [int(pid) for pid, row in provinces.items() if row.get("state") == sid and row.get("kind") == "land"]
-        home = {r for pid in base_provinces for r in by_province.get(pid, [])} & land_regions
-        adjacent = {r for pid in base_provinces for other in graph.get(str(pid), [])
-                    for r in by_province.get(other, [])} & land_regions
-        targets = (home | adjacent) - {native.get("region", 0)}
-        if not targets:
-            continue
-        target = min(targets, key=lambda r: (r not in battle_regions, r not in home, r))
+        catalogue = coverage_by_wing.get(wing["id"])
+        coverage = None
+        if catalogue is not None:
+            if catalogue["availability"] != "available":
+                continue
+            if (catalogue["country"] != tag or catalogue["wing_handle"] != native["handle"]
+                    or catalogue["current_region"] != native["region"] or catalogue["mission_mask"] != native["current"]):
+                raise ValueError("Air region candidates do not match the frozen wing")
+            options = [row for row in catalogue["regions"] if row["region_id"] != native["region"]
+                       and str(row["region_id"]) in regions]
+            if not options:
+                continue
+            coverage = min(options, key=lambda row: (row["region_id"] not in battle_regions,
+                        -row["covered_provinces"] / row["total_provinces"], row["region_id"]))
+            target = coverage["region_id"]
+            basis = "当前基地的原版航程覆盖"
+            risks = ["覆盖省份数不等于任务效率；地区分配不证明出动"]
+        else:
+            sid = (wing.get("base") or {}).get("state_id")
+            if sid is None:
+                continue
+            base_provinces = [int(pid) for pid, row in provinces.items() if row.get("state") == sid and row.get("kind") == "land"]
+            home = {r for pid in base_provinces for r in by_province.get(pid, [])} & land_regions
+            adjacent = {r for pid in base_provinces for other in graph.get(str(pid), [])
+                        for r in by_province.get(other, [])} & land_regions
+            targets = (home | adjacent) - {native.get("region", 0)}
+            if not targets:
+                continue
+            target = min(targets, key=lambda r: (r not in battle_regions, r not in home, r))
+            basis = "本国基地所在陆地区域" if target in home else "本国基地紧邻陆地区域"
+            risks = [risk]
         action = {"id": f"air_region_{wing['id']}_{target}", "type": "air.region",
                   "args": {"wing_id": wing["id"], "expected_region": native.get("region", 0), "target_region": target}}
         result["action_options"]["air.region"].append(action)
-        result["context"].append({"action_id": action["id"], "unit_name": wing.get("name"),
-            "target": _region(target, map_context), "basis": "本国基地所在陆地区域" if target in home else "本国基地紧邻陆地区域",
-            "own_battle_in_target": target in battle_regions, "risks": [risk],
-            "mission_change": False, "mission_note": "仅分配地区，不自动开启制空或近距支援任务"})
+        note = {"action_id": action["id"], "unit_name": wing.get("name"),
+                "target": _region(target, map_context), "basis": basis,
+                "own_battle_in_target": target in battle_regions, "risks": risks,
+                "mission_change": False, "mission_note": "仅分配地区，不自动开启制空或近距支援任务"}
+        if coverage is not None:
+            note["range_coverage"] = dict(coverage)
+        result["context"].append(note)
         if len(result["action_options"]["air.region"]) == 2:
             break
     used_fleets = set()

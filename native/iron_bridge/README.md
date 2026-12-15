@@ -1,12 +1,15 @@
 # IRON native bridge
 
-This Windows x64 DLL calls the game's ordinary command queue from its window
-tick thread. It does not open the console or send keyboard/mouse input.
+This Windows x64 DLL calls the game's ordinary command queue from the game's
+main thread. It does not open the console or send keyboard/mouse input.
 
-The production DLL accepts only HOI4 `6ae9f874_35ea878`, executable SHA-256
-`bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037`.
-It checks the unmodified tick prologue before installing its MinHook detour at
-RVA `0xBDB570`. A different executable or an existing detour is refused.
+The bridge selects an exact executable profile from [game_build.hpp](game_build.hpp).
+HOI4 1.19.4.2 (`6ae9f874_35ea878`) retains its window tick.
+HOI4 1.19.5.0 (`6aec984b_35ea878`) dispatches through the active
+gameplay idler: the old window tick has matching bytes but does not pump requests
+in the loaded 1.19.5.0 game. The bridge checks the idler slot and function bytes
+before installing the detour. An unknown executable or an existing detour is
+refused. Each sidecar still opts into its own verified builds.
 
 Run `./native/iron_bridge/setup-dependency.ps1` to fetch the pinned MinHook
 source, then `./native/iron_bridge/build.ps1`. Default build output is

@@ -67,5 +67,5 @@ try {
     }
     Move-Item -LiteralPath $stagingDll -Destination $dll
 
-    Write-Output "Built experimental v5 module $dll"
+    Write-Output "Built event-choice v5 module $dll"
 } finally { Pop-Location }

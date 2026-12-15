@@ -13,7 +13,7 @@
 
 ## 玩家读取和执行
 
-1. 用当前暂停小时的明确 matching save 调 capture，`native_navy_home=True`。
+1. 用当前进程实际保存的匹配暂停时点调 capture，`native_navy_home=True`。若刚载入旧文件，先在当前进程正常保存一次再冻结；原版载入可能刷新未选舰队的航程缓存、组织度和临时航点，仅日期相同不足以校验完整舰队。
 2. query `native_navy_home` 获取本国 fleet handles；query `native_navy_home_ports` 获取已知本国控制的正常港口结构。
 3. 玩家只给 fleet_handle 与 target_province_id；软件从冻结块绑定 country/date、完整成员、source home、target provenance、私有 save baseline。
 4. 沿既有 sea_air dispatcher 的 query/propose → 正常 build/Can → revision/seal → NativeTurn → 独立 home read → 同小时 normal save → clock → 同实例 home read → 最终 save 和两个审计。
@@ -40,6 +40,8 @@
 每 phase 同小时完整保存比较通过：原 fleet/TF/ships、政策和路径保持，只放行目标 home 与正常 range cache 失效。native cache 当小时为 -100000，clock 后正常重算为 200000000。原 TF `0x4df00000033` 的物理位置始终为 11833，故验收结果是母港设置，不是移泊。资源记录中 production、XP、CP、manpower 未变，PP/fuel 仍为 unknown。
 
 最近接续证据为第二 phase 的 `after/parsed_matching_save_private.json`；最终保存 `runs/full_api_20261112/sandbox/userdata/save games/iron_turn_7d349fed37d74bf0.hoi4`。该证据终点为 raw date 60793963、暂停 ITA；后续运行前仍按当前实例查询。盟友港口候选、移泊、任务地区不在本次完成范围内。
+
+1.19.5.0 正式构建沿用 `build-navy-home-v1.ps1`。同一意大利舰队实际改设拉斯佩齐亚，再以当前进程保存作为基线正常恢复利沃诺。恢复回合通过即时原生、完整同小时存档及推进后核对；子舰队没有移泊。
 
 ## 后续验收调用方式
 

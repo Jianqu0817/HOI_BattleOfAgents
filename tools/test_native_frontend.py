@@ -346,6 +346,12 @@ class NativeFrontendTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "identity changed"):
             self.api._wait(lambda _: self.fail_read(), bool, timeout=1, error="no menu")
 
+    def test_cancelled_poll_preserves_the_transition_timeout_reason(self):
+        def cancelled(_attempt):
+            raise RuntimeError('{"kind":"not_dispatched"}')
+        with self.assertRaisesRegex(RuntimeError, "original start was not observed"):
+            self.api._wait(cancelled, bool, timeout=0, error="original start was not observed")
+
     @staticmethod
     def fail_read():
         raise RuntimeError("identity changed")

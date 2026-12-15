@@ -1,10 +1,14 @@
 [CmdletBinding()]
-param([string]$VisualStudioDir = '', [string]$OutputDirectory = '', [switch]$ValidatedV2)
+param([string]$VisualStudioDir = '', [string]$OutputDirectory = '', [switch]$ValidatedV2, [switch]$Enable1195Writes)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $version = if ($ValidatedV2) { 'v2' } else { 'v1' }
 [string[]]$compileDefines = @()
 if ($ValidatedV2) { $compileDefines = @('/DIRON_POLITICS_VALIDATED_V2') }
+if ($Enable1195Writes) {
+    if (!$ValidatedV2) { throw '1.19.5.0 writes require the formal v2 interface' }
+    $compileDefines += '/DIRON_POLITICS_1195_WRITES'
+}
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $root "runs/native-politics-$version" }
 $out = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $out | Out-Null

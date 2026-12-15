@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from native_capture import BUILD, GAME_SHA256, _save_date, capture, read_world, read_trajectories, read_campaign_world
+from native_capture import (BUILD, GAME_SHA256, SUPPORTED_BUILDS, _save_date, capture,
+                            read_world, read_trajectories, read_campaign_world, supported_game_layout)
 
 
 class Memory:
@@ -69,6 +70,14 @@ class FakeGame:
 
 
 class NativeCaptureTests(unittest.TestCase):
+    def test_only_exact_supported_build_and_hash_pairs_are_accepted(self):
+        newer = "6aec984b_35ea878"
+        for build in (BUILD, newer):
+            self.assertTrue(supported_game_layout({"build": build, "sha256": SUPPORTED_BUILDS[build], "synthetic": False}))
+        self.assertFalse(supported_game_layout({"build": newer, "sha256": GAME_SHA256, "synthetic": False}))
+        self.assertFalse(supported_game_layout({"build": newer, "sha256": SUPPORTED_BUILDS[newer], "synthetic": True}))
+        self.assertFalse(supported_game_layout({"build": "other", "sha256": GAME_SHA256, "synthetic": False}))
+
     def test_public_observer_labels_do_not_control_or_disable_vanilla_country(self):
         game = FakeGame()
         controls = {tag: game.country_status(tag)['state'] for tag in ('AUS', 'ITA')}

@@ -25,6 +25,8 @@
 
 证据：`runs/full_api_20261112/continuous_20261113/trade_lifecycle/{live_acceptance,save_acceptance}.json`、`trade_player_v5/live_acceptance.json`。最终日期 raw60793820 / save1939.12.7.21，准确保存路径在第二阶段 `native_result.json` 的 `save.path`（文件名含 run ID）。
 
+在 1.19.5.0 上，用 `build-resource-trade-exp.ps1 -InterfaceVersion 5 -OutputDirectory <新目录>` 构建，仍配合 v4。独立意大利对局以既有德国煤炭进口合同跑通 16→8→取消→新建 16，每步重新冻结、一次正常提交、独立合同读回并保存。全资源 v7 尚未迁入本版本。
+
 ## 仍有条件
 
 仅支持当前选中资源、正常已初始化的出口方候选行。每次 build/post 都重新走 normal view refresh→fresh gate→原生 max/quote/CIC预算→正常构造→Can→队列；缓存 gate 不作为资格证明。**取消目前也要求出口方的当前正常门禁可用**，不能宣称可取消所有失效／封锁合同。跨资源主动选择及完整取消入口仍待扩展。运输船费用 unknown。

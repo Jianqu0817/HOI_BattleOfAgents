@@ -17,7 +17,7 @@ import native_production_backend as production_backend
 import native_production_active_naval_actions as active_naval
 from native_game import BILATERAL_ACTIONS, DIPLOMATIC_RELATION_ACTIONS, MANAGEMENT_FIELDS, MANAGEMENT_MODULES, management_module, management_payload, management_resources, management_ready, management_action_ready, management_snapshot, validate_management_order, MANAGEMENT_ORDER_CONSTRAINT
 import battle_stop_selection as battle_stop
-from native_turn import FIELDS, SCHEMA, validate_plan, GROUP_KIND, GROUP_LIMIT, ARMY_KINDS, action_units
+from native_turn import FIELDS, SCHEMA, validate_plan, GROUP_KIND, GROUP_LIMIT, ARMY_KINDS, STRATEGIC_KIND, action_units
 from showrunner import check_history
 import native_army_receipts as army_receipts
 import native_army_actions as army_org
@@ -245,6 +245,9 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
     groups_ready = orders_ready and group_capability.get("ready") is True and group_capability.get("kind") == GROUP_KIND and group_capability.get("maximum_units") == GROUP_LIMIT
     trade = trade_backend.for_block(snapshots.get('trade_native', {}))
     menu = {kind: [] for kind in FIELDS if kind != battle_stop.KIND and (kind not in justification.FIELDS or justification.BLOCK in snapshots) and (kind not in DIPLOMATIC_RELATION_ACTIONS or DIPLOMATIC_RELATION_ACTIONS[kind].BLOCK in snapshots) and (kind not in sea_air.FIELDS or sea_air.domain(kind)['block']in snapshots) and (kind not in diplomacy_actions.FIELDS or diplomacy_actions.enabled(snapshots.get('diplomacy_actions_native',{}),kind)) and (kind not in advisor.FIELDS or 'advisor_native' in snapshots) and (kind not in trade.FIELDS or trade.enabled(snapshots.get('trade_native', {}), kind)) and ((kind == GROUP_KIND and groups_ready) or (kind != GROUP_KIND and (orders_ready or kind not in {"division.stop", "division.replace", "division.transport"})))}
+    if (order_capability.get("division_strategic_redeployment") is not True
+            or order_capability.get("strategic_full_route_guard") is not True):
+        menu.pop(STRATEGIC_KIND, None)
 
     if type(enable_management_actions) is not bool: raise ValueError("enable_management_actions must be boolean")
     if enable_management_actions:
@@ -389,10 +392,16 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
     for wing in sorted(air, key=lambda row: row["id"]):
         if not wing.get("region"):
             continue
-        for bit in (1, 2, 4):
+        try:
+            ground = sea_air.ground_command_baseline(snapshots.get(sea_air.AIR_TRANSFER_BLOCK, {}),
+                                                    tag, control['date_raw'], wing['id'])
+        except ValueError:
+            continue
+        offered_bits = sea_air.COMMON_AIR_MISSIONS if ground else (1, 2, 4)
+        for bit in offered_bits:
             if wing["capability_mask"] & bit and not wing["current"] & bit:
                 offer("air.mission", wing_id=wing["id"], expected_mask=wing["current"],
-                      mission_bit=bit, enabled=True)
+                      mission_bit=bit, enabled=True, **ground)
                 break
     for fleet in sorted(navy, key=lambda row: row["id"]):
         if fleet.get("regions"):
@@ -566,6 +575,10 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
         data["army"].update(military)
         if "information_context" in snapshots["military"]:
             data["information_context"] = copy.deepcopy(snapshots["military"]["information_context"])
+        from native_air_region_coverage import COLLECTION as AIR_REGION_COVERAGE
+        coverage = (data.get('information_context') or {}).get(AIR_REGION_COVERAGE, [])
+        if coverage:
+            data['unavailable']['regions'] = 'Original reachability is limited to explicitly queried air wings'
         fc = snapshots["military"].get("force_context")
         if fc is not None:
             if fc.get("country") != tag or fc.get("date") != snapshots.get("date"):
@@ -574,7 +587,7 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
             if force_orders:
                 from native_force_context import region_assignment_candidates
                 suggested = region_assignment_candidates(fc, snapshots, context, enabled=True,
-                                                          own_battles=data['army'].get('active_battles') or [])
+                                                          own_battles=data['army'].get('active_battles') or [], air_coverage=coverage)
                 notes = {row['action_id']: row for row in suggested['context']}
                 data['naval_air']['order_context'] = []
                 for kind, choices in suggested['action_options'].items():
@@ -659,7 +672,7 @@ def validate_request(request, observed):
         if kind == 'army.create':
             from native_organization_actions import resources
             affected=resources(args)
-        if kind.startswith("air.") and kind not in sea_air.FIELDS and observed.get("proposal_revision"):
+        if kind in sea_air.GROUND_COMMANDS and (observed.get("proposal_revision") or sea_air.GROUND_BASELINE in args):
             affected = [("air.command", args["wing_id"])]
         elif kind.startswith("navy.") and kind not in sea_air.FIELDS and observed.get("proposal_revision"):
             affected = [("navy.command", args["task_force_id"])]
@@ -674,6 +687,7 @@ def validate_request(request, observed):
         guards.update(affected); identifiers.add(action["id"])
     validate_management_order([action["type"] for action in actions])
     sea_air.validate_navy_mutation_batch(action["type"] for action in actions)
+    sea_air.validate_air_training_batch(action["type"] for action in actions)
     sea_air.validate_construction_queue_batch(action["type"] for action in actions)
     sea_air.validate_army_inventory_batch(action["type"] for action in actions)
     sea_air.validate_production_inventory_batch(action["type"] for action in actions)
@@ -731,6 +745,9 @@ def merge_proposal_candidates(observed, proposal_record):
         if not isinstance(candidate["id"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", candidate["id"]):
             raise ValueError("proposal candidate has an invalid action ID")
         expected_fields = (set(MANAGEMENT_FIELDS[kind]) if kind in MANAGEMENT_FIELDS else set(FIELDS[kind]))
+        transfer_block = native_snapshot.get(sea_air.AIR_TRANSFER_BLOCK, {})
+        if kind in sea_air.GROUND_COMMANDS and transfer_block.get(sea_air.GROUND_VERSION) == 1:
+            expected_fields.add(sea_air.GROUND_BASELINE)
         if not isinstance(args, dict) or set(args) != expected_fields:
             raise ValueError("proposal candidate fields do not match the native action contract")
         sealed_action = {"id": candidate["id"], "kind": kind, **args}
@@ -806,6 +823,10 @@ def merge_proposal_candidates(observed, proposal_record):
             if kind==sea_air.HOME and sea_air.home.bind({k:args[k]for k in sea_air.home.PROPOSAL},block,tag,date_raw)!={k:args[k]for k in sea_air.FIELDS[kind]}:raise ValueError('home target differs from frozen controlled port catalog')
             if kind==sea_air.TRANSFER and sea_air.transfer.bind({k:args[k]for k in sea_air.transfer.PROPOSAL},block,tag,date_raw)!={k:args[k]for k in sea_air.FIELDS[kind]}:raise ValueError('transfer target differs from frozen own base catalog')
             if kind in sea_air.LIFECYCLE and args['private_evidence']!=block.get('private_evidence'):raise ValueError('sea/air private evidence differs from capture')
+            if kind in (sea_air.DEPLOY,sea_air.transfer_cancel.KIND) or kind in sea_air.attachment.FIELDS:
+                target={key:args[key] for key in sea_air.PROPOSALS[kind]}
+                if sea_air.bind(kind,target,block,tag,date_raw)!={key:args[key] for key in sea_air.FIELDS[kind]}:
+                    raise ValueError('air inventory or target differs from capture')
         elif kind in justification.FIELDS:
             block=observed.get(justification.BLOCK,{})
             if block!=native_snapshot.get(justification.BLOCK):raise ValueError("justification candidate lacks captured own baseline")
@@ -856,6 +877,15 @@ def merge_proposal_candidates(observed, proposal_record):
             d=army_ef.domain(kind);block=observed.get(d['block'],{})
             if block!=native_snapshot.get(d['block']) or not army_ef.ready(block.get('capabilities'),kind):raise ValueError('army E/F candidate lacks frozen native state')
             army_ef.baseline(kind,args,army_ef.state(kind,block,tag,date_raw))
+            if kind == army_ef.ability.KIND:
+                matches=[r for r in proposal_record['results'] if r.get('candidate')==candidate]
+                if len(matches)!=1 or matches[0].get('quote_receipt')!=args['quote']:
+                    raise ValueError('army ability quote source differs from the original build record')
+                block={**block,'quote':args['quote']}
+            if d['module'] in (army_ef.paradrop, army_ef.template_assignment, army_ef.amphibious, army_ef.fallback, army_ef.ability):
+                selected = {key: args[key] for key in army_ef.PROPOSALS[kind]}
+                if army_ef.bind(kind,selected,block,tag,date_raw) != args:
+                    raise ValueError('selected army action differs from the sealed observation')
         elif kind in army_tree.FIELDS:
             block=observed.get('army_tree_native',{})
             if block!=native_snapshot.get('army_tree_native') or not army_tree.ready(block.get('capabilities')):raise ValueError('ArmyGroup candidate lacks frozen native state')
@@ -893,6 +923,10 @@ def merge_proposal_candidates(observed, proposal_record):
                 selected = [row for row in raw["units"] if row.get("id") == args.get(identity_key)]
                 if len(selected) != 1:
                     raise ValueError("force proposal unit is absent or ambiguous in its native snapshot")
+                if kind in sea_air.GROUND_COMMANDS:
+                    ground = sea_air.ground_command_baseline(transfer_block, tag, date_raw, args['wing_id'])
+                    if ground and ground[sea_air.GROUND_BASELINE] != args[sea_air.GROUND_BASELINE]:
+                        raise ValueError('air proposal current base differs from its frozen own wing')
                 NativeTurn.check_baseline({"id": candidate["id"], "kind": kind, **args}, selected[0])
                 if kind == "air.region" and args["target_region"] not in native_region_ids:
                     raise ValueError("air proposal target is absent from its recorded native region index")

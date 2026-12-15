@@ -1,14 +1,16 @@
 """Validate native movement build receipts without inventing a CanExecute result.
 
 Guarded native_army_v1 builds validate identity/date/path and construct then destroy
-an ordinary command. They do not call CanExecute or Post and prove neither a legal
-route nor execution. Journal replay separately binds the operation, payload and PID.
+an ordinary command. The guarded 1.19.5.0 transport and strategic builds also
+call the stock probe without posting. Neither build proves execution. Journal
+replay binds the operation, payload and process identity.
 """
 from __future__ import annotations
 
 import re
 
-KINDS = frozenset({'division.move', 'division.stop', 'division.replace', 'division.transport'})
+STRATEGIC_KIND = 'division.strategic_redeploy'
+KINDS = frozenset({'division.move', 'division.stop', 'division.replace', 'division.transport', STRATEGIC_KIND})
 GUARDED_KINDS = KINDS - {'division.move'}
 _ARMY_FIELDS = {'ok', 'kind', 'constructed_verified', 'posted', 'queue_accepted',
                 'effect_verified', 'date_raw', 'before'}
@@ -32,7 +34,11 @@ def _path(value):
 
 
 def build_ready(receipt, kind, args, *, units=None):
-    """Accept only the real non-posted receipt for this exact guarded command.
+    return receipt_ready(receipt, kind, args, units=units, posted=False)
+
+
+def receipt_ready(receipt, kind, args, *, posted, units=None):
+    """Match the original native receipt for this exact guarded command.
 
     Optional units are the frozen native division roster. When it contains a full
     handle, bind both handle words; older callers with no full handle retain their
@@ -41,12 +47,28 @@ def build_ready(receipt, kind, args, *, units=None):
     if kind not in KINDS or not isinstance(receipt, dict) or not isinstance(args, dict):
         return False
     guarded = kind in GUARDED_KINDS
-    if set(receipt) != (_ARMY_FIELDS if guarded else _MOVE_FIELDS):
+    strategic = kind == STRATEGIC_KIND
+    checked_transport = kind == 'division.transport' and 'can_execute' in receipt
+    if posted and not (strategic or checked_transport):
+        return False
+    fields = _ARMY_FIELDS if guarded else _MOVE_FIELDS
+    if strategic:
+        fields = fields | {'can_execute', 'probe_snapshot_unchanged', 'full_route_preflight_verified', 'target'}
+        if (receipt.get('can_execute') is not True or receipt.get('probe_snapshot_unchanged') is not True
+                or receipt.get('full_route_preflight_verified') is not True
+                or type(receipt.get('target')) is not int or receipt['target'] != args.get('target')):
+            return False
+    if checked_transport:
+        fields = fields | {'can_execute', 'probe_snapshot_unchanged', 'target'}
+        if (receipt.get('can_execute') is not True or receipt.get('probe_snapshot_unchanged') is not True
+                or type(receipt.get('target')) is not int or receipt['target'] != args.get('target')):
+            return False
+    if set(receipt) != fields:
         return False
     if (receipt.get('ok') is not True or receipt.get('constructed_verified') is not True
-            or receipt.get('posted') is not False or receipt.get('queue_accepted') is not False):
+            or receipt.get('posted') is not posted or receipt.get('queue_accepted') is not posted):
         return False
-    expected_kind = 'native_army_' + kind.split('.')[1] if guarded else 'native_move'
+    expected_kind = 'native_army_strategic' if strategic else 'native_army_' + kind.split('.')[1] if guarded else 'native_move'
     if receipt.get('kind') != expected_kind:
         return False
     uid, source = args.get('unit_id'), args.get('source')

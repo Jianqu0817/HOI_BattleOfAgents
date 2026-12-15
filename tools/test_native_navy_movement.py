@@ -64,6 +64,26 @@ class TaskForceMovementTest(unittest.TestCase):
         self.assertTrue(a.effect(args, later, after_clock=True, verified_target=witness))
         self.assertFalse(a.effect(args, later, after_clock=True))
 
+    def test_cancel_manual_route_without_canceling_native_patrol(self):
+        self.base['tasks'][0]['mission'] = a.PATROL_MISSION
+        self.saved['countries']['ENG']['units']['fleet']['task_force']['mission']['mission'] = a.PATROL_MISSION
+        self.block['private_evidence'] = a.write_evidence(
+            self.saved, 'ENG', self.date, self.tmp/'patrol.json')
+        args = self.bind('stop', None)
+        canceled = deepcopy(self.base)
+        canceled['tasks'][0]['path'] = []
+        self.assertTrue(a.effect(args, canceled))
+        witness = a.retention_target(args, canceled)
+        after = dict(deepcopy(canceled), date_raw=self.date + 1)
+        row = after['tasks'][0]
+        row['path'] = [8965]
+        self.assertTrue(a.effect(args, after, after_clock=True, verified_target=witness))
+        row['path'] = [2895]
+        self.assertFalse(a.effect(args, after, after_clock=True, verified_target=witness))
+        row['path'] = [8965]
+        row['mission'] = 0
+        self.assertFalse(a.effect(args, after, after_clock=True, verified_target=witness))
+
     def test_repair_or_wrong_stop_selector_is_never_sealed(self):
         for mode, val in (('stop', 2895), ('replace', 9458), ('append', 2895), ('replace', True)):
             with self.subTest(mode=mode, val=val), self.assertRaises(ValueError):

@@ -52,6 +52,19 @@ class FakeGame:
 
 
 class NativeTurnTests(unittest.TestCase):
+    def test_strategic_move_requires_original_mode_and_final_path_target(self):
+        action={"kind":"division.strategic_redeploy","unit_id":7,"source":10,"target":13}
+        first={"ok":True,"kind":"native_army_strategic_state","unit_id":7,"handle":"0x700000033",
+               "province":10,"path":[11],"strategic_redeployment":True}
+        self.assertFalse(NativeTurn.effect(action,first))
+        routed={**first,"path":[11,12,13]}
+        self.assertTrue(NativeTurn.effect(action,routed,before=first))
+        self.assertFalse(NativeTurn.effect(action,{**routed,"path":[13,12,11]}))
+        self.assertFalse(NativeTurn.effect(action,{**routed,"strategic_redeployment":False},after_clock=True))
+        arrived={**routed,"province":13,"path":[],"strategic_redeployment":False}
+        self.assertTrue(NativeTurn.effect(action,arrived,before=first,after_clock=True))
+        self.assertFalse(NativeTurn.effect(action,{**arrived,"handle":"0x700001269"},before=first,after_clock=True))
+
     def test_optional_province_boundary_keeps_events_and_spends_full_budget(self):
         for policy, expected in (({}, 6), ({"province_change_interrupt": False}, 24)):
             with self.subTest(policy=policy):
@@ -185,6 +198,54 @@ class NativeTurnTests(unittest.TestCase):
             with self.assertRaises(ValueError): validate_plan(candidate)
         candidate = plan(); candidate["countries"][0]["actions"] = [dict(candidate["countries"][0]["actions"][0], id=f"m{i}", unit_id=i+1) for i in range(7)]
         with self.assertRaises(ValueError): validate_plan(candidate)
+
+    def test_navy_settings_apply_to_the_right_task_force_or_parent_fleet(self):
+        roster = {
+            "10": {"fleet_id": 5, "current": 1, "regions": [11]},
+            "20": {"fleet_id": 5, "current": 1, "regions": [11]},
+            "30": {"fleet_id": 6, "current": 1, "regions": [12]},
+        }
+        before = {"navy_setting_roster": roster}
+        observed_roster = copy.deepcopy(roster)
+        after = {"navy_setting_roster": observed_roster}
+        region = {"kind": "navy.regions", "task_force_id": 10, "target_regions": [11, 13]}
+        observed_roster["10"]["regions"] = [11, 13]
+        self.assertFalse(NativeTurn.effect(region, after, before=before))
+        observed_roster["20"]["regions"] = [11, 13]
+        self.assertTrue(NativeTurn.effect(region, after, before=before))
+        observed_roster["30"]["regions"] = [99]
+        self.assertFalse(NativeTurn.effect(region, after, before=before))
+        self.assertTrue(NativeTurn.effect(region, after, before=before, after_clock=True))
+        del observed_roster["20"]
+        self.assertFalse(NativeTurn.effect(region, after, before=before, after_clock=True))
+
+        mission = {"kind": "navy.mission", "task_force_id": 10, "mission_type": 2}
+        observed_roster = copy.deepcopy(roster)
+        after = {"navy_setting_roster": observed_roster}
+        observed_roster["10"]["current"] = 2
+        self.assertTrue(NativeTurn.effect(mission, after, before=before))
+        observed_roster["20"]["current"] = 2
+        self.assertFalse(NativeTurn.effect(mission, after, before=before))
+
+    def test_ground_air_order_binds_its_wing_and_shares_one_order_slot(self):
+        mission = {'id': 'air-mission', 'kind': 'air.mission', 'wing_id': 105,
+                   'expected_mask': 0, 'mission_bit': 1, 'enabled': True,
+                   'expected_ground_wing': {'date_raw': 60762746, 'wing_handle': '0x6900000045',
+                                            'base_handle': '0x9c00000041'}}
+        region = {'id': 'air-region', 'kind': 'air.region', 'wing_id': 105,
+                  'expected_region': 0, 'target_region': 23}
+        candidate = plan()
+        candidate['countries'][0]['actions'] = [mission]
+        self.assertIs(validate_plan(candidate), candidate)
+        candidate['countries'][0]['actions'].append(region)
+        with self.assertRaisesRegex(ValueError, 'same guarded field'):
+            validate_plan(candidate)
+        candidate['countries'][0]['actions'] = [dict(mission, wing_id=106)]
+        with self.assertRaisesRegex(ValueError, 'ground-wing identity'):
+            validate_plan(candidate)
+        candidate['countries'][0]['actions'] = [
+            {key: value for key, value in mission.items() if key != 'expected_ground_wing'}, region]
+        self.assertIs(validate_plan(candidate), candidate)
 
     def test_two_country_turn_executes_restores_controller_and_leaves_spectator_ai_on(self):
         game, candidate = FakeGame(), plan()

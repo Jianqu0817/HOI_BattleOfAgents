@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 
 namespace {
@@ -101,8 +102,9 @@ DWORD WINAPI initialize(void*) {
     if (!add) return 11;
     image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     wchar_t path[32768]{};
-    constexpr char game_hash[] = "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037";
-    if (!GetModuleFileNameW(nullptr, path, 32768) || iron::sidecar::hash_file(path) != game_hash) return 12;
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto build = iron::game_build::identify(iron::sidecar::hash_file(path));
+    if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
     using iron::sidecar::pin;
     if (!pin(image, 0xe38e40, "80b928090000007511488b89b8060000") ||
         !pin(image, 0xbb9560, "48895c24104889742418574883ec208b") ||

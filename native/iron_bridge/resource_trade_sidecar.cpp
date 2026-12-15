@@ -4,6 +4,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 #endif
 #include <string>
@@ -54,7 +55,13 @@ DWORD WINAPI resource_trade_initialize(void*){
  auto add=bridge?reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge,"IronRegisterOperation")):nullptr;
  if(!add)return 11;
  wchar_t path[32768]{};
- if(!GetModuleFileNameW(nullptr,path,32768)||iron::sidecar::hash_file(path)!="bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037")return 12;
+ if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+ const auto build = iron::game_build::identify(iron::sidecar::hash_file(path));
+#if IRON_RESOURCE_TRADE_VERSION == 4 || IRON_RESOURCE_TRADE_VERSION == 5
+ if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
+#else
+ if (build != &iron::game_build::v1_19_4_2) return 12;
+#endif
  auto pin=[&](std::uintptr_t rva,const char*hex){return iron::sidecar::pin(resource_trade_image,rva,hex);};
  if(!pin(0x16d9eb0,"c6410800488d05cd543801c7410cffffffff4533d24c895110488901c74118ffff00004c89511c8b02894128418b0089412c8b442428894138488bc14c894930c3"))return 13;
  if(!pin(0x16dabf0,"40534883ec20488bd94883c1288339007e3ee8e9cf52ff488bc8e8a1d306ff84c0742d837b2c0048"))return 13;
@@ -90,6 +97,23 @@ DWORD WINAPI resource_trade_initialize(void*){
  !pin(0x1d496bc,"488bb8f811000080bfd1070000000f8581010000")||
  !pin(0x1d49790,"488b87400700004c8b04c8488b452049398090000000750a4c890241ffc14883c208")||
  !pin(0x1d4980d,"498bcce80baafcfec7442420000000004c8bcb4c8bc0498bd5488bcee8820699ff90"))return 13;
+#endif
+#if IRON_RESOURCE_TRADE_VERSION == 4 || IRON_RESOURCE_TRADE_VERSION == 5
+ if (build == &iron::game_build::v1_19_5_0) {
+     // All three ordinary operations use the same CCreateTradeCommand dispatch.
+     constexpr std::uintptr_t trade_vtable = 0x2a5f388;
+     constexpr unsigned slots[] = {0, 9, 10};
+     constexpr std::uintptr_t methods[] = {0xe22190, 0x16dabf0, 0x16da8a0};
+     if (!pin(0x16da8a0, "48895c2410488974241848897c242041564883ec20448b49")) return 14;
+     for (unsigned i = 0; i < std::size(slots); ++i) {
+         std::uintptr_t method{};
+         SIZE_T bytes{};
+         const auto slot = resource_trade_image + trade_vtable + slots[i] * sizeof(method);
+         if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(slot), &method,
+                 sizeof(method), &bytes) || bytes != sizeof(method) || method != resource_trade_image + methods[i])
+             return 14;
+     }
+ }
 #endif
  return add(RESOURCE_TRADE_OPERATION,resource_trade_callback);
 }

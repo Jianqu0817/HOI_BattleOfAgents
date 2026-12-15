@@ -23,8 +23,9 @@ from campaign import (ROOT, apply_model_switch, config_digest, model_slot_finger
 from model_trial import (NATIVE_BRIEF_V1, NATIVE_BRIEF_V2, NATIVE_BRIEF_V3, NATIVE_BRIEF_V4, NATIVE_BRIEF_V5, NATIVE_BRIEF_V6, native_projection_schedule, native_projection_version,
                          versioned_native_brief, native_public_self_context, NATIVE_PUBLIC_SELF_NOTICE)
 from model_trial import compact_native_context, decision_private_context, digest, fit_player_prompt, match_identity_repair_messages, normalize_request, private_context, validate_trial_request
-from native_capture import BUILD, GAME_SHA256
+from native_capture import SUPPORTED_BUILDS
 import native_army_actions as army_org
+import native_army_receipts as army_receipts
 import native_army_tree_actions as army_tree
 import native_army_ef_actions as army_ef
 import native_air_navy_actions as sea_air
@@ -211,9 +212,11 @@ def audit_capture(audit, directory, tags, expected, identity, prefix, *, informa
     manifest = audit.read(directory / "capture.json", prefix + ":manifest")
     if manifest is None:
         return None
+    world = manifest.get("world", {})
+    expected_hash = SUPPORTED_BUILDS.get(world.get("build"))
     audit.add(prefix + ":native_identity_date", manifest.get("schema") == "iron.native-capture.v1"
               and manifest.get("date_raw") == expected and all(manifest.get(k) == v for k, v in identity.items())
-              and manifest.get("world", {}).get("build") == BUILD and manifest.get("world", {}).get("sha256") == GAME_SHA256)
+              and expected_hash is not None and world.get("sha256") == expected_hash)
     values = {}
     for filename in ("snapshots.json", "world.json", "observations.json"):
         path = directory / filename
@@ -246,6 +249,66 @@ def audit_capture(audit, directory, tags, expected, identity, prefix, *, informa
 
             binding = audit.section(prefix + ":air_scope:" + tag, air_binding)
             audit.add(prefix + ":air_projection:" + tag, binding is True)
+        import native_air_region_coverage as air_coverage
+        for tag in tags:
+            selected = (information or {}).get(tag, {}).get(air_coverage.TARGETS)
+            snapshot = snapshots.get(tag, {})
+            raw = snapshot.get('information_native_inputs', {}).get(air_coverage.INPUT)
+            rows = (observations.get(tag, {}).get('information_context') or {}).get(air_coverage.COLLECTION)
+            if selected is None and raw is None and rows is None:
+                continue
+
+            def coverage_binding():
+                control = snapshot['control']
+                return (selected is not None and control['tag'] == tag and control['paused'] is True
+                        and control['played_index'] == control['country_index']
+                        and air_coverage.project(raw, tag, expected, expected_wings=selected,
+                                                 native_air=snapshot['air']) == rows)
+
+            binding = audit.section(prefix + ':air_coverage_scope:' + tag, coverage_binding)
+            audit.add(prefix + ':air_coverage_projection:' + tag, binding is True)
+        import native_air_telemetry as air_telemetry
+        for tag in tags:
+            selected = (information or {}).get(tag, {}).get(air_telemetry.TARGETS)
+            snapshot = snapshots.get(tag, {})
+            raw = snapshot.get('information_native_inputs', {}).get(air_telemetry.INPUT)
+            rows = (observations.get(tag, {}).get('information_context') or {}).get(air_telemetry.COLLECTION)
+            if selected is None and raw is None and rows is None:
+                continue
+
+            def telemetry_binding():
+                control = snapshot['control']
+                return (selected is not None and control['tag'] == tag and control['paused'] is True
+                        and control['played_index'] == control['country_index']
+                        and air_telemetry.project(raw, tag, expected, expected_wings=selected,
+                                                  native_air=snapshot['air']) == rows)
+
+            binding = audit.section(prefix + ':air_telemetry_scope:' + tag, telemetry_binding)
+            audit.add(prefix + ':air_telemetry_projection:' + tag, binding is True)
+        import native_air_combat_report as air_combat
+        for tag in tags:
+            selected = (information or {}).get(tag, {}).get(air_combat.TARGETS)
+            snapshot = snapshots.get(tag, {})
+            raw = snapshot.get('information_native_inputs', {}).get(air_combat.INPUT)
+            rows = (observations.get(tag, {}).get('information_context') or {}).get(air_combat.COLLECTION)
+            if selected is None and raw is None and rows is None:
+                continue
+
+            def report_binding():
+                control = snapshot['control']
+                if (selected is None or control['tag'] != tag or control['paused'] is not True
+                        or control['played_index'] != control['country_index'] or not isinstance(rows, list)):
+                    return False
+                totals = [{key: value for key, value in row.items() if key != 'latest_own_recorded_sortie'}
+                          for row in rows]
+                if air_combat.chart_rows(raw, tag, expected, expected_regions=selected) != totals:
+                    return False
+                return all('latest_own_recorded_sortie' in row and (
+                    row['latest_own_recorded_sortie'] is None or
+                    0 < row['latest_own_recorded_sortie']['time_raw'] <= expected) for row in rows)
+
+            binding = audit.section(prefix + ':air_combat_scope:' + tag, report_binding)
+            audit.add(prefix + ':air_combat_chart_projection:' + tag, binding is True)
         import native_visible_contacts as contacts
         for tag in tags:
             selected = (information or {}).get(tag, {}).get(contacts.TARGETS)
@@ -1384,6 +1447,8 @@ def native_post_intent(intent):
             intent.get("operation") == sea_air.scientific_project.OPERATION and verb == "postStart" or
             intent.get("operation") == sea_air.project_lifecycle.OPERATION and verb in {"postStop", "postRestart"} or
             intent.get("operation") == sea_air.navy_exercise.OPERATION and verb in {"postStart", "postStop"} or
+            intent.get("operation") == sea_air.attachment.OPERATION and verb in {"postAttach", "postDetach"} or
+            intent.get("operation") == sea_air.transfer_cancel.OPERATION and verb == "postCancel" or
             any(intent.get("operation") == domain.OPERATION and payload.partition(" ")[0] in domain.VERBS.values()
                 for domain in BILATERAL_MODULES.values()))
 
@@ -1584,7 +1649,31 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
             effect_counts["missing"] += 1
             continue
         effect, after, entry = rows[0], final[(tag, action["id"])], actual[(tag, action["id"])]
-        verified = NativeTurn.effect(action, effect["observed"],before=effect.get('sea_air_before',effect.get('trade_before', effect.get('registered_army_before',effect.get('organization_before', effect.get('production_before'))))), receipt=effect.get('justification_post_receipt',effect.get('access_revoke_post_receipt',effect.get('trade_post_receipt'))), trade_adapter=trade)
+        verified = NativeTurn.effect(action, effect["observed"],before=effect.get('navy_setting_before') or effect.get('strategic_before') or effect.get('sea_air_before',effect.get('trade_before', effect.get('registered_army_before',effect.get('organization_before', effect.get('production_before'))))), receipt=effect.get('justification_post_receipt',effect.get('access_revoke_post_receipt',effect.get('trade_post_receipt'))), trade_adapter=trade)
+        if sea_air.GROUND_BASELINE in action:
+            ground_reads = {}
+            for index, row in enumerate(intents):
+                operation = row['operation']
+                if operation != sea_air.transfer.OPERATION or row['payload'] != f'list {tag}' or row['mutation']:
+                    continue
+                phase = row['request_id'].rsplit('.', 1)[-1]
+                if phase not in ('groundbuild', 'groundpost'):
+                    continue
+                live = receipts.get(row['request_id'], {}).get('result')
+                try:
+                    sea_air.verify_ground_command(live, tag, action)
+                except (KeyError, TypeError, ValueError):
+                    continue
+                ground_reads.setdefault(phase, []).append(index)
+            positions = {}
+            for name, building in (('build', True), ('post', False)):
+                commands = action_commands(tag, action, build=building)
+                positions[name] = [i for i, row in enumerate(intents)
+                                   if (row['operation'], row['payload']) in commands and row['mutation'] is not building]
+            ground_build, ground_post = ground_reads.get('groundbuild', []), ground_reads.get('groundpost', [])
+            audit.add(label + ':same_own_stationary_wing_before_build_and_post',
+                      len(ground_build) == len(ground_post) == len(positions['build']) == len(positions['post']) == 1
+                      and ground_build[0] < positions['build'][0] < ground_post[0] < positions['post'][0])
         if action['kind']in active_naval.FIELDS:
             impact=active_naval.impact(action['kind'],action,effect['production_before'],effect['observed'])
             audit.add(label+':exact_active_naval_work_and_full_queue',impact.get('verified')is True and effect.get('active_naval_impact')==impact and effect.get('verified_field')=='active_naval_full_queue_work_and_PP' and effect.get('industrial_refund_status')=='not_inferred' and effect.get('actual_manpower_pool_change')is None)
@@ -1816,7 +1905,7 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
             audit.add(label+':sea_air_scope_and_original_receipt',
                 baseline_ok and effect.get('sea_air_after')==effect['observed']
                 and effect.get('sea_air_post_receipt')==post_result
-                and (action['kind'] not in sea_air.SUPPLY_RECEIPT_BOUND or sea_air.matches_setting_receipt(action['kind'], action, post_result, posted=True))
+                and (action['kind'] not in sea_air.SEA_AIR_RECEIPT_BOUND or sea_air.matches_setting_receipt(action['kind'], action, post_result, posted=True))
                 and entry.get('native_receipt')==effect.get('sea_air_post_receipt')
                 and entry.get('affected_resources')==[list(x)for x in sea_air.resources(action['kind'],action)]
                 and entry.get('cost_status') == (sea_air.PROJECT_COST_STATUS.get(action['kind'], 'unknown')
@@ -1930,12 +2019,20 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
                 and effect.get('verified_field') == 'registered_membership_and_inventory'
                 and effect.get('experimental') is False)
         if action['kind']in sea_air.FIELDS:
-            handle=effect.get('created_wing_handle')if action['kind']==sea_air.SPLIT else None
-            if action['kind']==sea_air.SPLIT:audit.add(label+':created_wing_instance',handle is not None and handle==sea_air.created_wing(action,effect['observed'])and after.get('created_wing_handle')==handle)
+            handle=effect.get('created_wing_handle') if action['kind'] in sea_air.CREATES_WING else None
+            if action['kind'] in sea_air.CREATES_WING:audit.add(label+':created_wing_instance',handle is not None and handle==sea_air.created_wing(action,effect['observed'])and after.get('created_wing_handle')==handle)
             after_verified=NativeTurn.effect(action,after['observed'],after_clock=True,created_handle=handle,verified_target=effect.get('verified_air_navy_target'))
             audit.add(label+':air_navy_clock_scope',after.get('inventory_after_clock_scope')=='same_instance_and_configuration_only'
                 and after.get('stock_save_verified')==effect.get('stock_save_verified',False)
                 and effect.get('verified_air_navy_target')==sea_air.retention_target(action['kind'],action,effect['observed']))
+            if action['kind'] in sea_air.ship_org.FIELDS:
+                audit.add(label + ':navy_ship_organization_reports_observed_destination',
+                          entry.get('stock_save_verified') is True
+                          and entry.get('navy_ship_organization') == effect.get('verified_air_navy_target'))
+            if action['kind'] in sea_air.fleet_org.FIELDS:
+                audit.add(label + ':navy_organization_reports_observed_destination',
+                          entry.get('stock_save_verified') is True
+                          and entry.get('navy_organization') == effect.get('verified_air_navy_target'))
             if project := sea_air.PROJECT_SETTINGS.get(action['kind']):
                 from parse_save import load_save
                 from show_context import native_date_hours
@@ -1987,6 +2084,19 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
             if action['kind']==sea_air.TRANSFER:
                 stage=sea_air.transfer.status(action,after['observed'])
                 audit.add(label+':transfer_order_not_arrival',effect.get('transfer_order_verified')is True and effect.get('arrival_status')==sea_air.transfer.status(action,effect['observed'])and after.get('arrival_status')==stage and after.get('arrival_verified')==(stage=='arrived')and entry.get('transfer_order_verified')is True and entry.get('arrival_verified')==(stage=='arrived'))
+            if action['kind']==sea_air.transfer_cancel.KIND:
+                from parse_save import load_save
+
+                def audit_cancellation_save():
+                    fields={key:action[key] for key in sea_air.transfer_cancel.FIELDS}
+                    parsed=load_save(Path(native['save']['path']),[tag])
+                    checked=sea_air.transfer_cancel.saved_checks(fields,parsed,after['observed'],after_clock=True)
+                    return (checked['verified'] is True and checked==after.get('transfer_cancellation_terminal_save')
+                            and after.get('transfer_cancellation_status')==entry.get('transfer_cancellation_status')==checked['stage']
+                            and after.get('cancelled_at_source') is entry.get('cancelled_at_source') is checked['cancelled_at_source'])
+
+                retained=audit.section(label+':ground_transfer_cancel_terminal_save',audit_cancellation_save) is True
+                after_verified=after_verified and retained
         elif action['kind']in justification.FIELDS:
             after_verified=NativeTurn.effect(action,after['observed'],after_clock=True,receipt=effect.get('justification_post_receipt'),immediate=effect.get('justification_after'))
         elif action['kind'] in DIPLOMATIC_RELATION_ACTIONS:
@@ -2089,7 +2199,17 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
             handle = effect.get('created_line_handle')
             audit.add(label + ':created_production_line_instance', handle is not None and handle == lifecycle.created_line(action, effect.get('production_before'), effect['observed']) and after.get('created_line_handle') == handle)
             after_verified = NativeTurn.effect(action, after['observed'], after_clock=True, created_handle=handle)
-        else:after_verified=NativeTurn.effect(action,after['observed'],after_clock=True)
+        elif action['kind']==army_receipts.STRATEGIC_KIND:
+            opening=effect.get('strategic_before',{})
+            receipt=effect.get('strategic_post_receipt',{})
+            after_verified=NativeTurn.effect(action,after['observed'],after_clock=True,before=opening)
+            audit.add(label+':original_strategic_mode_and_same_division',
+                      army_receipts.receipt_ready(receipt,action['kind'],action,posted=True)
+                      and receipt.get('before')==[{key:opening.get(key) for key in ('handle','province','path')}]
+                      and effect['observed'].get('strategic_redeployment') is True
+                      and after.get('arrival_status',{}).get('all_arrived') is action_arrival(action,after['observed'])
+                      and after.get('strategic_redeployment') is after['observed'].get('strategic_redeployment'))
+        else:after_verified=NativeTurn.effect(action,after['observed'],after_clock=True,before=effect.get('navy_setting_before'))
         audit.add(label + ":truthful_after_clock_effect", after["effect_observed_after_clock"] == after_verified)
     steps = [row for row in intents if row["operation"] == "native_clock_v1" and row["payload"].startswith("step ")]
     clock = [row for row in facts if row["event"] == "clock_effect"]

@@ -87,7 +87,11 @@ def capture_management(call, tag, date_raw, proposals, turn_id, *, extra_modules
         result[module] = block
         wanted = [(i, row) for i, row in enumerate(proposals) if management_module(row['type']) == module]
         block['coverage']['proposed'] = len(wanted)
-        if not management_ready(module, capability) or module==lifecycle.MODULE and capability.get("operation")!=operation:
+        snapshot_only = (module in {"research_focus","politics"} and isinstance(capability,dict) and capability.get("operation")==operation
+                         and capability.get("abi_ready") is True and capability.get("read_only") is True
+                         and capability.get("snapshot_read") is True)
+        if (not management_ready(module, capability) and not snapshot_only
+                or module==lifecycle.MODULE and capability.get("operation")!=operation):
             block['coverage']['state'] = 'backend_not_ready'
             if wanted: raise RuntimeError('proposed management backend is not live ready: ' + module)
             continue

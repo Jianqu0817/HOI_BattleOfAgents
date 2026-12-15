@@ -9,8 +9,20 @@ from native_proposals import build_player_proposals
 from native_observation import IDENTITY,merge_proposal_candidates,validate_request,to_native_plan
 from native_turn import NativeTurn,validate_plan
 class LifecycleGame(EFGame):
-    def __init__(self,kind):super().__init__(kind);self.present=kind==lifecycle.DELETE
-    def caps(self):return status()
+    def __init__(self, kind, *, subordinate=False):
+        super().__init__(kind)
+        self.present = kind == lifecycle.DELETE
+        self.subordinate = subordinate
+        if subordinate:
+            self.tree_parents = {'0x300000035': ['0x100000035']}
+            self.parents = {'0x100000035': '0x300000035'}
+
+    def caps(self):
+        capabilities = status()
+        if self.subordinate:
+            capabilities.update(requires_unparented_ordinary_army=False,
+                                direct_subordinate_front_lifecycle=True)
+        return capabilities
     def fronts(self,tag):return dict(ok=True,operation='native_army_fronts_read_exp_v26',country=tag,date_raw=self.date,paused=True,fronts=[dict(front_handle='0x100000042',theatre_handle='0x100000043',province_ids=[281],sections=[dict(section_id=1,province_ids=[281])])])
     def domain_raw(self,tag):
         groups=[]
@@ -18,7 +30,10 @@ class LifecycleGame(EFGame):
             present=i==0 and self.present
             row=dict(order_id=66,executing=False,child_order_ids=[],secondary_child_order_ids=[],order_type_raw=2,delete_gui_gate_raw=1,front_handle='0x100000042',section_id=1,range_from=0,range_to=100000,assigned_unit_handles=copy.deepcopy(g['member_handles']))
             groups.append(dict(army_handle=g['army_handle'],root_ids_98=[66]if present else[],root_ids_b0=[],root_ids_c8=[],orders=[row]if present else[]))
-        return dict(ok=True,operation=lifecycle.OPERATION,country=tag,date_raw=self.date,paused=True,groups=groups)
+        state = dict(ok=True, operation=lifecycle.OPERATION, country=tag, date_raw=self.date, paused=True, groups=groups)
+        if self.subordinate:
+            state['direct_subordinate_front_lifecycle'] = True
+        return state
     def ef_block(self,tag):return dict(capabilities=self.caps(),state=self.domain_raw(tag),army_state={'membership':self.raw(tag),'hierarchy':self.hierarchy(tag)},units=self.movement(tag),fronts=self.fronts(tag))
     def call(self,op,payload='',*,request_id):
         if op=='native_army_fronts_read_exp_v26':return self.fronts(payload.split()[1])
@@ -26,15 +41,17 @@ class LifecycleGame(EFGame):
         self.calls.append((op,payload,request_id));w=payload.split()
         if w[0]=='status':return self.caps()
         if w[0]=='list':return self.domain_raw(w[1])
-        if w[0].startswith('post_'):self.present=w[0]=='post_new_root'
+        if w[0].startswith('post_'):
+            self.present = w[0] in ('post_new_root', 'post_new_root_child')
         return dict(ok=True,operation=lifecycle.OPERATION,normal_constructor_verified=True,probe_snapshot_unchanged=True,can_execute=True,gui_eligibility_verified=True,posted=w[0].startswith('post_'),effect_verified=False,created_order_id=0)
 class LifecycleExecutionTests(unittest.TestCase):
     def test_create_delete_full_player_chain_queries_clock_and_instance(self):
         from native_information import frozen_query
         targets={lifecycle.CREATE:dict(group_handle='0x100000035',front_handle='0x100000042',section_id=1),lifecycle.DELETE:dict(group_handle='0x100000035',order_id=66)}
-        for kind,target in targets.items():
-            with self.subTest(kind=kind),tempfile.TemporaryDirectory()as f:
-                game=LifecycleGame(kind);raw=snapshot(game,'AUS');own=observe(snapshots=raw);game.journal=Path(f)/'journal'
+        cases = [(kind, target, subordinate) for kind, target in targets.items() for subordinate in (False, True)]
+        for kind, target, subordinate in cases:
+            with self.subTest(kind=kind, subordinate=subordinate), tempfile.TemporaryDirectory() as f:
+                game=LifecycleGame(kind, subordinate=subordinate);raw=snapshot(game,'AUS');own=observe(snapshots=raw);game.journal=Path(f)/'journal'
                 for collection in ('native_army_plan_lifecycle','native_army_fronts'):self.assertGreater(frozen_query(own,{k:own[k]for k in IDENTITY},{'collection':collection,'limit':50})['total'],0)
                 record=build_player_proposals(game,f,'AUS',[dict(type=kind,args=target)],own,request_prefix='plan.fixture',audit_context={'base_observation':own,'native_snapshot':raw});self.assertEqual(len(record['accepted_candidates']),1,record['results'])
                 revised=merge_proposal_candidates(own,record);request={k:revised[k]for k in IDENTITY};request.update(actions=record['accepted_candidates'],reason='fixture');validate_request(request,revised)
@@ -51,7 +68,13 @@ class LifecycleExecutionTests(unittest.TestCase):
                 intents=[r for r in facts if r['event']=='intent'];receipts={r['request_id']:r for r in facts if r['event']=='receipt'};audit=Audit(Path(f))
                 audit_native_posts(audit,intents,receipts,[(row['tag'],a)for row in plan['countries']for a in row['actions']],facts,'plan')
                 self.assertTrue(all(c['status']=='passed'for c in audit.checks),audit.checks)
-                post=next(r for r in intents if r['payload'].startswith('post_'));receipts[post['request_id']]['result']['normal_constructor_verified']=False;audit=Audit(Path(f));audit_native_posts(audit,intents,receipts,[(row['tag'],a)for row in plan['countries']for a in row['actions']],facts,'plan');self.assertTrue(any(c['status']=='failed'for c in audit.checks))
+                post = next(row for row in intents if row['payload'].startswith('post_'))
+                wire = post['payload'].split()
+                expected_verb = {lifecycle.CREATE: 'post_new_root', lifecycle.DELETE: 'post_delete_root'}[kind]
+                self.assertEqual(wire[0], expected_verb + ('_child' if subordinate else ''))
+                if subordinate:
+                    self.assertEqual(wire[-1], '0x300000035')
+                receipts[post['request_id']]['result']['normal_constructor_verified']=False;audit=Audit(Path(f));audit_native_posts(audit,intents,receipts,[(row['tag'],a)for row in plan['countries']for a in row['actions']],facts,'plan');self.assertTrue(any(c['status']=='failed'for c in audit.checks))
 
 
 class LifecycleAuditTests(unittest.TestCase):

@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import struct
 
-from native_capture import BUILD, GAME_SHA256, ReadProcess, _array, _frozen, _number
+from native_capture import ReadProcess, _array, _frozen, _number, supported_game_layout
 from native_rpc import process_creation_time
 
 SCHEMA = "iron.native-events.v1"
 BLOCK = "general event choice API is unavailable; native choice support is restricted to news.66"
+READ_ONLY_CHOICE = "read-only event snapshot; query EventReview for current native option eligibility"
 GENERIC_CHOICE_BLOCK = (
     "generic choices are experimental for registered country-scope CEventWindow objects; "
     "all-country queue coverage and non-country no-window scopes are unavailable"
@@ -73,7 +74,7 @@ def unavailable(reason=BLOCK):
     # pending=null deliberately cannot be mistaken for a verified empty queue.
     return {"schema": SCHEMA, "availability": "unavailable", "capture_complete": False,
             "scope": "all_pending_country_and_news_events", "pending": None,
-            "choice_api": {"availability": "unavailable", "reason": BLOCK}, "reason": reason}
+            "choice_api": {"availability": "unavailable", "reason": READ_ONLY_CHOICE}, "reason": reason}
 
 
 def _string(reader, address):
@@ -284,8 +285,7 @@ def read_pending(game, main_status, controls, *, reader_factory=ReadProcess,
     review can additionally read the current owner's already materialized title
     and description. Use the native option inspector for real eligibility.
     """
-    if (main_status.get("synthetic") is not False or main_status.get("build") != BUILD
-            or main_status.get("sha256") != GAME_SHA256):
+    if not supported_game_layout(main_status):
         return unavailable("event-window reader requires the pinned native executable")
     date_raw = next(iter(controls.values()))["date_raw"]
     for control in controls.values():
@@ -408,8 +408,8 @@ def read_pending(game, main_status, controls, *, reader_factory=ReadProcess,
             "scope": "registered_event_windows", "all_pending_availability": "unavailable",
             "date_raw": date_raw, "pending": rows, "resolved_windows": resolved,
             "native_pending_record_count": len(records), "other_registered_popups": other,
-            "choice_api": {"availability": "unavailable", "reason": BLOCK},
-            "source": {"kind": "native_read_only_memory", "build": BUILD, "sha256": GAME_SHA256},
+            "choice_api": {"availability": "unavailable", "reason": READ_ONLY_CHOICE},
+            "source": {"kind": "native_read_only_memory", "build": main_status["build"], "sha256": main_status["sha256"]},
             "limitations": ["all-country script event queues are not qualified",
                             "localized option labels and eligible option enumeration are not provided by this reader"]}
     if include_record_scope:

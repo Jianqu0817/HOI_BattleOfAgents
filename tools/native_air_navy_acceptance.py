@@ -16,6 +16,26 @@ def _write(path,value):
     path.write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf-8')
 
 
+def _fixture_request_ids(facts, record):
+    from native_air_navy_actions import GROUND_BASELINE
+
+    ids = {row["request_id"] for row in facts if row["event"] == "intent"}
+    for result in record["results"]:
+        request_id = result.get("request_id")
+        if request_id is not None:
+            ids.add(request_id)
+            if GROUND_BASELINE in result.get("candidate", {}).get("args", {}):
+                ids.add(request_id.removesuffix(".build") + ".base")
+    return ids
+
+
+def _capture_flags(kinds, actions):
+    return {
+        "native_air_transfer" if kind in actions.GROUND_COMMANDS else actions.domain(kind)["flag"]: True
+        for kind in kinds if kind not in actions.BASIC_NAVY_COMMANDS
+    }
+
+
 def run_fixture(game,output,tags,proposal,matching_save,save_dir,*,step_hours=1,map_context=None,matching_parsed_save=None):
     from native_capture import capture
     from native_proposals import build_player_proposals
@@ -28,10 +48,11 @@ def run_fixture(game,output,tags,proposal,matching_save,save_dir,*,step_hours=1,
     import native_air_navy_actions as a
     output=Path(output)
     if output.exists():raise ValueError('acceptance output already exists; reconcile its original journals instead of replaying')
+    allowed_kinds = a.FIELDS.keys() | a.GROUND_COMMANDS | a.BASIC_NAVY_COMMANDS
     proposals = proposal if isinstance(proposal, list) else [proposal]
     if not 1 <= len(proposals) <= 3 or any(
             not isinstance(row, dict) or set(row) != {'country', 'type', 'args'}
-            or row['type'] not in a.FIELDS or row['country'] not in tags for row in proposals):
+            or row['type'] not in allowed_kinds or row['country'] not in tags for row in proposals):
         raise ValueError('one to three explicit country/type/args targets are required')
     tag = proposals[0]['country']
     if any(row['country'] != tag for row in proposals):
@@ -40,7 +61,7 @@ def run_fixture(game,output,tags,proposal,matching_save,save_dir,*,step_hours=1,
     kinds = [row['type'] for row in targets]
     selected_kinds = {'kind': kinds[0]} if len(kinds) == 1 else {'kinds': kinds}
     output.mkdir(parents=True)
-    capture_args = {'map_context': map_context, **{a.domain(kind)['flag']: True for kind in kinds}}
+    capture_args = {'map_context': map_context, **_capture_flags(kinds, a)}
     before=capture(game,tags,output/'capture','manual-air-navy',1,matching_save_path=matching_save,matching_parsed_save=matching_parsed_save,**capture_args)
     own=before['observations'][tag];raw=before['snapshots'][tag]
     _write(output/'native_proposals/base'/(tag+'.json'),own)
@@ -52,6 +73,9 @@ def run_fixture(game,output,tags,proposal,matching_save,save_dir,*,step_hours=1,
         request_prefix=build_prefix+'.control')
     if len(record['accepted_candidates']) != len(targets):
         raise RuntimeError('not all manual targets were accepted; retain the non-posted build/refusal record')
+    if any(row['type'] in a.GROUND_COMMANDS and a.GROUND_BASELINE not in row['args']
+           for row in record['accepted_candidates']):
+        raise RuntimeError('formal grounded-air acceptance requires the sealed landed-wing baseline')
     revised=merge_proposal_candidates(own,record)
     record.update(proposed_observation=revised,proposed_identity={k:revised[k]for k in IDENTITY},revision={'base_observation_id':own['observation_id'],'proposed_observation_id':revised['observation_id'],'added_candidate_ids':revised['proposal_revision']['added_candidate_ids']})
     _write(output/'native_proposals'/(tag+'.json'),record)
@@ -73,7 +97,7 @@ def run_fixture(game,output,tags,proposal,matching_save,save_dir,*,step_hours=1,
     if not parsed_cache.is_file():raise RuntimeError('after capture did not retain its parsed matching-save cache')
     compatibility=adapt_result(native,output/'execution',output,observations,after);_write(output/'compatibility_result.json',compatibility)
     facts=[json.loads(line)for line in(output/'execution/audience_facts.jsonl').read_text(encoding='utf-8').splitlines()if line]
-    ids={r['request_id']for r in facts if r['event']=='intent'}|{r['request_id']for r in record['results']if r.get('request_id')}
+    ids = _fixture_request_ids(facts, record)
     journals={rid:json.loads((Path(game.journal)/(rid+'.json')).read_text(encoding='utf-8'))for rid in ids}
     identity={'pid':game.pid,'creation_time':game.creation_time}
     audit=Audit(output)
@@ -109,7 +133,7 @@ def finish_fixture_postprocessing(game, output, *, matching_parsed_save=None,
     selected=[(row['tag'],action)for row in plan['countries']for action in row['actions']]
     kinds = [action['kind'] for _, action in selected]
     actors = {tag for tag, _ in selected}
-    if not 1 <= len(kinds) <= 3 or len(actors) != 1 or any(kind not in a.FIELDS for kind in kinds):
+    if not 1 <= len(kinds) <= 3 or len(actors) != 1 or any(kind not in (a.FIELDS.keys() | a.GROUND_COMMANDS | a.BASIC_NAVY_COMMANDS) for kind in kinds):
         raise ValueError('completed single-country native fixture required')
     tag, = actors
     tags = [row['tag'] for row in plan['countries']]
@@ -124,11 +148,11 @@ def finish_fixture_postprocessing(game, output, *, matching_parsed_save=None,
     after=capture(game,tags,after_output,'manual-air-navy',2,
         matching_save_path=native['save']['path'],matching_parsed_save=matching_parsed_save,
         parsed_save_output=parsed_cache,previous_observations=observations,
-        map_context=map_context,**{a.domain(kind)['flag']:True for kind in kinds})
+        map_context=map_context, **_capture_flags(kinds, a))
     compatibility=adapt_result(native,output/'execution',output,observations,after)
     _write(output/'compatibility_result.json',compatibility)
     facts=[json.loads(line)for line in(output/'execution/audience_facts.jsonl').read_text(encoding='utf-8').splitlines()if line]
-    ids={r['request_id']for r in facts if r['event']=='intent'}|{r['request_id']for r in record['results']if r.get('request_id')}
+    ids = _fixture_request_ids(facts, record)
     journals={rid:read(Path(game.journal)/(rid+'.json'))for rid in ids}
     audit=Audit(output)
     audit_proposal_revision(audit,output,revised,raw,journals,identity,'manual-air-navy')

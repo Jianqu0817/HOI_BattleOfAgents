@@ -45,6 +45,8 @@ Root 已在当前独立进程读取 GER：6 个 army_chief 候选、selected `GE
 - included-sidecar fakehost 包含正/负分配、cap 截断、两种开关、Add/Replace/Remove、空 effect 容器、资源/动态修饰拒绝、非样本名字、中文普通将领排除和目标 advisor 不稳定 ID 拒绝。
 - 离线全链测试 `tools/test_advisor_player_execution.py` 覆盖 capture/query/quote/build/revision/seal/NativeTurn/proposal及execution audit、默认关闭、stale signed context、PP/CP冲突、未知 Post 停钟及 clock恢复不重放。其他 runtime role/多席位只有对应离线证据，不能当作全部角色已实机验收。
 
+1.19.5.0（`6aec984b_35ea878`）沿用正式 v9 构建和开关，已在同一普通意大利局完成陆军顾问换人→免职→恢复原任，共扣 50、0、50 政治点。每步同小时分别核对选中集合、政治点、指挥点余额/分配/上限，推进一小时并正常保存。其他角色只读不算任免覆盖。
+
 ## 维护入口
 
 `NativeGame.advisor_status / advisor_state / advisor_change` 使用正式操作；`advisor_change` 必须显式 `native_advisors=True`，先 `construct_only=True`。纯 adapter 的 `quote_payload / bind / payload / baseline_state / effect_details / collections` 由共享 pipeline 使用，不自行访问游戏。

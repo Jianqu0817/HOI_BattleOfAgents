@@ -106,6 +106,19 @@
 - 拆并使用 matching-save 同一次解析生成的私有基线引用；Post 后、clock 前一次正常存档验证型号数量／人力与整库存；不将完整 stock 放入模型。
 - [native_information_requests.py](native_information_requests.py)：可选每国少量显式 I 类原生查询，配置 `native_information_queries`；需要 `native_country_systems` 和显式 matching-save，默认不调用额外接口。
 - [native_air_superiority.py](native_air_superiority.py)：`native_information_queries: {"ENG":{"air_regions":[21]}}` 冻结当前玩家的原版空域汇总和制空份额，集合 `native_air_superiority` 可按地区 ID 查询。
+- [native_air_telemetry.py](native_air_telemetry.py)：`native_information_queries: {"ITA":{"air_wings":[104]}}` 按联队冻结本国当前原版任务效率和有效飞机数；集合 `native_air_telemetry`。
+- [native_division_template_assignment.py](native_division_template_assignment.py)：显式开启 `native_division_template_assignment`，查询现役师、选择已有模板，提议 `division.template.assign`。
+- 另启用 `native_air_merge_experience` 后，`native_air_lifecycle` 提供原版合并容量和经验；支持两支同机场同库、不同训练经验的普通联队整并。详见[海空策略](../docs/NATIVE_CAMPAIGN.md#海空策略与同日联队库存验收)。
+- [native_army_command_ability.py](native_army_command_ability.py)：普通军队限时指挥技能。`native_army_command_ability` 启用原版资格、逐军报价、施放及生效查询。
+- [native_air_combat_report.py](native_air_combat_report.py)：本国视角 `native_information_queries.<TAG>.air_combat_regions`，给出原版空域 24 栏战果、损失和同小时存档中最近的本国出击记录。
+- [native_fallback_actions.py](native_fallback_actions.py)：`native_army_fallback`，查询 `native_fallback_candidates`、`native_fallback_plans`；支持按相邻本国控制陆省绘制、显式整军后撤线替换、按根精确取消。构建和动作字段见[后撤线](../docs/NATIVE_CAMPAIGN.md#后撤线11950)。
+- [native_amphibious_actions.py](native_amphibious_actions.py)：显式开启 `native_army_amphibious`。查询 `native_amphibious_candidates`、`native_amphibious_plans`、`native_amphibious_targets`；普通计划创建、换港、增删落点、原版启停和精确撤销。另启用 `native_army_amphibious_readiness` 查询 `native_amphibious_readiness` 的原版准备、到港、运输船和海区状态。
+- [native_paradrop_actions.py](native_paradrop_actions.py)：开发线显式开启 `native_army_paradrop`；查询 `native_paradrop_candidates`、`native_paradrop_plans` 和 `native_paradrop_readiness`。原版空降计划新建、选/清目标、ID 撤销以及执行开关已接线，待运输机与伞兵齐备后实机写入。
+- [native_air_region_coverage.py](native_air_region_coverage.py)：`native_information_queries: {"ITA":{"air_region_wings":[106]}}` 给当前本国联队的原版可达空域和覆盖省份数，并约束空域候选。
+- [native_air_transfer.py](native_air_transfer.py)：`native_air_transfer_bases` 在 1.19.5.0 给出原版机场可用状态、容量、在驻及本国在途架数；`air.base.transfer` 提案预告拥挤，原版 Can 仍判是否可转。
+- [native_air_reinforcement.py](native_air_reinforcement.py)：显式开启 `native_air_reinforcement`，查询同名集合，提议更改本国联队的补充优先级或可接受机型。两项各走其原版指令，不等于飞机已补入。
+- [native_air_bombing_priorities.py](native_air_bombing_priorities.py)：开启 `native_air_bombing_priorities`，按本国联队和原版建筑分类设置或取消战略轰炸优先目标；同小时存档核对设置，不能据此推断出击。
+- [native_navy_fleet_actions.py](native_navy_fleet_actions.py)：`native_navy_organization` 的正式提案、原版普通换编／新建舰队、独立读回与正常存档核对。旧 `native_navy_organization.py` 仍为旧版实验 SDK。
 - [native_division_equipment.py](native_division_equipment.py)：`native_information_queries: {"ENG":{"equipment_divisions":[81]}}` 冻结该国正常现役师的装备现有量、编制目标与缺额。查询集合 `native_division_equipment`。
 
 - [own_native_logistics.py](own_native_logistics.py)：`supply_availability` 和 `supply_hubs` 分别冻结省份剩余补给与中心／港口首都连接及实际瓶颈。[own_railway_topology.py](own_railway_topology.py) 另读本国控制区内的实体铁路和已铺等级。见[按需读取本国军情和补给](../docs/NATIVE_CAMPAIGN.md#按需读取本国军情和补给)。
@@ -131,11 +144,19 @@
 | `native_army_tree_extension` | `native_army_tree_extension_v24` | `army_group.delete {group_handle}`、`army_group.reparent {target_group_handle,army_handles}` | `native_registered_army_groups/theatres/units` |
 | `native_army_plan_execution` | `native_army_plan_execution_v33` | `army.plan.execution.set {group_handle,enabled}` | `native_army_plans` |
 
-需已加载7、8及所选backend。所有输入从本国fresh暂停capture绑定，提议build无玩法改变；正常NativeTurn在原请求journal中执行，独立全量读回后再推进／保存／审计。将领仅普通army正常任免，精确CPquote与扣费；实际收费样本为0，正费用未实测。树扩展仅同战区、父无将领/计划且所选child无计划，末child转出会注销空parent。计划仅普通顶层army全部直接leaf一起执行/停止，核对完整计划图、编制与立即完整unit/path；clock后跟踪相同对象和flags，不声称部队推进/攻击/到达。
+需已加载7、8及所选backend。所有输入从本国fresh暂停capture绑定，提议build无玩法改变；正常NativeTurn在原请求journal中执行，独立全量读回后再推进／保存／审计。将领仅普通army正常任免，精确CPquote与扣费；1.19.5.0 已实机走通普通军任命与撤任，实际收费为 0，正费用仍未实测。树扩展仅同战区、父无将领/计划且所选child无计划，末child转出会注销空parent。计划仅普通顶层army全部直接leaf一起执行/停止，核对完整计划图、编制与立即完整unit/path；clock后跟踪相同对象和flags，不声称部队推进/攻击/到达。
 
 计划33是已实测25的同正常命令实现，仅正式metadata晋升；已加载32的status曾正式，但命令回执保留旧ready:false，故玩家统一新op33。25实际样本为`0x5f300000035`/order225，不能沿用早期22/7举例。29/30/31的绘线/删除实验不接入软件玩家，不代表F完整。
 
 实际游戏owner可运行 `tools/native_army_ef_acceptance.py`：与海空验收入口同参数，`--proposal-file`为显式`{country,type,args}`，`--matching-save`/`--parsed-cache`必须对应最新私有保存，`--output`须新目录，`--execute`才执行；各phase重新fresh capture、提议/build、revision、exact seal、NativeTurn、1h与验证保存、两审计。若动作已成功而后处理失败，用该模块`finish_fixture_postprocessing`，不重发Post或clock。详细边界见native/iron_bridge/ARMY_EF_PLAYER.md。
+
+新建／解散普通地面联队：启用 `native_air_lifecycle`；在 1.19.5.0 中从 `native_air_deployment_bases` 和 `native_air_deployment_aircraft` 查询本国目标后，提议 `air.wing.deploy {target_state_id,equipment_variant_handle}`。原版根据该机型所属类别从库存配机；解散用 `air.wing.disband {wing_handle}`，目标来自 `native_air_lifecycle`。两项均用独立同小时存档核对实际飞机出入库。
+
+联队附属本国陆军：1.19.5.0 加载 `iron_air_army_attachment_v1.dll`，启用 `native_air_army_attachment` 并提供本回合的同日期存档。从 `native_air_army_attachment_wings` 选已落地且有飞机的联队，从 `native_air_army_attachment_armies` 选普通陆军，提议 `air.wing.attach_army {wing_handle,army_handle}`；解除用 `air.wing.detach_army {wing_handle}`。附属是编制关系，不表示已经转场或出击。
+
+取消在途转场（1.19.5.0）：加载 `iron_air_transfer_cancel_v1.dll`、启用 `native_air_transfer_cancel`，使用同小时存档，从 `native_air_transfer_cancel_wings` 选未附属陆军的本国在途联队，提议 `air.base.transfer.cancel {wing_handle}`。结果是 `cancel_pending` 时不要重发，等正常步进；仅 `cancelled_at_source` 表示目的已清除、联队留在原机场。
+
+单师战略调动（1.19.5.0）：使用报告 `strategic_full_route_guard` 的 `iron_army_v1.dll`，启用 `native_army_orders`，提议 `division.strategic_redeploy {unit_id,target}`。原版 Can 验证路线；命令生效必须看到原版战略模式及路径末端等于目标。抵达另看实际所在省。旧 `army.redeploy` 不改含义。
 
 ## 正式17扩展生产（独立默认关闭）
 
@@ -144,7 +165,7 @@
 
 ## 整section前线生命周期35（显式opt-in）
 
-`native_army_plan_lifecycle=true`默认关闭，backend `native_army_plan_lifecycle_v35`，基础读源7/8/front26。玩家目标`army.plan.front.create {group_handle,front_handle,section_id}`、`army.plan.front.delete {group_handle,order_id}`；查`native_army_fronts/native_army_plan_lifecycle`。Create限普通顶层army无旧plan、全部成员、正常own front完整section 0..100000；Delete限唯一停止type2 leaf、精确实际range与全成员绑定，不额外要求full range。35不含type5/parented/进攻线，旧flags和33执行/停止不变；普通进攻子图由独立38开关提供。
+`native_army_plan_lifecycle=true`默认关闭，backend `native_army_plan_lifecycle_v35`，基础读源7/8/front26。玩家目标`army.plan.front.create {group_handle,front_handle,section_id}`、`army.plan.front.delete {group_handle,order_id}`；查`native_army_fronts/native_army_plan_lifecycle`。Create 要求普通军无旧计划、全部成员及本国前线完整 section（0..100000）；Delete 要求唯一停止的 type2 叶节点、实际区段及全成员绑定，不另要求完整区段。报告 `direct_subordinate_front_lifecycle` 的 1.19.5.0 构建也支持同战区、直属集团军的普通军自有前线，不适用于元帅共享前线。标准旧版保持顶层独立军范围；type5 和进攻线不在 35 范围，33 启停及独立 38 入口不变。
 
 35已过正式玩家create/delete两phase：`continuous_20261113/plan35_player/live_acceptance.json`，同一新order56被正常创建并删除，各1h/save与两审计通过。异步Post的effect=false/created_order_id=0不重发，用独立全量读回定位新ID，核完整图/编制/立即unit/path，再跟踪clock同实例。详[35合同与最新save/cache验收](../native/iron_bridge/ARMY_PLAN_LIFECYCLE_V35.md)。
 
@@ -178,7 +199,7 @@ H2非参与者目标首次提议会补v5公开country_identity与H2定向pair读
 
 ## 普通计划分配与整图执行40（显式opt-in）
 
-`native_army_plan_management=true`默认关闭，backend `native_army_plan_management_v40`，读取依赖7/8＋完整native_move，不强引management/army1，也不改变33/35/38旧合同。动作`army.plan.assignment.set {group_handle,root_order_id,unit_handles:[own handle,...],assigned:bool}`限唯一停止leaf front的当前成员subset；`army.plan.graph.execution.set {group_handle,root_order_id,enabled:bool}`正常执行/停止sole front或source→arrow→endpoint＋aux真实图，aux不执行。查`native_army_plan_management`与`native_army_plan_management_targets`；targets是结构性输入，正常Ctor/Can仍由builder核验。
+`native_army_plan_management=true`默认关闭，backend `native_army_plan_management_v40`，读取依赖7/8＋完整native_move，不强引management/army1，也不改变33/35/38旧合同。动作`army.plan.assignment.set {group_handle,root_order_id,unit_handles:[own handle,...],assigned:bool}`限唯一停止leaf front的当前成员subset；`army.plan.graph.execution.set {group_handle,root_order_id,enabled:bool}`正常执行/停止sole front或source→arrow→endpoint＋aux真实图，aux不执行。查`native_army_plan_management`与`native_army_plan_management_targets`；targets是结构性输入，正常Ctor/Can仍由builder核验。加载报告 `direct_subordinate_execution` 的构建后，也可执行／停止本国同战区、直属集团军的普通军自有计划；不适用于元帅的共享前线、跨军成员或会连带更改父计划的命令。1.19.5.0 已实机验证同一子军的自有前线先执行、再停止（各推进 1 小时），父集团军、其他编组和本军师编制不变；这只证明执行状态，不代表已经行军。
 
 `native_army_plan_chain_assignment=true`通过同一玩家入口补已有普通进攻链的成员分配／撤回。先查`native_army_plan_chain_assignment_targets`获取实际计划角色、师ID／当前位置和可分配／可撤名单，再提议`army.plan.chain.assign`或`army.plan.group.unassign`；不填全快照／底层守卫。42＋7/8目录即可，不要求打开旧management或组织flag。已有`native_army_ef_acceptance.py`复用为验收入口，详见[计划分配42](../native/iron_bridge/ARMY_PLAN_CHAIN_ASSIGNMENT_V42.md)。
 

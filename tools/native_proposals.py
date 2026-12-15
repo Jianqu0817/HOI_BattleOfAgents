@@ -72,6 +72,7 @@ PLAYER_PROPOSAL_FIELDS = {
     "focus.continuous.drop": set(),
     "division.move": {"unit_id", "target"},
     "division.replace": {"unit_id", "target"},
+    army_receipts.STRATEGIC_KIND: {"unit_id", "target"},
     "division.transport": {"unit_id", "target"},
     "division.stop": {"unit_id"},
     "air.mission": {"wing_id", "mission_bit", "enabled"},
@@ -318,6 +319,13 @@ def _army_args(kind, target, observed):
         return kind, args, args
     if capability.get("ready") is not True:
         raise ValueError("native army-order capability is not ready")
+    if kind == army_receipts.STRATEGIC_KIND:
+        if (capability.get("division_strategic_redeployment") is not True
+                or capability.get("strategic_full_route_guard") is not True):
+            raise ValueError("native strategic redeployment capability is not ready")
+        args = {"unit_id": unit_id, "source": source, "target": target_province,
+                "expected_path": path, "expected_date": observed["date_raw"]}
+        return kind, args, args
     if kind == "division.replace":
         if capability.get("division_replace") is not True:
             raise ValueError("native division-replace capability is not ready")
@@ -365,6 +373,8 @@ def _force_args(kind, target, observed, native_snapshot, map_context):
         raise ValueError("own force snapshot is unavailable or belongs to another country")
     identity_key = "wing_id" if table == "air" else "task_force_id"
     unit = _one(block["units"], "id", target[identity_key], "own " + table[:-1])
+    ground = (sea_air.ground_command_baseline(native_snapshot.get(sea_air.AIR_TRANSFER_BLOCK, {}), tag, date_raw, unit['id'])
+              if kind in sea_air.GROUND_COMMANDS else {})
     if kind == "air.mission":
         bit = _safe_int(target["mission_bit"], "mission_bit", maximum=0x7fffffff)
         if bit & (bit - 1) or type(target["enabled"]) is not bool:
@@ -373,8 +383,8 @@ def _force_args(kind, target, observed, native_snapshot, map_context):
         if type(capability_mask) is not int or not capability_mask & bit:
             raise ValueError("requested raw mission bit is not confirmed by the native capability mask")
         args = {"wing_id": unit["id"], "expected_mask": unit["current"],
-                "mission_bit": bit, "enabled": target["enabled"]}
-        note = {"mission_bit": bit, "mission_bit_name": "unknown_raw_id",
+                "mission_bit": bit, "enabled": target["enabled"], **ground}
+        note = {"mission_bit": bit, "mission_bit_name": sea_air.COMMON_AIR_MISSIONS.get(bit, "unknown_raw_id") if ground else "unknown_raw_id",
                 "capability_mask": capability_mask, "range": "unknown",
                 "effect": "build confirms only the command constructor; mission execution remains unobserved"}
         NativeTurn.check_baseline({"id": "proposal", "kind": kind, **args}, unit)
@@ -385,8 +395,9 @@ def _force_args(kind, target, observed, native_snapshot, map_context):
         if target_region not in valid_regions:
             raise ValueError("target_region is not a valid native region ID")
         args = {"wing_id": unit["id"], "expected_region": unit.get("region", 0),
-                "target_region": target_region}
-        note = {"target_region": target_region, "range": "unknown", "reachable": "unknown",
+                "target_region": target_region, **ground}
+        from native_air_region_coverage import proposal_note
+        note = {"target_region": target_region, **proposal_note(observed, unit, target_region),
                 "effect": "region assignment does not activate a mission or prove sorties"}
         NativeTurn.check_baseline({"id": "proposal", "kind": kind, **args}, unit)
         return kind, args, note, {"air.region": unit["id"]}
@@ -483,9 +494,16 @@ def _invoke_build(game, tag, kind, args, request_id, *, trade_adapter=trade, pro
     if kind == "division.replace":
         return game.army_replace(tag, args["unit_id"], args["source"], args["expected_path"], args["target"],
                                  args["expected_date"], request_id=request_id, construct_only=True)
+    if kind == army_receipts.STRATEGIC_KIND:
+        from native_turn import NativeTurn
+        op, wire = NativeTurn.payload(tag, {"kind":kind, **args}, build=True)
+        return game.call(op, wire, request_id=request_id)
     if kind == "division.transport":
         return game.army_transport(tag, args["unit_id"], args["source"], args["target"], args["expected_date"],
                                    request_id=request_id, construct_only=True)
+    if kind in sea_air.GROUND_COMMANDS and sea_air.GROUND_BASELINE in args:
+        live = game.call(sea_air.transfer.OPERATION, f"list {tag}", request_id=request_id.removesuffix(".build") + ".base")
+        sea_air.verify_ground_command(live, tag, args)
     if kind == "air.mission":
         return game.air_mission(tag, args["wing_id"], args["expected_mask"], args["mission_bit"], args["enabled"],
                                 request_id=request_id, construct_only=True)
@@ -540,6 +558,7 @@ def _detect_conflicts(accepted, current, candidate_kind, args, resource_keys=Non
         resources = {("division.order", args["unit_id"])}
     kinds = [candidate_kind, *(row['type'] for row in accepted)]
     sea_air.validate_navy_mutation_batch(kinds)
+    sea_air.validate_air_training_batch(kinds)
     sea_air.validate_construction_queue_batch(kinds)
     sea_air.validate_army_inventory_batch(kinds)
     sea_air.validate_production_inventory_batch(kinds)
@@ -553,7 +572,8 @@ def _detect_conflicts(accepted, current, candidate_kind, args, resource_keys=Non
             raise ValueError('state enqueue cannot share a batch with another construction action')
         # Durable JSON turns each resource tuple into a list on resume.
         compare={justification.normalize_resource(r)for r in resources};prior={justification.normalize_resource(tuple(item))for item in row['resources']}
-        if candidate_kind in sea_air.FIELDS or row['type']in sea_air.FIELDS:
+        if (candidate_kind in sea_air.FIELDS or row['type'] in sea_air.FIELDS
+                or sea_air.GROUND_BASELINE in args or sea_air.GROUND_BASELINE in row.get('args', {})):
             def canonical(values):
                 return {('air.command'if k in ('air.mission','air.region')else'navy.command'if k in ('navy.mission','navy.regions')else k,v)for k,v in values}
             compare=canonical(compare);prior=canonical(prior)
@@ -601,8 +621,8 @@ def _validate_base_snapshot(observed, snapshot):
     for d in army_ef.DOMAINS.values():
         if observed.get(d['block'])!=snapshot.get(d['block']):raise ValueError('army E/F state differs from frozen capture')
         if d['block']in observed:
-            current=army_ef.state(next(iter(d['module'].FIELDS)),observed[d['block']],tag,date_raw);registered=current.get('army',current)
-            if {(u['unit_id'],int(u['unit_handle'],16))for u in registered['membership']['units']}!={(u['unit_id'],int(u['handle'],16))for u in snapshot['divisions']['units']}:raise ValueError('army E/F membership differs from native divisions')
+            current=army_ef.state(next(iter(d['module'].FIELDS)),observed[d['block']],tag,date_raw)
+            if army_ef.membership_identities(d,current)!={(u['unit_id'],int(u['handle'],16))for u in snapshot['divisions']['units']}:raise ValueError('army E/F membership differs from native divisions')
     if observed.get('army_tree_native') != snapshot.get('army_tree_native'):raise ValueError('ArmyGroup state differs from frozen capture')
     if 'army_tree_native' in observed:
         value=army_org.state(observed['army_tree_native']['state'],tag,date_raw)
@@ -771,6 +791,19 @@ def build_player_proposals(game, directory, tag, proposals, observed, *, request
                 args=sea_air.bind(kind,target,observed.get(sea_air.domain(kind)['block'],{}),tag,date_raw)
                 resources=_detect_conflicts(accepted,{},kind,args,sea_air.resources(kind,args))
                 note={'scope':sea_air.domain(kind)['block'],'cost':'unknown','arrival':'unknown','support':'unknown','same_date_stock_save_required':kind in sea_air.LIFECYCLE,'same_date_fleet_save_required':kind==sea_air.HOME,'same_date_node_settings_save_required':kind in sea_air.SUPPLY_SETTINGS}
+                if kind == sea_air.TRANSFER:
+                    load = sea_air.transfer.forecast(args)
+                    if load is not None:
+                        result['notes'] = {**note, 'airport_load': load}
+                if kind == sea_air.air_training.KIND:
+                    wing = next(row for row in args['native_state']['wings'] if row['wing_handle'] == args['wing_handle'])
+                    note['missions_cleared_on_start'] = (wing['current_mask'] & ~sea_air.air_training.TRAINING_BIT
+                                                         if args['mode'] != 'stop' else 0)
+                    result['notes'] = note
+                if kind in sea_air.air_reinforcement.FIELDS:
+                    setting = sea_air.air_reinforcement.SETTINGS[kind]
+                    result['notes'] = {'scope': note['scope'], 'setting': setting, 'option': args[setting],
+                                       'same_date_stock_save_required': True}
             elif kind in justification.FIELDS:
                 block=observed.get(justification.BLOCK,{})
                 justification.check_process(game,block["process_identity"])
@@ -827,7 +860,13 @@ def build_player_proposals(game, directory, tag, proposals, observed, *, request
                 args=logistics.bind(kind,target,block,tag,date_raw,quote)
                 resources=_detect_conflicts(accepted,{},kind,args,logistics.resources(kind,args))
             elif kind in army_ef.FIELDS:
-                args=army_ef.bind(kind,target,observed.get(army_ef.domain(kind)['block'],{}),tag,date_raw)
+                block=observed.get(army_ef.domain(kind)['block'],{})
+                if kind == army_ef.ability.KIND:
+                    op,wire=army_ef.ability.quote_payload(tag,target,block,date_raw)
+                    quote=game.call(op,wire,request_id=f'{request_prefix}.p{index:02d}.quote')
+                    result['quote_receipt']=copy.deepcopy(quote)
+                    block={**block,'quote':quote}
+                args=army_ef.bind(kind,target,block,tag,date_raw)
                 resources=_detect_conflicts(accepted,{},kind,args,army_ef.resources(kind,args))
             elif kind in army_tree.FIELDS:
                 args=army_tree.bind(kind,target,observed.get('army_tree_native',{}),tag,date_raw)
@@ -887,6 +926,8 @@ def build_player_proposals(game, directory, tag, proposals, observed, *, request
             elif kind=='army.create':
                 import native_organization_actions as organization
                 op,payload=organization.payload(tag,args,build=True)
+            elif kind==army_receipts.STRATEGIC_KIND:
+                op,payload=NativeTurn.payload(tag,{"kind":kind,**args},build=True)
             else:
                 op = None
             request_id = f"{request_prefix}.p{index:02d}.build"
@@ -906,7 +947,7 @@ def build_player_proposals(game, directory, tag, proposals, observed, *, request
                 if receipt is None:
                     raise
             result["build_receipt"] = copy.deepcopy(receipt)
-            if ((kind in sea_air.SUPPLY_RECEIPT_BOUND and not sea_air.matches_setting_receipt(kind, args, receipt, posted=False)) or (kind in occupation.FIELDS and not occupation.matches_receipt(kind, args, receipt, posted=False)) or (not army_receipts.build_ready(receipt,kind,args,units=(record.get("native_snapshot") or {}).get("divisions",{}).get("units")) if kind in army_receipts.KINDS else not justification.build_ready(receipt,args,country=tag,kind=kind) if kind in justification.FIELDS else not DIPLOMATIC_RELATION_ACTIONS[kind].build_ready(receipt,args,country=tag) if kind in DIPLOMATIC_RELATION_ACTIONS else not diplomacy_actions.build_ready(receipt,args,country=tag) if kind in diplomacy_actions.FIELDS else not template_edit.build_ready(receipt,kind,args) if kind in template_edit.FIELDS else not logistics.build_ready(receipt,kind,args) if kind in logistics.FIELDS else not recruitment.build_ready(receipt,kind,args) if kind in recruitment.FIELDS else not templates.build_ready(receipt,kind,args) if kind in templates.FIELDS else not army_ef.build_ready(receipt,kind,args) if kind in army_ef.QUALIFIED_FIELDS else not BILATERAL_ACTIONS[kind].matches_receipt(kind, args, receipt, posted=False) if kind in BILATERAL_ACTIONS else receipt.get("constructed_verified") is not True) or (False if kind in army_receipts.KINDS or kind in DIPLOMATIC_RELATION_ACTIONS else not diplomacy_actions.build_ready(receipt,args,country=tag) if kind in diplomacy_actions.FIELDS else not advisor.build_ready(receipt, args, country=tag) if kind in advisor.FIELDS else not trade.build_ready(receipt, args) if kind in trade.FIELDS else receipt.get("can_execute") is not True)
+            if ((kind in sea_air.SEA_AIR_RECEIPT_BOUND and not sea_air.matches_setting_receipt(kind, args, receipt, posted=False)) or (kind in occupation.FIELDS and not occupation.matches_receipt(kind, args, receipt, posted=False)) or (not army_receipts.build_ready(receipt,kind,args,units=(record.get("native_snapshot") or {}).get("divisions",{}).get("units")) if kind in army_receipts.KINDS else not justification.build_ready(receipt,args,country=tag,kind=kind) if kind in justification.FIELDS else not DIPLOMATIC_RELATION_ACTIONS[kind].build_ready(receipt,args,country=tag) if kind in DIPLOMATIC_RELATION_ACTIONS else not diplomacy_actions.build_ready(receipt,args,country=tag) if kind in diplomacy_actions.FIELDS else not template_edit.build_ready(receipt,kind,args) if kind in template_edit.FIELDS else not logistics.build_ready(receipt,kind,args) if kind in logistics.FIELDS else not recruitment.build_ready(receipt,kind,args) if kind in recruitment.FIELDS else not templates.build_ready(receipt,kind,args) if kind in templates.FIELDS else not army_ef.build_ready(receipt,kind,args) if kind in army_ef.QUALIFIED_FIELDS else not BILATERAL_ACTIONS[kind].matches_receipt(kind, args, receipt, posted=False) if kind in BILATERAL_ACTIONS else receipt.get("constructed_verified") is not True) or (False if kind in army_receipts.KINDS or kind in DIPLOMATIC_RELATION_ACTIONS else not diplomacy_actions.build_ready(receipt,args,country=tag) if kind in diplomacy_actions.FIELDS else not advisor.build_ready(receipt, args, country=tag) if kind in advisor.FIELDS else not trade.build_ready(receipt, args) if kind in trade.FIELDS else receipt.get("can_execute") is not True)
                     or (receipt.get("post_attempted") if kind in DIPLOMATIC_RELATION_ACTIONS else receipt.get("posted")) is not False):
                 result.update(status="rejected", reason=receipt.get('error') or ("native army build did not verify its guarded non-posted construction receipt" if kind in army_receipts.KINDS else "native build did not verify a non-posted executable command"))
                 record["build_receipts"].append({"proposal_index": index, "request_id": request_id, "receipt": copy.deepcopy(receipt)})
@@ -941,7 +982,7 @@ def build_player_proposals(game, directory, tag, proposals, observed, *, request
                                      for row in record.get("results", []) if row.get("status") == "built"]
     _write(input_path, record)
     record["system_notes"] = [
-        "空军 mission_bit 是原生位掩码ID；未命名的位保持原始数字。空海航程、可达性、任务效果和实际出动均未知。",
+        "空军 mission_bit 是原生位掩码ID；未命名的位保持原始数字。已查询联队可使用原版可达空域；未查询者的航程与海军航程保持未知。任务设置不等于实际出动。",
         "air.region 只改地区分配，不会启用任务。",
         "navy.regions 修改整个父舰队的地区集合，影响记录中列出的全部兄弟特遣队。",
     ]

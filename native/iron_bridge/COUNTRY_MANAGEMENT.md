@@ -1,6 +1,6 @@
 # Country management: native API contract
 
-Windows build `6ae9f874_35ea878`. These adapters use normal engine commands and the existing main-thread queue. They do not use console effects, save editing, instant completion, or raw country-stat writes.
+The original Windows build is `6ae9f874_35ea878` (1.19.4.2). On `6aec984b_35ea878` (1.19.5.0), ordinary military production, state construction, ordinary research and focus selection, and ordinary law changes use the same player path. These adapters use normal engine commands and the existing main-thread queue. They do not use console effects, save editing, instant completion, or raw country-stat writes.
 
 ## Build and capabilities
 
@@ -11,6 +11,8 @@ Windows build `6ae9f874_35ea878`. These adapters use normal engine commands and 
 ```
 
 The outputs register `native_research_focus_v2`, `native_production_v1`, and `native_politics_v2`. Load into an explicitly selected game process, then query each `status`; DLL injection alone does not establish readiness. Do not overwrite a DLL loaded into a process.
+
+For 1.19.5.0 research/focus writes, build with `-InterfaceVersion 2 -FocusLiveValidated -Enable1195Writes`; otherwise the module only exposes the paused snapshot on that version. For 1.19.5.0 law changes, build with `build-politics.ps1 -ValidatedV2 -Enable1195Writes`; without that explicit option it only exposes the paused snapshot. The ordinary economy-law path was verified in a private 1.19.5.0 turn: Italy switched from Partial Mobilization to War Economy and paid 126.5 political power.
 
 Research/focus and politics require top-level `ready`, `abi_ready`, `live_validated`, and `normal_command_queue` plus their feature flag. Production requires `ready`, `normal_command_queue`, and its feature flag. Original features: `research_select`, `focus_select`, `factories_delta`, `queue_priority`, `law_replace`.
 

@@ -1,6 +1,6 @@
 # Windows construction queue adapter
 
-This sidecar exposes the current general construction queue through the native bridge's existing main-tick callback. The queue read, reorder, and remove paths are implemented and live-validated on the pinned Windows build. Enqueue remains disabled until state/building/province identity resolution is recovered and accepted.
+This sidecar exposes the current general construction queue through the native bridge’s main-tick callback. Formal v2 reads, reorders and removes lines on Windows 1.19.4.2 and 1.19.5.0; experimental v1 remains on 1.19.4.2. Use the separate [formal v5 state enqueue adapter](CONSTRUCTION_ADD_EXPERIMENT.md) to add a state building.
 
 ## Build and test
 

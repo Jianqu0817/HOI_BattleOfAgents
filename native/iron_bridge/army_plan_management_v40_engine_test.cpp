@@ -12,6 +12,7 @@ std::vector<A> allocated;
 std::unordered_map<std::uint64_t, A> entities;
 A country{}, theatre{}, state{}, idler{}, first{}, second{}, empty_group{}, parent{}, unit{}, unit_two{};
 bool can_result=true, post_mutates=true;
+A marshal_link_changed_by_can{};
 int post_calls{}, command_allocations{}, command_destructions{};
 template<class T> void put(A address, T value) { std::memcpy(reinterpret_cast<void*>(address), &value, sizeof(value)); }
 A alloc(std::size_t n) { auto p = reinterpret_cast<A>(std::calloc(1,n)); if (!p) std::abort(); allocated.push_back(p); return p; }
@@ -43,7 +44,10 @@ void* group_ctor(void* command,const HandleArray* input,void* target_theatre) {
     for(int i=0;i<input->count;++i)selected.push_back(*reinterpret_cast<const std::uint64_t*>(input->data[i]+8));
     vector(c,0x30,selected);vector(c,0x48,{});put(c+0x60,std::uint64_t{0});put(c+0x68,-1);return command;
 }
-bool native_can(void*) {return can_result;}
+bool native_can(void*) {
+    if (marshal_link_changed_by_can) put(marshal_link_changed_by_can + 0x378, first);
+    return can_result;
+}
 void* destroy_command(void*,unsigned mode) {if(mode!=1)std::abort();++command_destructions;return nullptr;}
 void* queue_of(void*) {return reinterpret_cast<void*>(state);}
 std::vector<A> array_items(A object,A offset) {const A data=*reinterpret_cast<A*>(object+offset);const int count=*reinterpret_cast<int*>(object+offset+12);std::vector<A> v;for(int i=0;i<count;++i)v.push_back(*reinterpret_cast<A*>(data+i*8));return v;}
@@ -134,7 +138,17 @@ void* unassign_ctor(void* command,const NativeArray* selected,void* group_node,u
 }
 void* execute_ctor(void* command,void* group_node,int id,unsigned char enabled,unsigned char child_groups){const A c=reinterpret_cast<A>(command);if(group_node!=reinterpret_cast<void*>(first)||id||child_groups)std::abort();put(c,image+0x2a85d60);put(c+0x28,std::uint64_t{0xb00000035});put(c+0x30,id);put(c+0x34,enabled);put(c+0x35,child_groups);return command;}
 bool manage_post(void*,void* command,unsigned char flag){if(flag)std::abort();++post_calls;if(!post_mutates)return true;const A c=reinterpret_cast<A>(command),vt=*reinterpret_cast<A*>(c);
- if(vt==image+0x2a85d60){for(auto [id,node]:orders){(void)id;if(!*reinterpret_cast<unsigned char*>(node+0x299)){const auto enabled=*reinterpret_cast<unsigned char*>(c+0x34);put(node+0x248,enabled);if(enabled&&*reinterpret_cast<int*>(node+0x60)==43808760)put(node+0x60,60793797);}}return true;}
+ if (vt == image + 0x2a85d60) {
+    const auto target = entities.at(*reinterpret_cast<std::uint64_t*>(c + 0x28));
+    const auto enabled = *reinterpret_cast<unsigned char*>(c + 0x34);
+    for (const auto& [id, node] : orders) {
+        (void)id;
+        if (*reinterpret_cast<A*>(node + 0x38) != target || *reinterpret_cast<unsigned char*>(node + 0x299)) continue;
+        put(node + 0x248, enabled);
+        if (enabled && *reinterpret_cast<int*>(node + 0x60) == 43808760) put(node + 0x60, 60793797);
+    }
+    return true;
+ }
  auto assigned=array_items(source_order,0x210);for(A handle:array_items(c,0x28)){const A sub=entities.at(handle)+0xa8;if(vt==image+0x2a84da0)assigned.erase(std::remove(assigned.begin(),assigned.end(),sub),assigned.end());else if(std::find(assigned.begin(),assigned.end(),sub)==assigned.end())assigned.push_back(sub);}vector(source_order,0x210,assigned);return true;
 }
 int main(){
@@ -154,6 +168,62 @@ int main(){
  require(run(command("post_manage","execute",1,"0")).find("\"posted\":true")!=std::string::npos&&*reinterpret_cast<unsigned char*>(source_order+0x248)&&*reinterpret_cast<unsigned char*>(arrow+0x248)&&*reinterpret_cast<unsigned char*>(endpoint+0x248)&&!*reinterpret_cast<unsigned char*>(aux+0x248),"normal root+offensive children execute excludes auxiliary geometry");
  require(run(command("post_manage","execute",0,"0")).find("\"posted\":true")!=std::string::npos&&read_run("list GER")==stopped,"normal stop restores exact full graph");
  put(source_order+0x60,43808760);require(run(command("post_manage","execute",1,"0")).find("\"posted\":true")!=std::string::npos,"normal activation begin");require(run(command("post_manage","execute",0,"0")).find("\"posted\":true")!=std::string::npos&&*reinterpret_cast<int*>(source_order+0x60)==60793797,"stop retains normal activation date rather than raw rollback");
- std::cout<<"{\"included_sidecar\":true,\"normal_assign_unassign_abi\":true,\"subset_restore\":true,\"whole_graph_execution_stop\":true,\"full_source_stale_guard\":true,\"no_ui_selection_state\":true}\n";
+ // Somebody else's independent plan in the same theatre is not changed.
+ put(first + 0x1b8, parent);
+ vector(parent, 0x230, {first, second});
+ const A sibling_front = order(8, 2);
+ put(sibling_front + 0x38, second);
+ vector(second, 0x98, {sibling_front});
+ const A marshal_front = order(9, 2);
+ const A marshal_front_child = order(10, 2);
+ put(marshal_front + 0x38, parent);
+ put(marshal_front + 0x248, static_cast<unsigned char>(1));
+ put(marshal_front_child + 0x38, parent);
+ put(marshal_front_child + 0x378, second);  // Stock routes this plan node to the other army.
+ vector(parent, 0x98, {marshal_front});
+ vector(marshal_front, 0x1f8, {marshal_front_child});
+ vector(marshal_front_child, 0x1e0, {marshal_front});
+
+ const auto command_child = [&](const char* verb, int enabled, const char* parent_handle = "0xe00000035") {
+     return std::string(verb) + " 60793797 GER 2 4 0xb00000035 execute_child 3 "
+         + std::to_string(enabled) + " 0 " + parent_handle + " " + read_run("list GER");
+ };
+ const auto child_baseline = read_run("list GER");
+ const auto before_child_post = post_calls;
+ require(run(command_child("build_manage", 1)).find("\"can_execute\":true") != std::string::npos
+         && post_calls == before_child_post, "a direct subordinate army builds its own plan without posting");
+ require(run(command_child("build_manage", 1, "0xd00000035")).find("recorded direct parent") != std::string::npos
+         && post_calls == before_child_post, "a different frozen parent cannot authorize execution");
+ require(run(command("build_manage", "execute", 1, "0")).find("recorded direct parent") != std::string::npos
+         && post_calls == before_child_post, "old wire cannot drift into subordinate execution");
+ require(run(command_child("post_manage", 1)).find("\"posted\":true") != std::string::npos
+         && post_calls == before_child_post + 1
+         && *reinterpret_cast<unsigned char*>(source_order + 0x248)
+         && *reinterpret_cast<unsigned char*>(arrow + 0x248)
+         && *reinterpret_cast<unsigned char*>(endpoint + 0x248)
+         && !*reinterpret_cast<unsigned char*>(aux + 0x248)
+         && !*reinterpret_cast<unsigned char*>(sibling_front + 0x248)
+         && *reinterpret_cast<unsigned char*>(marshal_front + 0x248),
+         "start changes only the selected army's executable graph");
+ require(run(command_child("post_manage", 0)).find("\"posted\":true") != std::string::npos
+         && post_calls == before_child_post + 2
+         && read_run("list GER") == child_baseline, "stop keeps sibling, parent and the original activation date");
+
+ const auto after_child_post = post_calls;
+ vector(sibling_front, 0x210, {unit + 0xb8});
+ require(run(command_child("post_manage", 1)).find("shares plan assignments") != std::string::npos
+         && post_calls == after_child_post, "a sibling's assignment of the selected member is blocked");
+ vector(sibling_front, 0x210, {});
+ put(marshal_front_child + 0x378, first);
+ require(run(command_child("post_manage", 1)).find("marshal front is linked") != std::string::npos
+         && post_calls == after_child_post, "stock propagation to the marshal's routed order is blocked");
+ put(marshal_front_child + 0x378, second);
+ marshal_link_changed_by_can = marshal_front_child;
+ require(run(command_child("post_manage", 1)).find("Can changed source graph or direct parent") != std::string::npos
+         && post_calls == after_child_post, "recheck unprojected marshal link after Can");
+ marshal_link_changed_by_can = 0;
+ put(marshal_front_child + 0x378, second);
+
+ std::cout << "{\"included_sidecar\":true,\"normal_assign_unassign_abi\":true,\"subset_restore\":true,\"whole_graph_execution_stop\":true,\"full_source_stale_guard\":true,\"no_ui_selection_state\":true,\"subordinate_marshal_sibling_isolation\":true}\n";
  for(A ptr:allocated)std::free(reinterpret_cast<void*>(ptr));VirtualFree(reinterpret_cast<void*>(image),0,MEM_RELEASE);
 }

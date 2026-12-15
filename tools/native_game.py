@@ -261,6 +261,11 @@ class NativeGame:
 
     def call(self, op: str, payload: str = "", *, request_id: str, allow_pending_replay: bool = True) -> dict:
         """Persist intent before dispatch, and retain receipt for reconciliation."""
+        if ((op == "native_army_v1" and payload.startswith("post_transport "))
+                or (op in {"native_air_bombing_priorities_v2", "native_navy_organization_v6",
+                           "native_navy_ship_organization_v1"}
+                    and payload.startswith("normalPost "))):
+            allow_pending_replay = False
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", request_id):
             raise ValueError("invalid request ID")
         self.journal.mkdir(parents=True, exist_ok=True)

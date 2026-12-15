@@ -10,6 +10,10 @@
 
 旧v1/v2/v3冻结产物、operation与默认wrapper行为不变。`build_formal4` 是已废弃中间产物，含后已撤销的样本资源限制，不可加载；只消费 `build_formal4_final`。
 
+### 1.19.5.0
+
+用 `build-resource-trade-exp.ps1 -InterfaceVersion 4 -OutputDirectory <新目录>` 构建，使用 `native_resource_trade=true`。普通 ITA→GER 煤炭采购在原版队列实际由 16 调到 8，走玩家提案、独立读回和推进后存档。完整的取消与重建见[正式 v5](RESOURCE_TRADE_V5.md)。
+
 ## 协议与恢复含义
 
 ```text

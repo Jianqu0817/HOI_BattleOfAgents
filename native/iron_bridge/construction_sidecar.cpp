@@ -9,6 +9,7 @@
 
 #include "bridge_api.h"
 #include "command_construction.hpp"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 
 namespace {
@@ -179,11 +180,12 @@ DWORD WINAPI initialize(void*) {
     if (!add) return 11;
 
     wchar_t path[32768]{};
-    if (!GetModuleFileNameW(nullptr, path, static_cast<DWORD>(sizeof(path) / sizeof(path[0]))) ||
-        iron::sidecar::hash_file(path) !=
-            "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037") {
-        return 12;
-    }
+    if (!GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)))) return 12;
+    const auto* build = iron::game_build::identify(iron::sidecar::hash_file(path));
+    if (!build) return 12;
+#ifndef IRON_CONSTRUCTION_V2
+    if (build != &iron::game_build::v1_19_4_2) return 12;
+#endif
     if (!iron::sidecar::pin(image, 0x11cdac0, "48895c241048894c2408574883ec30418bf8") ||
         !iron::sidecar::pin(image, 0x11ee6b0, "4883ec28837930007c13") ||
         !iron::sidecar::pin(image, 0x11df6c0, "48895c24104889742418574883ec20") ||

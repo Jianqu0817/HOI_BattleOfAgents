@@ -8,7 +8,7 @@ import re
 import time
 import uuid
 
-from native_capture import BUILD, GAME_SHA256
+from native_capture import BUILD, GAME_SHA256, supported_game_layout
 from native_checkpoint import binary_checkpoint_identity, checkpoint_date, save_checkpoint
 from native_game import NativeGame
 from show_context import native_date_hours
@@ -40,8 +40,7 @@ class NativeFrontend:
 
     def _main(self, request_id):
         main = self.game.status(request_id=request_id)
-        if (main.get("synthetic") is not False or main.get("build") != BUILD or main.get("sha256") != GAME_SHA256
-                or main.get("dispatch_source") not in ("frontend", "gameplay")):
+        if not supported_game_layout(main) or main.get("dispatch_source") not in ("frontend", "gameplay"):
             raise RuntimeError("frontend requires the pinned opt-in bridge")
         return main
 
@@ -80,11 +79,11 @@ class NativeFrontend:
         for attempt in range(1000):
             try:
                 value = read(attempt)
-            except RuntimeError as error:
+            except RuntimeError as exc:
                 # The original scene can stop pumping frames during a
                 # transition. Only a cancelled read is observed again.
                 try:
-                    cancelled = json.loads(str(error)).get("kind") == "not_dispatched"
+                    cancelled = json.loads(str(exc)).get("kind") == "not_dispatched"
                 except (json.JSONDecodeError, AttributeError):
                     cancelled = False
                 if not cancelled:

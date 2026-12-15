@@ -5,11 +5,35 @@
 #include <algorithm>
 #include <cstring>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 #include "command_politics.hpp"
 namespace {
 std::uintptr_t image{};
+bool snapshot_only{};
+
 template<class T>bool read(std::uintptr_t p,T&v){SIZE_T n{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<void*>(p),&v,sizeof(v),&n)&&n==sizeof(v);}
+
+#ifdef IRON_POLITICS_1195_WRITES
+bool writes_1195_match(std::uintptr_t base) {
+    constexpr std::uintptr_t vtable = 0x2a11d88;
+    constexpr std::array<unsigned, 3> slots{0, 9, 10}; // destructor, CanExecute, Execute
+    constexpr std::array<std::uintptr_t, 3> methods{0xe22190, 0x11f1a90, 0x11e3920};
+    for (std::size_t index = 0; index < slots.size(); ++index) {
+        std::uintptr_t method{};
+        if (!read(base + vtable + slots[index] * sizeof(method), method) || method != base + methods[index])
+            return false;
+    }
+    using iron::sidecar::pin;
+    return pin(base, 0xe22190, "40534883ec20488d0503d39701488bd9488901") &&
+           pin(base, 0x25a01dc, "40534883ec20488bd9eb") &&
+           pin(base, 0xb8e400, "488b8930050000488b0148ffa088000000") &&
+           pin(base, 0x11e3920, "48895c241848896c2420565741564883ec70488be9") &&
+           pin(base, 0x11e395b,
+               "e8508ea1ff488bd84c8b4538488d942498000000488bcfe8d98ca1ff488b1b480318488b4d38e84a06e7ff"
+               "41b1014c8bc3488d5528488bc8e888f2e6ff41b9ffffffff4c8b4538488b5530488bcfe842eaa1ff");
+}
+#endif
 bool text(std::uintptr_t p,std::string&out){std::uint64_t size{},capacity{};if(!read(p+16,size)||!read(p+24,capacity)||!size||size>127||capacity<size)return false;std::uintptr_t data=p;if(capacity>15&&!read(p,data))return false;out.resize(static_cast<size_t>(size));SIZE_T n{};if(!ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<void*>(data),out.data(),out.size(),&n)||n!=size)return false;for(char c:out)if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'))return false;return true;}
 bool native_read(void*,std::string_view tag,iron::PoliticsSnapshot&out){
  struct String{char text[16]{};std::uint64_t size{},capacity=15;}name;memcpy(name.text,tag.data(),tag.size());name.size=tag.size();alignas(8)std::array<unsigned char,16>native_tag{};
@@ -40,8 +64,37 @@ bool native_command(void*,int country,const iron::Law&old,const iron::Law&next,b
  if(post&&out.can_execute){using Post=bool(__fastcall*)(void*,void*,unsigned char);out.posted=true;out.queue_accepted=reinterpret_cast<Post>(image+0x22c4250)(queue,command,0);}else destroy(command,1);
  return true;
 }
-const char* __cdecl callback(std::uintptr_t base,const char*payload){static thread_local std::string result;iron::PoliticsApi api{nullptr,native_read,native_command};result=base==image?iron::politics_command(api,payload):"{\"ok\":false,\"error\":\"image mismatch\"}";return result.c_str();}
-DWORD WINAPI initialize(void*){image=reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));auto bridge=GetModuleHandleW(L"iron_bridge.dll");auto add=bridge?reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge,"IronRegisterOperation")):nullptr;if(!add)return 11;wchar_t path[32768]{};if(!GetModuleFileNameW(nullptr,path,32768)||iron::sidecar::hash_file(path)!="bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037")return 12;
+const char* __cdecl callback(std::uintptr_t base,const char* payload) {
+    static thread_local std::string result;
+    const std::string_view wire = payload ? payload : "";
+    if (base != image) result = R"({"ok":false,"error":"image mismatch"})";
+    else if (snapshot_only && wire == "status")
+        result = R"({"ok":true,"operation":"native_politics_v2","ready":false,"abi_ready":true,"read_only":true,"snapshot_read":true,"law_replace":false})";
+    else if (snapshot_only && !wire.starts_with("list "))
+        result = R"({"ok":false,"posted":false,"error":"law changes not enabled on this profile"})";
+    else {
+        iron::PoliticsApi api{nullptr,native_read,native_command};
+        result = iron::politics_command(api, wire);
+    }
+    return result.c_str();
+}
+DWORD WINAPI initialize(void*) {
+    image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const auto bridge = GetModuleHandleW(L"iron_bridge.dll");
+    const auto add = bridge ? reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
+    if (!add) return 11;
+    wchar_t path[32768]{};
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto build = iron::game_build::identify(iron::sidecar::hash_file(path));
+#ifdef IRON_POLITICS_VALIDATED_V2
+    if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
+    snapshot_only = build == &iron::game_build::v1_19_5_0;
+#ifdef IRON_POLITICS_1195_WRITES
+    if (snapshot_only && writes_1195_match(image)) snapshot_only = false;
+#endif
+#else
+    if (build != &iron::game_build::v1_19_4_2) return 12;
+#endif
  if(!iron::sidecar::pin(image,0x11d0640,"488d0541178401c64108004533d2")||!iron::sidecar::pin(image,0x11f1a90,"48895c24104889742420574883ec20")||!iron::sidecar::pin(image,0xbfc650,"405741574883ec38498bf84c8bfa4c8b")||!iron::sidecar::pin(image,0xbfc7b0,"498b80b00a0000488902488bc2c3")||!iron::sidecar::pin(image,0x7173e0,"488b81900f0000c3")||!iron::sidecar::pin(image,0x22c4250,"48895c2408555657488dac2470ffffff4881ec9001000048"))return 13;
  return add(IRON_POLITICS_OPERATION,callback);
 }

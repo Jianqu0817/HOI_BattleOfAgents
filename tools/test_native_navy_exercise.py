@@ -16,7 +16,7 @@ def snapshot(mission=0, *, raw=RAW, path=(), shift=False):
         "location":6389, "fleet_home":241, "mission":mission, "until_regular":shift,
         "own_port":True, "detached":False, "repair_state":0, "repair_target":0,
         "path":list(path), "fleet_regions":[],
-        "can_start":mission == 0 and not shift and not path, "can_stop":mission == 7 and not shift,
+        "can_start":mission in (0, 8) and not shift and not path, "can_stop":mission == 7 and not shift,
         "ships":[{"handle":SHIP,"hp_raw":10000000,"max_hp_raw":10000000,"damage_raw":0}],
     }
     return {
@@ -55,6 +55,16 @@ class NavyExerciseTests(TestCase):
             wrong["tasks"][0]["can_stop"] = True
             with self.assertRaisesRegex(ValueError,"invalid exercise"):
                 navy.state(wrong,GER,RAW)
+
+    def test_parked_task_force_can_start_without_changing_mission_first(self):
+        with TemporaryDirectory() as directory:
+            parked = snapshot(8)
+            args = navy.bind(navy.START,{"task_force_handle":TASK},seal(directory,parked),GER,RAW)
+            observed = snapshot(7)
+            self.assertEqual(navy.retention_target(navy.START,args,observed)["mission"],7)
+            parked["tasks"][0]["fleet_regions"] = [25]
+            with self.assertRaisesRegex(ValueError,"invalid exercise"):
+                navy.state(parked,GER,RAW)
 
     def test_verified_mission_may_schedule_route_but_not_change_ships_while_paused(self):
         with TemporaryDirectory() as directory:

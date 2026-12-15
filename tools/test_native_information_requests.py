@@ -52,6 +52,25 @@ class NativeInformationRequestsTests(unittest.TestCase):
         self.assertEqual(collect_country(graph, 'ITA', 100, {rail.TARGETS: True}), {rail.INPUT: receipt})
         self.assertEqual(self.calls, [(rail.OPERATION, 'graph ITA 100')])
 
+    def test_air_chart_freezes_exact_regions_and_preserves_no_record(self):
+        import native_air_combat_report as report
+
+        totals = [dict(samples=1, values_raw=[0] * 24) for period in report.PERIODS]
+        raw = dict(ok=True, read_only=True, schema=report.SCHEMA, country='ITA', date_raw=100,
+                   regions=[dict(region_id=225, totals=totals), dict(region_id=1, totals=None)])
+
+        def collect(reply):
+            return collect_country(lambda op, wire: reply, 'ITA', 100, {report.TARGETS: [225, 1]})
+
+        self.assertEqual(collect(raw), {report.INPUT: raw})
+        first, missing = report.chart_rows(raw, 'ITA', 100)
+        self.assertEqual(first['periods']['days']['friendly_raw']['bombers_lost'], 0)
+        self.assertEqual(missing['availability'], 'no_history')
+        self.assertIsNone(missing['periods'])
+        for changed in ({'country': 'GER'}, {'date_raw': 99}, {'regions': list(reversed(raw['regions']))}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                collect({**raw, **changed})
+
     def test_invalid_full_target_set_is_rejected_before_rpc(self):
         for bad in ({'tactics':1},{'supply_provinces':[True]}, {'equipment_model_handles':['0x12']},
                     {'railway_provinces':[17,17]},{'all_enemy_units':True}):

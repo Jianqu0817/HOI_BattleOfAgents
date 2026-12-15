@@ -59,7 +59,7 @@ IDs/names above come from this process's runtime catalog and can differ with the
 
 ## Native identities and normal eligibility
 
-Pinned executable build: `6ae9f874_35ea878`.
+Formal v5 supports the pinned builds `6ae9f874_35ea878` (1.19.4.2) and `6aec984b_35ea878` (1.19.5.0). Experimental variants remain on 1.19.4.2. On 1.19.5.0, an ordinary player turn enqueued a civilian factory in Tuscany, moved the same queue item to first place through `native_construction_v2`, and removed it in a fresh turn; all three effects were read back and saved.
 
 - Country/queue: game-state global `0x33dd6b0`; country table+0x310/count+0x31c. Production manager is country+0xf68, owner+0x2a8, complete queue+0x70/capacity+0x78/count+0x7c. Owned CStates are country's CPdxArray+0x460, CState vtable0x29b4d58, ID+0x58.
 - Templates: database global0x33dd268, vtable0x28618b8, main data+0x40/count+0x4c. Skip sentinel vtable0x2861a70; real CBuildingTemplate vtable0x2861988, native ID+8, localized names+0x210/+0x230.

@@ -18,6 +18,12 @@ constexpr std::uintptr_t kMoveVtable = 0x2a2cde0;
 constexpr std::uintptr_t kMoveActionVtable = 0x2a1fac8;
 constexpr std::uintptr_t kMoveDelete = 0x13f8610;
 constexpr std::uintptr_t kPost = 0x22c4250;
+constexpr std::uintptr_t kStrategicCtor = 0x13f7ff0;
+constexpr std::uintptr_t kStrategicCommandVtable = 0x2a2df20;
+constexpr std::uintptr_t kStrategicActionVtable = 0x2a1fc68;
+constexpr std::uintptr_t kStrategicCan = 0x14022d0;
+constexpr std::uintptr_t kStrategicDelete = 0xe22120;
+constexpr std::uintptr_t kReadStrategicMode = 0xc570e0;
 
 using Allocate = void* (__fastcall*)(std::size_t);
 using MoveCtor = void* (__fastcall*)(void*, void*, int, unsigned char, int,
@@ -75,6 +81,27 @@ bool snapshot(std::uintptr_t base, std::uintptr_t army, Snapshot& result) {
     }
     return true;
 }
+struct StrategicRouteScope {
+    int division_kind{};
+    int linked_count{};
+    unsigned char first_hop_flag{}, linked_first_hop_flag{}, route_transition_flag{};
+    bool full_route_eligible() const {
+        return division_kind == 0 && linked_count == 0 &&
+            !first_hop_flag && !linked_first_hop_flag && !route_transition_flag;
+    }
+    bool operator==(const StrategicRouteScope&) const = default;
+};
+
+bool read_strategic_scope(std::uintptr_t army, StrategicRouteScope& scope) {
+    // The stock route setter 0xc4d770 can create a lead-step flag from linked
+    // units, and 0xc4dbc8 copies only the first province if either flag is set.
+    return read(army + 8, scope.division_kind) &&
+        read(army + 0x1b4, scope.linked_count) && scope.linked_count >= 0 &&
+        read(army + 0x24c, scope.first_hop_flag) && scope.first_hop_flag <= 1 &&
+        read(army + 0x24d, scope.linked_first_hop_flag) && scope.linked_first_hop_flag <= 1 &&
+        read(army + 0x2ae, scope.route_transition_flag) && scope.route_transition_flag <= 1;
+}
+
 void append_snapshot(std::ostringstream& out, const Snapshot& state) {
     out << "\"handle\":\"0x" << std::hex << state.handle << std::dec
         << "\",\"province\":" << state.province << ",\"path\":[";
@@ -232,14 +259,23 @@ std::string command_move(std::uintptr_t base, std::string_view payload) {
 // Guarded army orders use the same native constructors and queue as the game UI.
 // All expected fields are checked on the main thread before allocation/posting.
 namespace iron {
-std::string command_army(std::uintptr_t base, std::string_view payload) {
+std::string command_army(std::uintptr_t base, std::string_view payload, bool allow_transport,
+                         bool allow_strategic, bool guard_transport) {
     const auto words = split(payload);
     const bool stop = !words.empty() && (words[0] == "build_stop" || words[0] == "post_stop");
     const bool transport = !words.empty() && (words[0] == "build_transport" || words[0] == "post_transport");
-    const bool replace = !words.empty() && (words[0] == "build_replace" || words[0] == "post_replace" || transport);
+    if (transport && !allow_transport) return error("division transport is not enabled for this game build");
+    const bool strategic = !words.empty() && (words[0] == "build_strategic" || words[0] == "post_strategic");
+    const bool inspect_strategic = !words.empty() && words[0] == "inspect_strategic";
+    if ((strategic || inspect_strategic) && !allow_strategic)
+        return error("strategic redeployment is not enabled for this game build");
+    const bool replace = !words.empty() &&
+        (words[0] == "build_replace" || words[0] == "post_replace" || transport || strategic);
     const bool post = !words.empty() && words[0].starts_with("post_");
-    if ((!stop && !replace) || (replace ? words.size() != 7 : words.size() < 6 || (words.size() - 3) % 3 || words.size() > 195))
-        return error("expected build/post_stop DATE TAG [ID SOURCE PATH]... or build/post_replace DATE TAG ID SOURCE PATH TARGET");
+    const bool bad_stop = stop && (words.size() < 6 || (words.size() - 3) % 3 || words.size() > 195);
+    if ((!stop && !replace && !inspect_strategic) || bad_stop ||
+        (replace && words.size() != 7) || (inspect_strategic && words.size() != 4))
+        return error("expected build/post_stop DATE TAG ID SOURCE PATH ...; build/post_replace, transport or strategic DATE TAG ID SOURCE PATH TARGET; inspect_strategic DATE TAG ID");
     std::uint64_t date{};
     if (!number(words[1], date, 10) || date > INT32_MAX) return error("invalid expected date");
     std::uintptr_t state{}, idler{}, idler_vtable{};
@@ -251,13 +287,16 @@ std::string command_army(std::uintptr_t base, std::string_view payload) {
     std::vector<std::uintptr_t> owned, selected;
     std::vector<Snapshot> before;
     if (!own_armies(base, words[2], owned)) return error("tag is not the current played country or army table unavailable");
-    const std::size_t requested = replace ? 1 : (words.size() - 3) / 3;
+    const auto read_strategic = reinterpret_cast<unsigned char (__fastcall*)(void*)>(base + kReadStrategicMode);
+    const std::size_t requested = replace || inspect_strategic ? 1 : (words.size() - 3) / 3;
     for (std::size_t i = 0; i < requested; ++i) {
         std::uint64_t id{}, source{};
         if (!number(words[3 + i*3], id, 10) || !id || id > UINT32_MAX ||
-            !number(words[4 + i*3], source, 10) || !source || source > 1000000) return error("invalid unit or source");
+            (!inspect_strategic &&
+             (!number(words[4 + i*3], source, 10) || !source || source > 1000000)))
+            return error("invalid unit or source");
         std::vector<int> expected;
-        auto path = words[5 + i*3];
+        auto path = inspect_strategic ? std::string_view("-") : words[5 + i*3];
         if (path != "-") {
             while (!path.empty()) {
                 const auto comma = path.find(','); std::uint64_t province{};
@@ -278,6 +317,23 @@ std::string command_army(std::uintptr_t base, std::string_view payload) {
             using ResolveHandle = void* (__fastcall*)(const std::uint64_t*);
             const auto resolved = reinterpret_cast<std::uintptr_t>(reinterpret_cast<ResolveHandle>(base + 0x2284870)(&current.handle));
             if (resolved != army + 0x10) return error("complete division handle no longer resolves to owned army");
+            if (inspect_strategic) {
+                const unsigned char mode = read_strategic(reinterpret_cast<void*>(army));
+                StrategicRouteScope scope;
+                if (mode > 1 || !read_strategic_scope(army, scope))
+                    return error("native strategic mode or route scope invalid");
+                std::ostringstream out;
+                out << "{\"ok\":true,\"kind\":\"native_army_strategic_state\",\"country\":\"" << words[2]
+                    << "\",\"unit_id\":" << id << ",\"date_raw\":" << actual_date
+                    << ",\"strategic_redeployment\":" << (mode ? "true" : "false")
+                    << ",\"full_route_eligible\":" << (scope.full_route_eligible() ? "true" : "false")
+                    << ",\"linked_count\":" << scope.linked_count
+                    << ",\"first_hop_limited\":"
+                    << ((scope.first_hop_flag || scope.linked_first_hop_flag) ? "true" : "false") << ',';
+                append_snapshot(out, current);
+                out << '}';
+                return out.str();
+            }
             if (current.province != static_cast<int>(source) || current.path != expected)
                 return error("division source or expected path changed");
             for (auto existing : selected) if (existing == army) return error("duplicate unit");
@@ -291,7 +347,17 @@ std::string command_army(std::uintptr_t base, std::string_view payload) {
     auto queue = reinterpret_cast<GetQueue>(base + kGetQueue)(reinterpret_cast<void*>(idler));
     if (!queue) return error("command queue unavailable");
     if (transport && !before[0].path.empty()) return error("stop existing orders before transport");
-    auto command = reinterpret_cast<Allocate>(base + kNew)(stop ? 0x48 : transport ? 0x58 : 0x88);
+    unsigned char strategic_mode_before{};
+    StrategicRouteScope strategic_scope_before;
+    if (strategic) {
+        strategic_mode_before = read_strategic(reinterpret_cast<void*>(selected[0]));
+        if (strategic_mode_before > 1 || !read_strategic_scope(selected[0], strategic_scope_before))
+            return error("native strategic mode or route scope invalid");
+        if (!strategic_scope_before.full_route_eligible())
+            return error("stock strategic full route requires an ordinary land division without transport or linked assignments");
+    }
+    const std::size_t command_size = stop ? 0x48 : transport ? 0x58 : strategic ? 0x50 : 0x88;
+    auto command = reinterpret_cast<Allocate>(base + kNew)(command_size);
     if (!command) return error("game allocator returned null");
     std::uintptr_t destructor{};
     bool verified{};
@@ -320,6 +386,23 @@ std::string command_army(std::uintptr_t base, std::string_view payload) {
             read(address + 0x40, destination) && destination == target && read(address + 0x44, source) && source == before[0].province &&
             read(address + 0x48, flag) && flag == 0;
         destructor = 0x13f8780;
+    } else if (strategic) {
+        // Stock map's non-queued strategic click replaces the path, at priority 2.
+        using StrategicCtor = void* (__fastcall*)(void*, void*, int, unsigned char, int);
+        reinterpret_cast<StrategicCtor>(base + kStrategicCtor)(
+            command, reinterpret_cast<void*>(selected[0]), static_cast<int>(target), 1, 2);
+        std::uintptr_t vtable{}, action{};
+        std::uint64_t handle{};
+        int token{}, destination{}, priority{};
+        unsigned char replace_path{};
+        verified = read(address, vtable) && vtable == base + kStrategicCommandVtable &&
+            read(address + 0x28, action) && action == base + kStrategicActionVtable &&
+            read(address + 0x30, token) && token == 0x364a &&
+            read(address + 0x38, handle) && handle == before[0].handle &&
+            read(address + 0x40, destination) && destination == static_cast<int>(target) &&
+            read(address + 0x44, replace_path) && replace_path == 1 &&
+            read(address + 0x48, priority) && priority == 2;
+        destructor = kStrategicDelete;
     } else {
         reinterpret_cast<MoveCtor>(base + kMoveCtor)(command, reinterpret_cast<void*>(selected[0]), static_cast<int>(target), 1, 2, 1, 0, 0, 0, 0);
         std::uintptr_t vt{}, action{}, path{}; std::uint64_t handle{}; int count{}, first{}, token{};
@@ -329,11 +412,47 @@ std::string command_army(std::uintptr_t base, std::string_view payload) {
         destructor = kMoveDelete;
     }
     if (!verified) { reinterpret_cast<DeleteMove>(base + destructor)(command, 1); return error("constructed army command failed field verification"); }
-    const bool accepted = post && reinterpret_cast<Post>(base + kPost)(queue, command, 0);
-    if (!post) reinterpret_cast<DeleteMove>(base + destructor)(command, 1);
+    bool can_execute = true;
+    if (strategic) {
+        // This is the exact normal strategic route probe, not the ordinary Move Can slot.
+        using StrategicCan = bool (__fastcall*)(void*, void*);
+        can_execute = reinterpret_cast<StrategicCan>(base + kStrategicCan)(command, nullptr);
+        Snapshot current;
+        StrategicRouteScope scope;
+        if (!snapshot(base, selected[0], current) || !read_strategic_scope(selected[0], scope) ||
+            current.handle != before[0].handle || current.province != before[0].province ||
+            current.path != before[0].path || scope != strategic_scope_before ||
+            read_strategic(reinterpret_cast<void*>(selected[0])) != strategic_mode_before) {
+            reinterpret_cast<DeleteMove>(base + destructor)(command, 1);
+            return error("strategic path probe changed the owned division snapshot");
+        }
+    }
+    if (transport && guard_transport) {
+        // The normal command Can thunk calls the embedded Transport action guard.
+        using TransportCan = bool (__fastcall*)(void*, void*);
+        can_execute = reinterpret_cast<TransportCan>(base + 0x14022d0)(command, nullptr);
+        Snapshot current;
+        if (!snapshot(base, selected[0], current) || current.handle != before[0].handle ||
+            current.province != before[0].province || current.path != before[0].path) {
+            reinterpret_cast<DeleteMove>(base + destructor)(command, 1);
+            return error("transport eligibility probe changed the owned division snapshot");
+        }
+    }
+    const bool posted = post && can_execute;
+    const bool accepted = posted && reinterpret_cast<Post>(base + kPost)(queue, command, 0);
+    if (!posted) reinterpret_cast<DeleteMove>(base + destructor)(command, 1);
     std::ostringstream out;
-    out << "{\"ok\":" << ((!post || accepted) ? "true" : "false") << ",\"kind\":\"native_army_" << (stop ? "stop" : transport ? "transport" : "replace")
-        << "\",\"constructed_verified\":true,\"posted\":" << (post ? "true" : "false") << ",\"queue_accepted\":" << (accepted ? "true" : "false")
+    out << "{\"ok\":" << ((can_execute && (!post || accepted)) ? "true" : "false")
+        << ",\"kind\":\"native_army_" << (stop ? "stop" : transport ? "transport" : strategic ? "strategic" : "replace")
+        << "\",\"constructed_verified\":true";
+    if (strategic)
+        out << ",\"can_execute\":" << (can_execute ? "true" : "false")
+            << ",\"full_route_preflight_verified\":" << (can_execute ? "true" : "false")
+            << ",\"probe_snapshot_unchanged\":true,\"target\":" << target;
+    if (transport && guard_transport)
+        out << ",\"can_execute\":" << (can_execute ? "true" : "false")
+            << ",\"probe_snapshot_unchanged\":true,\"target\":" << target;
+    out << ",\"posted\":" << (posted ? "true" : "false") << ",\"queue_accepted\":" << (accepted ? "true" : "false")
         << ",\"effect_verified\":false,\"date_raw\":" << actual_date << ",\"before\":[";
     for (std::size_t i=0; i<before.size(); ++i) { if (i) out << ','; out << '{'; append_snapshot(out, before[i]); out << '}'; }
     out << "]}"; return out.str();

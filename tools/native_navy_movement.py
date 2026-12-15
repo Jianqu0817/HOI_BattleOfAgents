@@ -19,6 +19,7 @@ EVIDENCE_SUBDIRECTORY = 'navy_movement'
 SAVED_FIELDS = ('fleet_handle', 'mission', 'location', 'detached', 'path')
 NATIVE_FIELDS = {'handle', 'repair_state', 'order_target_raw', *SAVED_FIELDS}
 MODES = ('replace', 'append', 'stop')
+PATROL_MISSION = 1
 
 
 def state(raw, country, date_raw=None):
@@ -156,7 +157,17 @@ def effect(args, current, *, before=None, after_clock=False, verified_target=Non
                 return False
             route = verified_target['native_route']
             if args['mode'] == 'stop':
-                return not route and not row['path']
+                if route:
+                    return False
+                if not row['path']:
+                    return True
+                # The canceled route was empty in the paused native read and save.
+                # An unchanged patrol can then pick a new, disjoint course.
+                old = _selected(args, state(args['native_state'], raw['country'], args['expected_date']))
+                return (row['mission'] == old['mission'] == PATROL_MISSION
+                        and not row['detached'] and row['repair_state'] == 0
+                        and row['order_target_raw'] == 0
+                        and set(row['path']).isdisjoint(old['path']))
             if row['path']:
                 return len(row['path']) <= len(route) and row['path'] == route[-len(row['path']):]
             return row['location'] == args['destination_province_id']

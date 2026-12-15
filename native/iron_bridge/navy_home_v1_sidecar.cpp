@@ -10,10 +10,10 @@
 #include <sstream>
 #include <vector>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 
 namespace {
-constexpr char game_hash[] = "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037";
 std::uintptr_t registered_image{};
 template<class T> bool read(std::uintptr_t p, T& value) {
     SIZE_T got{};
@@ -88,7 +88,38 @@ std::string operation(std::uintptr_t image,std::string_view wire){auto a=words(w
  if(!verified){reinterpret_cast<Destroy>(image+0xe220f0)(command,1);return error("constructed field verification failed");}bool can=reinterpret_cast<Can>(image+0x13ef810)(command,nullptr),accepted=false;if(post&&can)accepted=reinterpret_cast<Post>(image+0x22c4250)(queue,command,0);else reinterpret_cast<Destroy>(image+0xe220f0)(command,1);
  std::ostringstream o;o<<"{\"ok\":"<<(!post||accepted?"true":"false")<<",\"constructed_verified\":true,\"can_execute\":"<<(can?"true":"false")<<",\"posted\":"<<(post&&can?"true":"false")<<",\"queue_accepted\":"<<(accepted?"true":"false")<<",\"scope\":\""<<"fleet"<<"\",\"effect_status\":\"unknown\",\"cost_status\":\"unknown\",\"target\":"<<target<<",\"before\":";describe(o,*selected);o<<'}';return o.str();}
 const char* __cdecl callback(std::uintptr_t image,const char* payload){static thread_local std::string result;result=image==registered_image?operation(image,payload):error("image base mismatch");return result.c_str();}
-DWORD WINAPI initialize(void*){registered_image=reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));auto bridge=GetModuleHandleW(L"iron_bridge.dll");auto add=bridge?reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge,"IronRegisterOperation")):nullptr;if(!add)return 11;wchar_t path[32768]{};if(!GetModuleFileNameW(nullptr,path,32768)||iron::sidecar::hash_file(path)!=game_hash)return 12;return add("native_navy_home_v1",callback);}
+bool home_1195_matches(std::uintptr_t image) {
+    using iron::sidecar::pin;
+    constexpr std::uintptr_t home_vtable = 0x2a2b108;
+    return pin(image, 0x1168ae0, "40534883ec50488bd9488d4c2430e8dd6efbfe90488d4c24")
+        && pin(image, 0xc07690, "48895c2410574883ec30803d707fa80200488bd90f84dd00")
+        && pin(image, 0x25a01dc, "40534883ec20488bd9eb0f488bcbe89dea040085c0741348")
+        && pin(image, 0xb8e400, "488b8930050000488b0148ffa0880000")
+        && pin(image, 0x22c4250, "48895c2408555657488dac2470ffffff4881ec9001000048")
+        && pin(image, 0xeedae0, "4883ec38803d261b7a020048897c2430488bf90f84eb0000")
+        && pin(image, 0xdba6e0, "48895c2408574883ec204885d20f84ae000000488bb9a800")
+        && pin(image, 0x13df410, "48895c2410488974241848894c2408574883ec30410fb6f9")
+        && pin(image, 0xe220f0, "40534883ec20488d05a3d39701488bd9488901f6c201740a")
+        && pin(image, 0x13ef810, "40534883ec3083793000488bd90f84290100004883c128e8")
+        && pin(image, 0x13ea6a0, "48895c24185556574154415541564157488bec4881ec8000")
+        && pin(image, 0xdc01e0, "48895c24085556574154415541564157488bec4881ec8000")
+        && typed(image, image + home_vtable, 0xe220f0)
+        && typed(image, image + home_vtable + 9 * sizeof(std::uintptr_t), 0x13ef810)
+        && typed(image, image + home_vtable + 10 * sizeof(std::uintptr_t), 0x13ea6a0);
+}
+DWORD WINAPI initialize(void*) {
+    registered_image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const auto bridge = GetModuleHandleW(L"iron_bridge.dll");
+    const auto add = bridge ? reinterpret_cast<IronRegisterOperationFn>(
+        GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
+    if (!add) return 11;
+    wchar_t path[32768]{};
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto build = iron::game_build::identify(iron::sidecar::hash_file(path));
+    if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
+    if (build == &iron::game_build::v1_19_5_0 && !home_1195_matches(registered_image)) return 13;
+    return add("native_navy_home_v1", callback);
+}
 }
 #ifndef IRON_NAVY_OPERATIONS_TEST_HOST
 BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID){if(reason==DLL_PROCESS_ATTACH){DisableThreadLibraryCalls(module);auto thread=CreateThread(nullptr,0,initialize,nullptr,0,nullptr);if(!thread)return FALSE;CloseHandle(thread);}return TRUE;}

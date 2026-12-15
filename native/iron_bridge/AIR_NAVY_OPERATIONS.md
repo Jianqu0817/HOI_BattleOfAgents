@@ -17,7 +17,7 @@
 | 母港候选／设置 | 独立 `native_navy_home_v1` | 本国控制结构候选与正常GUI gate/Can分开；新母港设置两phase已过，详见NAVY_HOME_V1.md；下文旧v1/v2是历史入口 |
 | 海军当前位置、任务、path、母舰队海区与正常 move | `native_navy_operations_v2` | MSVC `/W4 /WX` 与包含实际 sidecar 的 synthetic engine host 通过；真实读回/Can/Post 等 Root 核对 |
 | 地面基地调动 | 空军 v6 | 复用已实现正常命令，设置／实际抵达／正常返回及正式玩家两phase已过；仅开放已知本国地面机场 |
-| 出动强度 | 空军 v4／v5 | 构造、字段验证与 native Can、normal queue 已实现，实机效果仍未验收 |
+| 出动强度 | 空军 v5（1.19.5.0） | 已正式实机验证同一联队 0→1，正常存档记录 aggressiveness=1；旧版发布设置不变 |
 
 Root 实机原件：`runs/full_api_20261112/continuous_20261113/air_daynight_v4/live_acceptance.json`、`navy_reinforce_v1/live_acceptance.json`、`native_reads/air_bases_v4_diag.json`、`air_bases_v4.json`、`navy_v1.json`、`navy_ports_v1.json`。不要将这些进程/PID用于新执行，实机 owner 先重新核对身份。
 
@@ -136,7 +136,7 @@ post_reassign ITA DATE ALL_FLEET_HANDLES_CSV SOURCE_FLEET EXPECT_SOURCE_TASKS_CS
 
 ## 正式玩家接线（air5／airlife2／navy4）
 
-正式共享 adapter 为 `tools/native_air_navy_actions.py`。三显式开关与六种提议见 `PLAYER_PROPOSALS.md`；现有实验 wrapper 默认 op 不变。时段、自动补充、repair mode 与 split-repair policy 只启用本轮已验 slice。拆并只支持同 native equipment pool、同经验；通用异经验整合仍在剩余 G 中。
+正式共享 adapter 为 `tools/native_air_navy_actions.py`。三显式开关与六种提议见 `PLAYER_PROPOSALS.md`；现有实验 wrapper 默认 op 不变。时段、自动补充、repair mode 与 split-repair policy 只启用本轮已验 slice。拆并只支持同 native equipment pool、同经验；通用异经验整合仍在剩余 G 中。1.19.5.0 已迁入同一 `native_air_lifecycle_v2` 入口，意大利第 106 联队实机完成 [80 → 40+40 → 80](../../runs/airlifecycle1195_8P4inN/completed.json)，沿用原开关和同日库存核验。
 
 capture 将已有 `native_air_navy_v2` 的完整任务／地区／capability 读回并入 lifecycle frozen state，核对同一完整wing句柄集合。Post 前冻结所有联队的 native inventory、count、基地、原任务配置；Post 后独立读回新句柄和完整任务 inventory。clock 后继续核同一创建实例及其实际已验证配置／任务，而不拿存在一个句柄充当任务保留。
 

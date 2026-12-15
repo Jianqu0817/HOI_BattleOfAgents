@@ -15,7 +15,7 @@
 - `build_transport|post_transport DATE TAG ID SOURCE - TARGET`：正常 `CTransportUnitCommand` 港到港海运。现有移动须先停止；游戏负责海路、运输与通行合法性。
 
 PATH 使用完整逗号分隔省 ID；空路径用 `-`。日期来自当前 control API 的 `date_raw`。
-`build_*` 仅构造、检查字段、销毁；`post_*` 通过正常 `CCommandQueue`。
+`build_*` 构造、检查字段并销毁；新版海运还单独执行原版 CanExecute，保证探测不改该师状态。 `post_*` 通过正常 `CCommandQueue`。
 回执的 `queue_accepted` 不是已停止、已抵达或战斗胜利；必须继续观察。
 运输启动后可能先只有港外海域的一段路径，之后引擎才展开完整海路。运输启动与目标抵达分别验收。
 
@@ -23,6 +23,12 @@ Python 对应入口：`army_stop`、`army_replace`、`army_transport`。CLI 同�
 `army_redeploy` / `army-redeploy` 对显式 1–64 师名单先全部构造检查，再逐师发普通改令，每师独立请求与回执。这不是原子操作；遇拒绝或未知回执即停，按 journal 核对已发部分，禁止盲目整批重发。
 
 `NativeTurn` 的新类型是 `division.stop`、`division.replace`、`division.transport`；后两者属于 `MOVEMENT_KINDS`，全部属于 `ARMY_KINDS`。所有新类型包含 `unit_id/source/expected_path/expected_date`，移动另有 `target`。同一师一回合只能选择一种命令。中断恢复只续剩余时钟，不重发军令。
+
+## 单师原版战略调动（1.19.5.0）
+
+启用 native_army_orders 后，玩家提议 division.strategic_redeploy {unit_id,target}。后端必须报告 strategic_full_route_guard。它使用原版 CStrategicRedeploymentCommand 和战略寻路，不改普通 army.redeploy 的批量移动语义。有关联单位或原版首跳限制的师在构造前拒绝；进入正常队列后，仍须独立读回同一师的战略模式及路径末端。步进后以实际省份确认是否抵达。
+
+[实机：意大利 #1096 到米兰](../../runs/army_economy1195_uVc5p4/strategic_completed.json)。
 
 ## 可选战略范围
 
@@ -33,7 +39,7 @@ Python 对应入口：`army_stop`、`army_replace`、`army_transport`。CLI 同�
 
 ## 本机版本 ABI 与证据
 
-版本保持现有 bridge 的 executable pin（`6ae9f874_35ea878`）。离线证据在 `runs/api_bridge/army_cancel_*.txt`、`army_transport_*.txt`。
+通过精确 executable pin 接入 1.19.4.2 与 1.19.5.0。新版 `transport_native_gate=true` 表示使用原版运输命令的 CanExecute，构造与提交回执还绑定目标港；旧版回执及行为不变。新版正常实机意大利第 1110 师由的黎波里 1149 驶往墨西拿 4159，114 小时后以同一个完整句柄入港、路径清空，正常回合预算在事件接续后共走 168 小时。见[海运实机](../../runs/army_sea_live1195_f8JpwL/transport_summary.json)。原队列接收与实际到港分别记录。旧版离线证据在 `runs/api_bridge/army_cancel_*.txt`、`army_transport_*.txt`。
 
 - 停令：`CCancelMovementCommand` vtable `0x2a2d020`；数组构造器 `0x13f6030`，单师构造器 `0x13f62a0`；对象 0x48；析构 `0xf012e0`。
 - 海运：vtable `0x2a2de60`；构造器 `0x13f8300(this, army, source, target, 0, 0)`，与原版调用点 `0x156c546` 一致；对象 0x58；嵌入 action token 0x3649、army handle、source、target均检查；析构 `0x13f8780`。

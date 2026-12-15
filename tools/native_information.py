@@ -9,6 +9,9 @@ import native_diplomatic_guarantee_revoke as guarantee
 import native_diplomatic_guarantee_create as guarantee_create
 import native_diplomatic_improve_relations as improve_relations
 import own_railway_topology as railway
+import native_air_telemetry as air_telemetry
+import native_air_combat_report as air_combat
+import native_air_region_coverage as air_coverage
 import native_justification_actions as justification
 import copy
 import native_division_template_actions as templates
@@ -39,7 +42,7 @@ def native_snapshot_date(snapshot):
     return values[0]if values else None
 
 
-def information_from_parsed(parsed, country, *, matched_ids=None, previous=None, native_snapshot=None, unit_requirements=None, tactics_native=None, tactic_names=None, railway_neighbors_native=None, native_supply_flows=None, native_supply_hubs=None, native_supply_availability=None, native_equipment_needs=None, native_model_labels=None, battle_information_native=None, battle_unit_modifiers_native=None, country_intelligence_native=None, native_world=None, air_superiority_native=None, division_equipment_native=None, visible_land_contacts_native=None, own_railway_topology_native=None):
+def information_from_parsed(parsed, country, *, matched_ids=None, previous=None, native_snapshot=None, unit_requirements=None, tactics_native=None, tactic_names=None, railway_neighbors_native=None, native_supply_flows=None, native_supply_hubs=None, native_supply_availability=None, native_equipment_needs=None, native_model_labels=None, battle_information_native=None, battle_unit_modifiers_native=None, country_intelligence_native=None, native_world=None, air_superiority_native=None, division_equipment_native=None, visible_land_contacts_native=None, own_railway_topology_native=None, air_telemetry_native=None, air_region_coverage_native=None, air_combat_report_native=None):
     expected_native_date=native_snapshot_date(native_snapshot)
     if native_snapshot is not None and native_snapshot.get('date') != parsed.get('date'):
         raise ValueError('Information save date does not match native snapshot')
@@ -96,9 +99,14 @@ def information_from_parsed(parsed, country, *, matched_ids=None, previous=None,
         if native_air is not None and uid not in native_air: continue
         mission = source['wing'].get('mission', {})
         fresh = native_air is None or (native_air[uid]['current'] == mission.get('type', 0) and (native_air[uid].get('region') or None) == (mission.get('strategic_region') or None))
+        mission_mask = mission.get('type', 0)
+        cached_report = (fresh and type(mission_mask) is int and mission_mask > 0 and not mission_mask & 2048
+                         and mission.get('active') is True and bool(mission.get('strategic_region')))
         air.append({'id': uid, 'saved_order_matches_native': fresh, 'planes': source['wing'].get('count'),
-                    **{k: mission.get(k) if fresh else None for k in ('type', 'active', 'executing_mission', 'strategic_region',
-                            'effectiveness', 'effective_planes_count', 'effective_air_superiority', 'missions_done')}})
+                    'performance_source': 'saved_last_calculation' if cached_report else None,
+                    **{k: mission.get(k) if fresh else None for k in ('type', 'active', 'strategic_region', 'missions_done')},
+                    **{k: mission.get(k) if cached_report else None for k in ('executing_mission', 'effectiveness',
+                          'effective_planes_count', 'effective_air_superiority')}})
     result = {'schema': 'iron.own-information.v1', 'country': country, 'date': parsed['date'],
             'source': {'kind': 'matching_text_save', 'scope': 'own_only'},
             'battles': battles if 'combat' in parsed else None,
@@ -127,6 +135,14 @@ def information_from_parsed(parsed, country, *, matched_ids=None, previous=None,
             result['unavailable'] = ['equipment_deficits_outside_selected_owned_divisions'
                                      if name == 'equipment_template_deficits' else name
                                      for name in result['unavailable']]
+    if air_region_coverage_native is not None:
+        result[air_coverage.COLLECTION] = air_coverage.project(
+            air_region_coverage_native, country, expected_native_date, native_air=native_snapshot['air'], parsed=parsed)
+    if air_telemetry_native is not None:
+        result[air_telemetry.COLLECTION] = air_telemetry.project(
+            air_telemetry_native, country, expected_native_date, native_air=native_snapshot['air'], parsed=parsed)
+    if air_combat_report_native is not None:
+        result[air_combat.COLLECTION] = air_combat.project(air_combat_report_native, parsed, country, expected_native_date)
     if air_superiority_native is not None:
         from native_air_superiority import COLLECTION, project
         result[COLLECTION] = project(air_superiority_native, country, expected_native_date)
@@ -197,7 +213,7 @@ def _collections(observed):
             'actions': [copy.deepcopy(r) for rows in observed.get('action_options', {}).values() for r in rows]}
     from native_visible_contacts import COLLECTION as VISIBLE_CONTACTS
     for collection in ('native_battle_widths', 'native_battle_unit_modifiers', 'native_country_intelligence',
-                       'native_air_superiority', 'native_division_equipment', VISIBLE_CONTACTS):
+                       'native_air_superiority', 'native_division_equipment', VISIBLE_CONTACTS, air_telemetry.COLLECTION, air_coverage.COLLECTION, air_combat.COLLECTION):
         if collection not in info:
             continue
         values = info[collection]
@@ -277,7 +293,21 @@ def _collections(observed):
             if isinstance(rows,dict):result.update(rows)
             else:result['native_'+domain_name]=rows
             if domain_name=='navy_home':result['native_navy_home_ports']=copy.deepcopy(observed[d['block']].get('ports',[]))
-            if domain_name=='air_transfer':result['native_air_transfer_bases']=copy.deepcopy(observed[d['block']].get('bases',[]))
+            if domain_name == 'air_lifecycle' and 'deployment' in observed[d['block']]:
+                deploy = observed[d['block']]['deployment']
+                result['native_air_deployment_bases'] = copy.deepcopy(deploy['bases'])
+                result['native_air_deployment_aircraft'] = copy.deepcopy(deploy['aircraft'])
+            if domain_name == 'air_transfer':
+                block = observed[d['block']]
+                result['native_air_transfer_bases'] = copy.deepcopy(block.get('bases', []))
+                if block.get(sea_air.GROUND_VERSION) == 1:
+                    for row in rows:
+                        try:
+                            sea_air.transfer.stationary_ground_wing(block, tag, observed['date_raw'], row.get('wing_id'))
+                        except ValueError:
+                            row['ground_orders_ready'] = False
+                        else:
+                            row['ground_orders_ready'] = True
     import native_army_ef_actions as army_ef
     if justification.BLOCK in observed:result.update(justification.collections(observed[justification.BLOCK],tag,observed["date_raw"]))
     if access_revoke.BLOCK in observed:result.update(access_revoke.collections(observed[access_revoke.BLOCK],tag,observed["date_raw"]))
@@ -521,6 +551,21 @@ def information_brief(observed, phase='decision', *, maneuver_review=False):
                     for item in row['equipment'] if item['missing'] > 0]}
                 for row in equipment if any(item['missing'] > 0 for item in (row['equipment'] or []))][:6],
         }
+    if phase in ('intent', 'decision') and air_coverage.COLLECTION in rows:
+        result['air_region_coverage'] = {
+            'rows': [{'id': row['id'], 'availability': row['availability'],
+                      'reachable_regions': len(row['regions']),
+                      'region_preview': row['regions'][:4]} for row in rows[air_coverage.COLLECTION]][:8],
+            'scope': '从当前基地按原版航程计算；按联队查询完整可达空域，覆盖省份数不等于任务效率。',
+        }
+    if phase in ('intent', 'decision') and air_telemetry.COLLECTION in rows:
+        result['air_telemetry'] = {
+            'rows': [{key: row[key] for key in ('id', 'availability', 'efficiency_percent', 'effective_aircraft')}
+                     for row in rows[air_telemetry.COLLECTION]][:8],
+            'scope': '原版按当前联队和空域计算；有效飞机数不等于已经出击，有任务但不具备有效条件时不显示旧数据。',
+        }
+    if phase in ('intent', 'decision') and air_combat.COLLECTION in rows:
+        result['air_combat_reports'] = air_combat.summary(rows[air_combat.COLLECTION])
     if phase in ('intent', 'decision') and 'native_air_superiority' in rows:
         result['air_superiority'] = {
             'rows': [{k: row[k] for k in ('region_id', 'friendly_share_percent')}

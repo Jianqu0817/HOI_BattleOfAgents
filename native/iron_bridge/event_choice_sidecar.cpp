@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 #include "utf8_valid.hpp"
 #include "event_choice_validation.hpp"
@@ -32,6 +33,9 @@
 namespace {
 using Address = std::uintptr_t;
 Address image{};
+#if IRON_EVENTS_VERSION >= 5
+bool registered_windows_only{};
+#endif
 iron::events::choice::AttemptGate posted;
 std::mutex posted_mutex;
 
@@ -849,6 +853,17 @@ std::string close_resolved(const Request& r) {
 
 std::string status() {
 #if IRON_EVENTS_VERSION >= 5
+    if (registered_windows_only) {
+        return "{\"ok\":true,\"operation\":\"" IRON_EVENTS_OPERATION "\","
+            "\"status\":\"registered_window_choices\",\"ready\":true,\"abi_ready\":true,\"live_validated\":true,"
+            "\"registered_choices\":{\"availability\":\"ready\",\"ready\":true,\"abi_ready\":true,"
+            "\"scope\":\"registered CEventWindow with current-country scope\","
+            "\"native_eligibility\":true,\"can_execute\":true,\"normal_queue_post\":true},"
+            "\"no_window_country_scope_choices\":{\"availability\":\"unavailable\",\"ready\":false},"
+            "\"queueCompleteness\":{\"all_country_queues\":false,\"no_window\":false,"
+            "\"non_country_no_window\":false},"
+            "\"localized_text_available\":false,\"effect_readback_required\":true}";
+    }
     return "{\"ok\":true,\"operation\":\"" IRON_EVENTS_OPERATION "\","
         "\"status\":\"experimental_event_choices\",\"ready\":false,\"abi_ready\":true,"
         "\"registered_choices\":{\"availability\":\"experimental\",\"ready\":false,"
@@ -888,6 +903,9 @@ std::string command(const char* payload) {
     if (r.action == "inspect") return inspect(r);
     if (r.action == "probe" || r.action == "select") return choose(r);
 #if IRON_EVENTS_VERSION >= 5
+    if (r.no_window && registered_windows_only) {
+        return failure("only registered event windows are qualified for this game build");
+    }
     if (r.action == "inspect_record") return inspect_record(r);
     if (r.action == "probe_record" || r.action == "select_record") return choose_record(r);
 #endif
@@ -907,8 +925,14 @@ DWORD WINAPI initialize(void*) {
         GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
     if (!add) return 11;
     wchar_t path[32768]{};
-    if (!GetModuleFileNameW(nullptr, path, 32768) || iron::sidecar::hash_file(path) !=
-        "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037") return 12;
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto* build = iron::game_build::identify(iron::sidecar::hash_file(path));
+#if IRON_EVENTS_VERSION >= 5
+    if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
+    registered_windows_only = build == &iron::game_build::v1_19_5_0;
+#else
+    if (build != &iron::game_build::v1_19_4_2) return 12;
+#endif
     const auto pin = [](Address rva, std::string_view bytes) { return iron::sidecar::pin(image, rva, bytes); };
     if (!pin(0x15d5110, "48895c241848894c24085556574883ec30498bf9498bf08b") ||
         !pin(0x15d66c0, "48895c24184889742420574883ec30488bf1488bfa4883c1") ||
@@ -921,10 +945,19 @@ DWORD WINAPI initialize(void*) {
         !pin(0x12c761c, "488b7f084885ff7466488bd7488bcb") ||
         !pin(0x12c768b, "c6833803000000")) return 13;
 #if IRON_EVENTS_VERSION >= 5
-    if (!pin(0x1e1650, "48895c241048896c241848897424205741544155") ||
-        !pin(0x1ffac0, "48895c241848896c242056574154415641574881ec") ||
-        !pin(0x57bcd0, "48894c2408534883ec20488bd9488d") ||
-        !pin(0x57d130, "48895c241848896c2420565741574883ec20")) return 14;
+    if (registered_windows_only) {
+        constexpr Address choice_vtable = 0x29b6ce0;
+        // Stock CEventWindow callback builds the choice from its pending ID, event, origin and scope.
+        if (!pin(0x12c7654, "448b97f0010000488d4b784c8d4b70448954242848894c24") ||
+            !pin(0x12c7686, "e8c5cbff00c6833803000000") ||
+            !pin(0x15d53e0, "4055535657415441564157488dac2420ffffff4881ece001") ||
+            !pointer_is(image + choice_vtable, image + 0xa58c10) ||
+            !pointer_is(image + choice_vtable + 9 * sizeof(Address), image + 0x15d66c0) ||
+            !pointer_is(image + choice_vtable + 10 * sizeof(Address), image + 0x15d53e0)) return 13;
+    } else if (!pin(0x1e1650, "48895c241048896c241848897424205741544155") ||
+               !pin(0x1ffac0, "48895c241848896c242056574154415641574881ec") ||
+               !pin(0x57bcd0, "48894c2408534883ec20488bd9488d") ||
+               !pin(0x57d130, "48895c241848896c2420565741574883ec20")) return 14;
 #endif
     return add(IRON_EVENTS_OPERATION, callback);
 }

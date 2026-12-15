@@ -2,6 +2,8 @@
 constexpr char exercise_operation[] = "native_navy_exercise_v1";
 constexpr char exercise_scope[] = "played_own_ordinary_task_force_training";
 constexpr unsigned training_mission = 7;
+constexpr unsigned parked_mission = 8;
+bool exercise_parked_supported{};
 
 struct ExerciseView {
     ShipRepairTask repair;
@@ -27,7 +29,8 @@ bool exercise_view(Address image, const Country& own, const Fleet& fleet, const 
         || view.repair.ships.empty() || view.until_regular) return true;
     using MissionGate = bool (__fastcall*)(Address, unsigned, void*);
     const auto can_change = reinterpret_cast<MissionGate>(image + 0x1037db0);
-    view.can_start = force.mission == 0 && view.own_port && force.path.empty() && fleet.regions.empty()
+    const bool idle_in_port = force.mission == 0 || (exercise_parked_supported && force.mission == parked_mission);
+    view.can_start = idle_in_port && view.own_port && force.path.empty() && fleet.regions.empty()
         && std::all_of(view.repair.ships.begin(), view.repair.ships.end(), [](const RepairShip& ship) {
             return ship.hp == ship.max_hp && !ship.damage_raw;
         }) && can_change(force.pointer + 0x360, training_mission, nullptr);

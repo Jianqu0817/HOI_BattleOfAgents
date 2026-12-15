@@ -9,6 +9,9 @@ from copy import deepcopy
 import re
 
 import native_visible_contacts as contacts
+import native_air_telemetry as air_telemetry
+import native_air_combat_report as air_combat
+import native_air_region_coverage as air_coverage
 import own_railway_topology as railway
 from own_native_logistics import (HUB_INPUT, HUB_OPERATION, HUB_TARGETS, supply_hub_rows,
                                   AVAILABILITY_INPUT, AVAILABILITY_OPERATION, AVAILABILITY_TARGETS,
@@ -17,7 +20,7 @@ from own_native_logistics import (HUB_INPUT, HUB_OPERATION, HUB_TARGETS, supply_
 GEOMETRY_OPERATION = 'native_information_read_v2'
 SUPPLY_OPERATION = 'native_supply_flow_v1'
 NEED_OPERATION = 'native_equipment_need_v2'
-FIELDS = {'tactics', 'railway_provinces', 'supply_provinces', 'equipment_model_handles', 'battle_widths', 'battle_modifiers', 'country_intelligence_targets','division_template_slots','air_regions','equipment_divisions',HUB_TARGETS,AVAILABILITY_TARGETS,contacts.TARGETS,railway.TARGETS}
+FIELDS = {'tactics', 'railway_provinces', 'supply_provinces', 'equipment_model_handles', 'battle_widths', 'battle_modifiers', 'country_intelligence_targets','division_template_slots','air_regions','equipment_divisions',air_telemetry.TARGETS,air_coverage.TARGETS,air_combat.TARGETS,HUB_TARGETS,AVAILABILITY_TARGETS,contacts.TARGETS,railway.TARGETS}
 MAX_TARGETS = 16
 
 
@@ -34,7 +37,7 @@ def validate_queries(value, countries):
         for field in ('tactics', 'battle_widths', 'battle_modifiers', railway.TARGETS):
             if field in targets and type(targets[field]) is not bool:
                 raise ValueError(field + ' must be boolean')
-        for field in ('railway_provinces', 'supply_provinces', 'equipment_model_handles', 'country_intelligence_targets', 'air_regions', 'equipment_divisions', HUB_TARGETS, AVAILABILITY_TARGETS, contacts.TARGETS):
+        for field in ('railway_provinces', 'supply_provinces', 'equipment_model_handles', 'country_intelligence_targets', 'air_regions', 'equipment_divisions', air_telemetry.TARGETS, air_coverage.TARGETS, air_combat.TARGETS, HUB_TARGETS, AVAILABILITY_TARGETS, contacts.TARGETS):
             if field not in targets:
                 continue
             rows = targets[field]
@@ -82,6 +85,21 @@ def collect_country(call, country, date_raw, targets, *, tactics_native=None):
         raise ValueError('positive frozen native date required')
     targets = validate_queries({country: targets}, [country])[country]
     inputs = {}
+    if air_combat.TARGETS in targets:
+        regions = targets[air_combat.TARGETS]
+        raw = call(air_combat.OPERATION, air_combat.payload(country, date_raw, regions))
+        air_combat.chart_rows(raw, country, date_raw, expected_regions=regions)
+        inputs[air_combat.INPUT] = deepcopy(raw)
+    if air_telemetry.TARGETS in targets:
+        wings = targets[air_telemetry.TARGETS]
+        raw = call(air_telemetry.OPERATION, air_telemetry.payload(country, date_raw, wings))
+        air_telemetry.project(raw, country, date_raw, expected_wings=wings)
+        inputs[air_telemetry.INPUT] = deepcopy(raw)
+    if air_coverage.TARGETS in targets:
+        wings = targets[air_coverage.TARGETS]
+        records = [call(air_coverage.OPERATION, air_coverage.payload(country, date_raw, wing)) for wing in wings]
+        air_coverage.project(records, country, date_raw, expected_wings=wings)
+        inputs[air_coverage.INPUT] = deepcopy(records)
     if contacts.TARGETS in targets:
         selected = targets[contacts.TARGETS]
         records = [call(contacts.OPERATION, f'province {country} {date_raw} {p}') for p in selected]

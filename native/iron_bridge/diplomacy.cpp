@@ -61,6 +61,7 @@ std::string diplomacy_command(const DiplomacyApi& api, std::string_view payload)
         out << "{\"ok\":true,\"kind\":\"native_diplomacy_snapshot\",\"actor\":\"" << args[1] << "\",";
         append_state(out, before); out << '}'; return out.str();
     }
+    if (!api.declare) return error("this game build supports diplomacy reads only");
     if (!before.paused) return error("declaration requires a paused game");
     if (before.at_war) return error("countries are already at war");
     bool owned = false;

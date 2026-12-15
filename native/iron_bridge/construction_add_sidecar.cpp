@@ -11,6 +11,7 @@
 
 #include "bridge_api.h"
 #include "command_construction_add.hpp"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 
 namespace {
@@ -417,9 +418,20 @@ DWORD WINAPI initialize(void*) {
         GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
     if (!add) return 11;
     wchar_t path[32768]{};
-    if (!GetModuleFileNameW(nullptr, path, static_cast<DWORD>(sizeof(path) / sizeof(path[0]))) ||
-        iron::sidecar::hash_file(path) !=
-            "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037") return 12;
+    if (!GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)))) return 12;
+    const auto* build = iron::game_build::identify(iron::sidecar::hash_file(path));
+    if (!build) return 12;
+#if IRON_CONSTRUCTION_ADD_VERSION == 5
+    // The newer build must still use the ordinary eligibility path in both phases.
+    if (build == &iron::game_build::v1_19_5_0 &&
+        (!iron::sidecar::pin(image, 0x11daef0, "40555356574154415541564157488bec4883ec68") ||
+         !iron::sidecar::pin(image, 0x11ecf7b, "e80046010084c00f857e010000") ||
+         !iron::sidecar::pin(image, 0x11db08c, "e8ef64020084c00f84ca030000") ||
+         !iron::sidecar::pin(image, 0x1201580, "4883ec580f57c066c74424300100") ||
+         !iron::sidecar::pin(image, 0x1204e40, "48895c2408574883ec20f6416801"))) return 13;
+#else
+    if (build != &iron::game_build::v1_19_4_2) return 12;
+#endif
     if (!iron::sidecar::pin(image, 0x11632b0, "40534883ec204c8b81e0010000488bda488b89d8010000e8")) return 13;
     if (!iron::sidecar::pin(image, 0x11cc8c0, "c6410800488d05bd428401") ||
         !iron::sidecar::pin(image, 0x11ecdb0, "48895c241048896c2418") ||

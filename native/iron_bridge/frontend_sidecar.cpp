@@ -11,10 +11,10 @@
 #include <string_view>
 #include <vector>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 
 namespace {
-constexpr char game_hash[] = "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037";
 constexpr char operation[] = "native_frontend_v1";
 constexpr std::uintptr_t application_slot = 0x3500298;
 constexpr std::uintptr_t application_type = 0x2796308, frontend_idler_type = 0x29c6d60;
@@ -550,7 +550,7 @@ DWORD WINAPI initialize(void*) {
     if (!add) return 11;
     image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     wchar_t path[32768]{};
-    if (!GetModuleFileNameW(nullptr, path, 32768) || iron::sidecar::hash_file(path) != game_hash) return 12;
+    if (!GetModuleFileNameW(nullptr, path, 32768) || !iron::game_build::identify(iron::sidecar::hash_file(path))) return 12;
     using iron::sidecar::pin;
     if (!pin(image, 0x1d6db20, "48895c2418574883ec40488bf9e89e5f") ||
         !pin(image, 0x1d6e0e0, "48895c2410574883ec20488bd9488b89") ||

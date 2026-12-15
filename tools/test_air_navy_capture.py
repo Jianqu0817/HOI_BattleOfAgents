@@ -15,7 +15,12 @@ class SeaAirCaptureTests(unittest.TestCase):
         b=self.base();calls=[];date=60762795
         def call(op,wire,**kw):
             calls.append((op,wire));kind=next(k for k in a.FIELDS if a.domain(k)['operation']==op)
-            if wire=='status':return capabilities(kind)
+            if wire=='status':
+                status=capabilities(kind)
+                if kind in a.LIFECYCLE:
+                    status.pop(a.domain(kind)['features'][a.DEPLOY],None)
+                    status.pop(a.domain(kind)['features'][a.DISBAND],None)
+                return status
             tag=wire.split()[1];s=navy()if kind in(a.REINFORCE,a.REPAIR,a.SPLIT_REPAIR)else air();s.update(country=tag,date_raw=date)
             return s
         b.game.call=call
@@ -30,6 +35,7 @@ class SeaAirCaptureTests(unittest.TestCase):
             cached=capture(b.game,['AUS','ITA'],Path(f)/'cached','m',1,map_context={},matching_save_path=source,matching_parsed_save=json.loads((Path(f)/'parsed-cache.json').read_text(encoding='utf-8')),native_air_lifecycle=True)
             self.assertEqual(load.call_count,1)
             self.assertIn('private_evidence',cached['snapshots']['ITA']['air_lifecycle_native'])
+            self.assertFalse(any(w.startswith(('deploy_stock ', 'bases ')) for _,w in calls))
             for tag in('AUS','ITA'):
                 for name in (d['block']for d in a.DOMAINS.values()if d['flag']in ('native_air_operations','native_air_lifecycle','native_navy_operations')):self.assertIn(name,enabled['snapshots'][tag])
                 ref=enabled['snapshots'][tag]['air_lifecycle_native']['private_evidence'];self.assertTrue(Path(ref['path']).is_file());self.assertEqual(a.read_private_evidence(ref,tag,date)['stock'],p['countries'][tag]['production']['equipments'])

@@ -13,10 +13,10 @@
 #include <sstream>
 #include <vector>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 
 namespace {
-constexpr char game_hash[] = "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037";
 std::uintptr_t registered_image{};
 template<class T> bool read(std::uintptr_t p, T& value) {
     SIZE_T got{};
@@ -153,11 +153,25 @@ result=image==registered_image?dock_queue_request(image,payload):error("image ba
 result=image==registered_image?operation(image,payload):error("image base mismatch");
 #endif
 return result.c_str();}
-DWORD WINAPI initialize(void*){registered_image=reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));auto bridge=GetModuleHandleW(L"iron_bridge.dll");auto add=bridge?reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge,"IronRegisterOperation")):nullptr;if(!add)return 11;wchar_t path[32768]{};if(!GetModuleFileNameW(nullptr,path,32768)||iron::sidecar::hash_file(path)!=game_hash)return 12;
+DWORD WINAPI initialize(void*) {
+    registered_image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const auto bridge = GetModuleHandleW(L"iron_bridge.dll");
+    const auto add = bridge ? reinterpret_cast<IronRegisterOperationFn>(
+        GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
+    if (!add) return 11;
+    wchar_t path[32768]{};
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto* build = iron::game_build::identify(iron::sidecar::hash_file(path));
+#if defined(IRON_NAVY_MOVEMENT) || defined(IRON_NAVY_EXERCISE)
+    if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
+#else
+    if (build != &iron::game_build::v1_19_4_2) return 12;
+#endif
 #ifdef IRON_NAVY_ENGAGEMENT
 if(!engagement_pins(registered_image))return 13;
 return add(engagement_operation,callback);
 #elif defined(IRON_NAVY_EXERCISE)
+exercise_parked_supported = build == &iron::game_build::v1_19_5_0;
 if(!exercise_pins(registered_image))return 13;
 return add(exercise_operation,callback);
 #elif defined(IRON_NAVY_REPAIR_PORT)
@@ -167,6 +181,7 @@ return add(repair_port_operation,callback);
 if(!repair_order_pins(registered_image))return 13;
 return add(repair_operation,callback);
 #elif defined(IRON_NAVY_MOVEMENT)
+preserve_movement_route_and_mission = build == &iron::game_build::v1_19_5_0;
 if(!navy_movement_pins(registered_image))return 13;
 return add(movement_operation,callback);
 #elif defined(IRON_NAVY_SHIP_REPAIR)

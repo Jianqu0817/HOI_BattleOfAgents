@@ -11,10 +11,12 @@
 #include <vector>
 #include "bridge_api.h"
 #include "command_air_navy.hpp"
+#include "game_build.hpp"
+#include "sidecar_pins.hpp"
 
 namespace {
-constexpr char game_hash[] = "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037";
 std::uintptr_t registered_image{};
+bool naval_commands_supported = true;
 template<class T> bool read(std::uintptr_t p, T& value) {
     SIZE_T got{};
     return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(p), &value, sizeof(value), &got) && got == sizeof(value);
@@ -77,7 +79,7 @@ bool units(std::uintptr_t image, const Country& owner, bool air, std::vector<Uni
             std::uintptr_t actual_owner{}; std::vector<std::uintptr_t> wings;
             if (!typed(image, pool, 0x29f77d8) || !read(pool + 0x40, actual_owner) || actual_owner != strategic || !array(pool + 0x28, wings)) return false;
             for (const auto wing : wings) {
-                Unit unit; unit.pointer = wing; std::uintptr_t actual_pool{};
+                Unit unit; unit.pointer = wing; unit.fleet = pool; std::uintptr_t actual_pool{};
                 if (!typed(image, wing, 0x29f7748) || !read(wing + 0x18, unit.handle) || static_cast<unsigned>(unit.handle) != 69 ||
                     !read(wing + 0x38, actual_pool) || actual_pool != pool || !read(wing + 0xa0, unit.value) || !read(wing + 0x30, unit.capability)) return false;
                 std::uintptr_t region{};
@@ -277,22 +279,80 @@ std::string command_air_navy(std::uintptr_t image, std::string_view payload) {
 }
 
 namespace {
+bool air_abi_matches(std::uintptr_t image) {
+    using iron::sidecar::pin;
+    constexpr std::uintptr_t can_slot = 9 * sizeof(std::uintptr_t);
+    return pin(image, 0x1168ae0, "40534883ec50488bd9488d4c2430e8dd6efbfe90488d4c24")
+        && pin(image, 0xc07690, "48895c2410574883ec30803d707fa80200488bd90f84dd00")
+        && pin(image, 0xb8e400, "488b8930050000488b0148ffa0880000")
+        && pin(image, 0x25a01dc, "40534883ec20488bd9eb0f488bcbe89dea040085c0741348")
+        && pin(image, 0x22c4250, "48895c2408555657488dac2470ffffff4881ec9001000048")
+        && pin(image, 0x19cc8e0, "4c894c2420488954241048894c24085355565741564883ec")
+        && pin(image, 0x19d4740, "48895c241048896c2418565741564883ec308b5134488bf1")
+        && pin(image, 0x13e05e0, "48895c24084889742410574883ec208bfa33f6488b514048")
+        && pin(image, 0x19ccb20, "48895c241848896c2420488954241048894c240856574156")
+        && pin(image, 0x19d4b30, "48895c241048896c2418565741564883ec3083793400488b")
+        && pin(image, 0xf012e0, "48895c2408574883ec208bfa488bd9488b51284885d27420")
+        && typed(image, image + 0x2a96b28, 0x13e05e0)
+        && typed(image, image + 0x2a96b28 + can_slot, 0x19d4740)
+        && typed(image, image + 0x2a96be8, 0xf012e0)
+        && typed(image, image + 0x2a96be8 + can_slot, 0x19d4b30);
+}
+bool navy_abi_matches(std::uintptr_t image) {
+    using iron::sidecar::pin;
+    constexpr std::uintptr_t can_slot = 9 * sizeof(std::uintptr_t);
+    constexpr std::uintptr_t execute_slot = 10 * sizeof(std::uintptr_t);
+    // Regions use CFleet; mission type uses an array with one CTaskForce.
+    return pin(image, 0x13dc1e0, "48895c2418488974242048894c2408574883ec30498bf048")
+        && pin(image, 0x13ee750, "48895c2408574883ec20488bf94883c128e8fa5088ff84c0")
+        && pin(image, 0xe52910, "48895c2408574883ec208bfa488bd9488b51304885d27420")
+        && pin(image, 0x13e67b0, "48895c24185556574154415541564157488bec4883ec504c")
+        && typed(image, image + 0x2a2a8c8, 0xe52910)
+        && typed(image, image + 0x2a2a8c8 + can_slot, 0x13ee750)
+        && typed(image, image + 0x2a2a8c8 + execute_slot, 0x13e67b0)
+        && pin(image, 0x13dc950, "48895c241048896c2418488974242048894c240857415441")
+        && pin(image, 0x13ee8c0, "48895c240848896c2410488974241848897c242041564883")
+        && pin(image, 0x13e6c40, "488bc457415441564883ec50448b61404533f6488bf94439")
+        && typed(image, image + 0x2a2a808, 0xf012e0)
+        && typed(image, image + 0x2a2a808 + can_slot, 0x13ee8c0)
+        && typed(image, image + 0x2a2a808 + execute_slot, 0x13e6c40);
+}
+#ifdef IRON_AIR_TRAINING
+#include "air_training_impl.hpp"
+#elif defined(IRON_AIR_TELEMETRY)
+#include "air_telemetry_impl.hpp"
+#elif defined(IRON_AIR_REGION_COVERAGE)
+#include "air_region_coverage_impl.hpp"
+#elif defined(IRON_AIR_REINFORCEMENT)
+#include "air_reinforcement_impl.hpp"
+#endif
 const char* __cdecl callback(std::uintptr_t image, const char* payload) {
     static thread_local std::string result;
-    result = image == registered_image ? iron::command_air_navy(image, payload) : error("image base mismatch"); return result.c_str();
-}
-std::string hash_file(const wchar_t* path) {
-    BCRYPT_ALG_HANDLE algorithm{}; BCRYPT_HASH_HANDLE hash{};
-    if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0) return {};
-    DWORD size{}, returned{}; BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&size), sizeof(size), &returned, 0);
-    std::string object(size, '\0');
-    if (BCryptCreateHash(algorithm, &hash, reinterpret_cast<PUCHAR>(object.data()), size, nullptr, 0, 0) < 0) { BCryptCloseAlgorithmProvider(algorithm, 0); return {}; }
-    std::ifstream file(path, std::ios::binary); std::array<char, 65536> buffer{}; bool valid = file.is_open();
-    while (file) { file.read(buffer.data(), buffer.size()); if (file.gcount() && BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer.data()), static_cast<ULONG>(file.gcount()), 0) < 0) valid = false; }
-    std::array<unsigned char, 32> digest{}; if (BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) < 0) valid = false;
-    BCryptDestroyHash(hash); BCryptCloseAlgorithmProvider(algorithm, 0);
-    std::ostringstream out; for (auto b : digest) out << std::hex << std::setw(2) << std::setfill('0') << static_cast<unsigned>(b);
-    return valid ? out.str() : "";
+    if (image != registered_image) {
+        result = error("image base mismatch");
+        return result.c_str();
+    }
+    // An air-compatible profile can still provide naval reads if its naval
+    // command pins fail. Do not enter those native constructors in that case.
+    if (!naval_commands_supported) {
+        const auto args = words(payload);
+        if (!args.empty() && args[0].starts_with("navy_") && args[0] != "navy_list") {
+            result = error("naval commands are not enabled for this game build");
+            return result.c_str();
+        }
+    }
+#ifdef IRON_AIR_TRAINING
+    result = air_training_request(image, payload);
+#elif defined(IRON_AIR_TELEMETRY)
+    result = air_telemetry_request(image, payload);
+#elif defined(IRON_AIR_REGION_COVERAGE)
+    result = air_region_coverage_request(image, payload);
+#elif defined(IRON_AIR_REINFORCEMENT)
+    result = air_reinforcement_request(image, payload);
+#else
+    result = iron::command_air_navy(image, payload);
+#endif
+    return result.c_str();
 }
 DWORD WINAPI initialize(void*) {
     auto main = GetModuleHandleW(nullptr); registered_image = reinterpret_cast<std::uintptr_t>(main);
@@ -300,8 +360,28 @@ DWORD WINAPI initialize(void*) {
     auto add = bridge ? reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
     if (!add) return 11;
     wchar_t path[32768]{};
-    if (!GetModuleFileNameW(nullptr, path, 32768) || hash_file(path) != game_hash) return 12;
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto build = iron::game_build::identify(iron::sidecar::hash_file(path));
+    if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
+    if (build == &iron::game_build::v1_19_5_0) {
+        if (!air_abi_matches(registered_image)) return 13;
+        naval_commands_supported = navy_abi_matches(registered_image);
+    }
+#ifdef IRON_AIR_TRAINING
+    if (build != &iron::game_build::v1_19_5_0 || !air_training_pins(registered_image)) return 13;
+    return add("native_air_training_v1", callback);
+#elif defined(IRON_AIR_TELEMETRY)
+    if (build != &iron::game_build::v1_19_5_0 || !air_telemetry_pins(registered_image)) return 13;
+    return add("native_air_telemetry_v1", callback);
+#elif defined(IRON_AIR_REGION_COVERAGE)
+    if (build != &iron::game_build::v1_19_5_0 || !air_region_coverage_pins(registered_image)) return 13;
+    return add("native_air_region_coverage_v1", callback);
+#elif defined(IRON_AIR_REINFORCEMENT)
+    if (build != &iron::game_build::v1_19_5_0 || !air_reinforcement_pins(registered_image)) return 13;
+    return add(air_reinforcement_operation, callback);
+#else
     return add("native_air_navy_v2", callback);
+#endif
 }
 }
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {

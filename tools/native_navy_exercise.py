@@ -82,7 +82,7 @@ def state(raw, country, date_raw=None):
             if ship_handle in ship_ids:
                 raise ValueError("duplicate own ship")
             ship_ids.add(ship_handle)
-        initial = (row["mission"] == 0 and row["own_port"] and bool(row["location"])
+        initial = (row["mission"] in (0, 8) and row["own_port"] and bool(row["location"])
                    and not row["path"] and not row["fleet_regions"]
                    and all(ship["hp_raw"] == ship["max_hp_raw"] and not ship["damage_raw"] for ship in row["ships"]))
         if (

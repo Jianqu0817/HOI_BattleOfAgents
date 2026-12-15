@@ -462,6 +462,9 @@ def load_save(path, wanted_tags, *, country_systems=False, logistics=False,
         raise ValueError('logistics must be boolean')
     if type(peace_conferences) is not bool:
         raise ValueError('peace_conferences must be boolean')
+    with open(path, "rb") as stream:
+        if stream.read(7) == b"HOI4bin":
+            raise ValueError("HOI4 binary save (HOI4bin): set save_as_binary=no in the isolated game settings.txt before making a text checkpoint")
     tokens = tokenize_file(path)
     try:
         return _load_save_stream(TokStream(tokens), wanted_tags, country_systems=country_systems, logistics=logistics,

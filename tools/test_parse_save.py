@@ -15,6 +15,13 @@ def write_save(folder, text):
 class DuplicateKeyTests(unittest.TestCase):
     """重复键必须 raise（对齐战争冲突的处理口径），不得后者静默覆盖前者。"""
 
+    def test_binary_save_requires_a_text_checkpoint(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "binary.hoi4"
+            path.write_bytes(b"HOI4bin\0\1\0")
+            with self.assertRaisesRegex(ValueError, "save_as_binary=no"):
+                load_save(path, {"ITA"})
+
     def test_duplicate_country_tag_raises(self):
         with tempfile.TemporaryDirectory() as folder:
             path = write_save(folder, 'HOI4txt\nplayer="ITA"\n'

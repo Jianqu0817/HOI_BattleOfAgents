@@ -8,6 +8,7 @@
 
 #include "bridge_api.h"
 #include "sidecar_pins.hpp"
+#include "game_build.hpp"
 #include "command_army_organization_v4.hpp"
 #include "army_organization_native_reader.hpp"
 
@@ -181,8 +182,9 @@ DWORD WINAPI initialize(void*) {
     const auto marker = reinterpret_cast<unsigned(*)()>(GetProcAddress(reinterpret_cast<HMODULE>(image), "IronBridgeTestHostMarker"));
     if (!(marker && marker() == 0x49524F4E)) {
         wchar_t path[32768]{};
-        if (!GetModuleFileNameW(nullptr, path, 32768) ||
-            iron::sidecar::hash_file(path) != "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037") return 12;
+        if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+        const auto* profile = iron::game_build::identify(iron::sidecar::hash_file(path));
+        if (profile != &iron::game_build::v1_19_4_2 && profile != &iron::game_build::v1_19_5_0) return 12;
         if (!iron::sidecar::pin(image, 0x18c8f70, "48895c241048894c24085556574883") ||
             !iron::sidecar::pin(image, 0x18df050, "48895c241048896c24185657415441564157") ||
             !iron::sidecar::pin(image, 0x18cc730, "48895c2408574883ec208bfa488bd9488b") ||

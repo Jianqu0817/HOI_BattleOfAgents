@@ -217,14 +217,20 @@ bool effect_matches_delete(const ArmyOrganizationSnapshot& before,
 }  // namespace
 
 std::string army_reassignment_v7_command(const ArmyOrganizationExpApi& api,
-                                              std::string_view payload) {
+                                         std::string_view payload, bool roster_only) {
     const auto args = split(payload);
     if (args.empty()) return error("expected status, list, build_reassign_members, post_reassign_members, build_delete_army or post_delete_army");
     if (args[0] == "status" && args.size() == 1) {
+        if (roster_only) {
+            return "{\"ok\":true,\"operation\":\"native_army_reassignment_v7\",\"ready\":true,"
+                   "\"abi_ready\":true,\"normal_command_queue\":false,\"experimental\":false,"
+                   "\"read_only\":true,\"own_membership_readback\":true,\"reassign_existing_army_members\":false}";
+        }
         return "{\"ok\":true,\"operation\":\"native_army_reassignment_v7\",\"ready\":true,\"abi_ready\":true,\"abi_confirmed\":true,\"live_validated\":true,\"normal_command_queue\":true,\"experimental\":false,\"own_membership_readback\":true,\"reassign_existing_army_members\":true,\"delete_army\":false,\"delete_effect_unverified_for_nonempty_groups\":true,\"empty_army_discovery\":false,\"create_army_from_unassigned_divisions\":false,\"army_group_membership\":false,\"commander_assignment\":false}";
     }
 
     const bool list = args[0] == "list";
+    if (roster_only && !list) return error("this game build exposes only the own army roster");
     const bool reassign = args[0] == "build_reassign_members" || args[0] == "post_reassign_members";
     const bool deletion = args[0] == "build_delete_army" || args[0] == "post_delete_army";
     const bool post = args[0] == "post_reassign_members" || args[0] == "post_delete_army";
@@ -241,7 +247,12 @@ std::string army_reassignment_v7_command(const ArmyOrganizationExpApi& api,
     if (list) {
         if (args.size() != 2) return error("list accepts only a country tag");
         std::ostringstream out;
-        out << "{\"ok\":true,\"operation\":\"native_army_organization_snapshot\",\"ready\":true,\"abi_ready\":true,\"abi_confirmed\":true,\"live_validated\":true,\"normal_command_queue\":true,\"experimental\":false,\"snapshot\":";
+        if (roster_only) {
+            out << "{\"ok\":true,\"operation\":\"native_army_organization_snapshot\",\"ready\":true,"
+                   "\"abi_ready\":true,\"normal_command_queue\":false,\"experimental\":false,\"read_only\":true,\"snapshot\":";
+        } else {
+            out << "{\"ok\":true,\"operation\":\"native_army_organization_snapshot\",\"ready\":true,\"abi_ready\":true,\"abi_confirmed\":true,\"live_validated\":true,\"normal_command_queue\":true,\"experimental\":false,\"snapshot\":";
+        }
         snapshot_json(out, args[tag_index], before);
         out << ",\"membership_source\":\"native_CArmy+0xc0_and_COrdersGroup+0x50\",\"native_handles\":true,\"saved_ids_used_as_handles\":false}";
         return out.str();

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 #include "command_decision_v4.hpp"
 
@@ -387,8 +388,13 @@ DWORD WINAPI initialize(void*) {
     const auto add = bridge ? reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
     if (!add) return 11;
     wchar_t path[32768]{};
-    if (!GetModuleFileNameW(nullptr, path, 32768) || iron::sidecar::hash_file(path) !=
-        "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037") return 12;
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto* build = iron::game_build::identify(iron::sidecar::hash_file(path));
+#if IRON_DECISIONS_VERSION == 5
+    if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
+#else
+    if (build != &iron::game_build::v1_19_4_2) return 12;
+#endif
     const auto pin = [](Address rva, std::string_view bytes) { return iron::sidecar::pin(image, rva, bytes); };
     if (!pin(0x77d413, "807b20007409498d8ed0000000eb2f")) return 13;
     if (!pin(0x1168ae0, "40534883ec50488bd9488d4c2430e8dd6efbfe90488d4c24") ||

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from native_game import NativeGame
 from native_observation import build_observation, validate_request
-from native_rpc import request
+from native_rpc import NativeRpcError, request
 from native_turn import NativeTurn, validate_plan
 from parse_save import _load_save_stream, TokStream, TOKEN_RE
 from test_native_turn import FakeGame, plan
@@ -48,6 +48,16 @@ class ArmyOrderTests(unittest.TestCase):
             self.assertEqual(rpc.call_args.args[2],'build_transport 60793285 ITA 1110 1149 - 6788')
             with self.assertRaises(ValueError):g.army_stop('ITA',[{"unit_id":True,"source":611,"expected_path":[]}],60793285,request_id='bad')
             with self.assertRaises(ValueError):g.army_replace('ITA',1098,611,[False],6780,60793285,request_id='bad')
+
+    def test_transport_unknown_receipt_is_never_resent(self):
+        with tempfile.TemporaryDirectory() as d, patch('native_game.process_creation_time', return_value=1), patch('native_game.request') as rpc:
+            rpc.side_effect = NativeRpcError('lost transport receipt', request_id='same-transport', outcome='unknown')
+            game = NativeGame(1, Path(d))
+            with self.assertRaises(NativeRpcError):
+                game.army_transport('ITA', 1110, 1149, 4159, 60793878, request_id='same-transport')
+            with self.assertRaisesRegex(RuntimeError, 'Original native outcome is unknown'):
+                game.army_transport('ITA', 1110, 1149, 4159, 60793878, request_id='same-transport')
+            self.assertEqual(rpc.call_count, 1)
 
     def test_redeployment_batch_builds_all_first_and_stops_on_unknown(self):
         with tempfile.TemporaryDirectory() as d, patch('native_game.process_creation_time',return_value=1), patch('native_game.request') as rpc:

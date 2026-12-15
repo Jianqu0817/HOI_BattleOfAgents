@@ -41,6 +41,7 @@ import native_trade_actions as trade
 import native_trade_backend as trade_backend
 import native_advisor_actions as advisor
 import native_diplomacy_actions as diplomacy_actions
+import native_army_receipts as army_receipts
 
 SCHEMA = "iron.native-turn.v1"
 AIR = "native_air_navy_v2"
@@ -48,9 +49,10 @@ WAR = "native_diplomacy_v2"
 GROUP_KIND = "army.redeploy"
 GROUP_LIMIT = 12
 STOP_KIND = "army.stop_selected"
+STRATEGIC_KIND = army_receipts.STRATEGIC_KIND
 STOP_LIMIT = NativeGame.ARMY_STOP_LIMIT
 ROSTER_KINDS = {GROUP_KIND, STOP_KIND}
-MOVEMENT_KINDS = frozenset({GROUP_KIND, "division.move", "division.replace", "division.transport"})
+MOVEMENT_KINDS = frozenset({GROUP_KIND, STRATEGIC_KIND, "division.move", "division.replace", "division.transport"})
 ARMY_KINDS = MOVEMENT_KINDS | {"division.stop", STOP_KIND}
 
 
@@ -79,6 +81,7 @@ FIELDS = {
     "division.stop": {"unit_id", "source", "expected_path", "expected_date"},
     "division.replace": {"unit_id", "source", "target", "expected_path", "expected_date"},
     "division.transport": {"unit_id", "source", "target", "expected_path", "expected_date"},
+    STRATEGIC_KIND: {"unit_id", "source", "target", "expected_path", "expected_date"},
     "diplomacy.declare_war": {"recipient", "goal_handle"},
     "air.mission": {"wing_id", "expected_mask", "mission_bit", "enabled"},
     "air.region": {"wing_id", "expected_region", "target_region"},
@@ -245,7 +248,18 @@ def validate_plan(plan: dict) -> dict:
             if not isinstance(action, dict) or action.get("kind") not in fields:
                 raise ValueError("unknown native action kind")
             kind = action["kind"]
-            if set(action) != fields[kind] | {"id", "kind"}:
+            expected_fields = fields[kind] | {"id", "kind"}
+            if kind in sea_air.GROUND_COMMANDS and sea_air.GROUND_BASELINE in action:
+                expected_fields.add(sea_air.GROUND_BASELINE)
+                ground = action[sea_air.GROUND_BASELINE]
+                if not isinstance(ground, dict) or set(ground) != {'date_raw', 'wing_handle', 'base_handle'}:
+                    raise ValueError("invalid frozen own ground-wing baseline")
+                _integer(ground['date_raw'])
+                wing = int(sea_air._handle(ground['wing_handle'], 'ground wing'), 16)
+                base = int(sea_air._handle(ground['base_handle'], 'ground air base'), 16)
+                if wing & 0xffffffff != 69 or wing >> 32 != action.get('wing_id') or base & 0xffffffff != 65:
+                    raise ValueError("ground-wing identity differs from the selected wing or air base")
+            if set(action) != expected_fields:
                 raise ValueError(f"wrong fields for {kind}")
             action_id = action["id"]
             if not isinstance(action_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", action_id) or action_id in ids:
@@ -363,9 +377,11 @@ def validate_plan(plan: dict) -> dict:
             if kind in army_tree.FIELDS: affected = [(tag,*resource) for resource in army_tree.resources(kind,action)]
             if kind in army_org.FIELDS: affected = [(tag,*resource) for resource in army_org.resources(kind,action)]
             if kind == organization.KIND: affected = [(tag,*resource) for resource in organization.resources(action)]
-            if any(a['kind']in sea_air.FIELDS for a in actions):
-                if kind in ('air.mission','air.region'):affected=[(tag,'air.command',action['wing_id'])]
-                elif kind in ('navy.mission','navy.regions'):affected=[(tag,'navy.command',action['task_force_id'])]
+            if kind in sea_air.GROUND_COMMANDS and any(
+                    a['kind'] in sea_air.FIELDS or sea_air.GROUND_BASELINE in a for a in actions):
+                affected = [(tag, 'air.command', action['wing_id'])]
+            elif kind in ('navy.mission', 'navy.regions') and any(a['kind'] in sea_air.FIELDS for a in actions):
+                affected = [(tag, 'navy.command', action['task_force_id'])]
             for resource in affected:
                 if resource in resources: raise ValueError("two actions change the same guarded field")
                 resources.add(resource)
@@ -373,6 +389,7 @@ def validate_plan(plan: dict) -> dict:
             raise ValueError('advisor change conflicts with focus PP/CP side effects in the same frozen batch')
         validate_management_order([action["kind"] for action in actions])
         sea_air.validate_navy_mutation_batch(action["kind"] for action in actions)
+        sea_air.validate_air_training_batch(action["kind"] for action in actions)
         sea_air.validate_construction_queue_batch(action["kind"] for action in actions)
         sea_air.validate_army_inventory_batch(action["kind"] for action in actions)
         sea_air.validate_production_inventory_batch(action["kind"] for action in actions)
@@ -415,7 +432,7 @@ class NativeTurn:
             raise ValueError('template lifecycle requires a verified same-date normal save destination')
         self.template_save_cache = {}
         self.template_mutation_epoch = 0
-        if any(a["kind"]in (sea_air.LIFECYCLE|{sea_air.HOME}|sea_air.SUPPLY_SETTINGS) for c in self.plan["countries"]for a in c["actions"])and save_dir is None:
+        if any(a["kind"]in (sea_air.LIFECYCLE|{sea_air.HOME, sea_air.transfer_cancel.KIND}|sea_air.SUPPLY_SETTINGS) for c in self.plan["countries"]for a in c["actions"])and save_dir is None:
             raise ValueError("sea/air inventory action requires a verified same-date normal save destination")
         selected = [action for country in self.plan["countries"] for action in country["actions"]]
         if save_dir is None and any(a["kind"] in occupation.FIELDS or
@@ -526,11 +543,11 @@ class NativeTurn:
             return "native_move", f"{stage}_unit {tag} {action['unit_id']} {action['source']} {action['target']}"
         if kind in {"division.stop", STOP_KIND}:
             return NativeGame.army_stop_command(tag, action_units(action), action["expected_date"], build=build)
-        if kind in {"division.replace", "division.transport"}:
+        if kind in {"division.replace", "division.transport", STRATEGIC_KIND}:
             expected = NativeGame._path_csv(action["expected_path"])
-            verb = kind.split(".")[1]
+            verb = "strategic" if kind == STRATEGIC_KIND else kind.split(".")[1]
             payload = f"{stage}_{verb} {action['expected_date']} {tag} {action['unit_id']} {action['source']} {expected}"
-            if kind in ("division.replace", "division.transport"): payload += f" {action['target']}"
+            payload += f" {action['target']}"
             return "native_army_v1", payload
         if kind == "diplomacy.declare_war":
             return WAR, f"{stage}_declare {tag} {action['recipient']} {action['goal_handle']}"
@@ -633,6 +650,9 @@ class NativeTurn:
             return self.observe_selected_stop(tag, action)
         if kind == GROUP_KIND:
             return {"units": [{"unit_id": unit["unit_id"], **self.call("native_move", f"inspect_unit {tag} {unit['unit_id']}")} for unit in action["units"]]}
+        if kind==STRATEGIC_KIND:
+            control=self.country(tag, frozen=not after_clock)
+            return self.call("native_army_v1",f"inspect_strategic {control['date_raw']} {tag} {action['unit_id']}")
         if kind.startswith("division."):
             return self.call("native_move", f"inspect_unit {tag} {action['unit_id']}")
         if kind == "diplomacy.declare_war":
@@ -642,6 +662,12 @@ class NativeTurn:
         wanted = action["wing_id"] if air else action["task_force_id"]
         selected = [unit for unit in rows if unit["id"] == wanted]
         if len(selected) != 1: raise RuntimeError("unit ID is absent, ambiguous, or not owned by the requested country")
+        if (kind in sea_air.BASIC_NAVY_COMMANDS
+                and (self.main_status or {}).get("build") == "6aec984b_35ea878"):
+            roster = {str(row["id"]): {key: row[key] for key in ("fleet_id", "current", "regions")} for row in rows}
+            if len(roster) != len(rows):
+                raise RuntimeError("native task-force identities are not unique")
+            return {**selected[0], "navy_setting_roster": roster}
         return selected[0]
 
     def observe_selected_stop(self, tag, action, *, tolerate_missing=False):
@@ -832,6 +858,11 @@ class NativeTurn:
                 for unit in action["units"])
         elif kind == "division.move":
             valid = state["province"] == action["source"] and not state["path"]
+        elif kind==STRATEGIC_KIND:
+            valid=(state.get("kind")=="native_army_strategic_state" and state.get("ok") is True
+                   and state.get("unit_id")==action["unit_id"] and state.get("date_raw")==action["expected_date"]
+                   and state.get("full_route_eligible") is True
+                   and state["province"]==action["source"] and state["path"]==action["expected_path"])
         elif kind in ARMY_KINDS:
             valid = state["province"] == action["source"] and state["path"] == action["expected_path"]
         elif kind == "diplomacy.declare_war":
@@ -909,7 +940,16 @@ class NativeTurn:
             if after_clock: return action_arrival(action, state)
             rows = {row["unit_id"]: row for row in state["units"]}
             return len(rows) == len(action["units"]) and all(unit["unit_id"] in rows and NativeTurn.effect(member, rows[unit["unit_id"]]) for unit, member in zip(action["units"], member_actions(action)))
+        if kind==STRATEGIC_KIND:
+            if state.get("ok") is not True or state.get("kind")!="native_army_strategic_state" or state.get("unit_id")!=action["unit_id"]:
+                return False
+            if before is not None and before.get("handle")!=state.get("handle"):return False
+            routed=(state.get("strategic_redeployment") is True and bool(state["path"])
+                    and state["path"][-1]==action["target"])
+            return (state["province"]==action["target"] or routed) if after_clock else (state["province"]==action["source"] and routed)
         if kind == "division.transport":
+            if before is not None and (not before.get("handle") or state.get("handle") != before["handle"]):
+                return False
             return state["province"] == action["target"] if after_clock else bool(state["path"]) or state["province"] == action["target"]
         if kind in MOVEMENT_KINDS:
             return state["province"] == action["target"] if after_clock else state["province"] == action["target"] or action["target"] in state["path"]
@@ -921,8 +961,30 @@ class NativeTurn:
             # The engine may clear mutually exclusive missions while setting this bit.
             return bool(state["current"] & action["mission_bit"]) == action["enabled"]
         if kind == "air.region": return state["region"] == action["target_region"]
+        if kind in sea_air.BASIC_NAVY_COMMANDS and before and "navy_setting_roster" in before:
+            prior, current = before["navy_setting_roster"], state.get("navy_setting_roster", {})
+            chosen = str(action["task_force_id"])
+            if chosen not in prior or chosen not in current or current[chosen]["fleet_id"] != prior[chosen]["fleet_id"]:
+                return False
+            if kind == "navy.mission":
+                wanted = {chosen: dict(prior[chosen], current=action["mission_type"])}
+                if after_clock:
+                    return current[chosen]["current"] == action["mission_type"]
+            else:
+                parent = prior[chosen]["fleet_id"]
+                wanted = {key: dict(row, regions=action["target_regions"]) for key, row in prior.items()
+                          if row["fleet_id"] == parent}
+                if after_clock:
+                    retained = {key: row["regions"] for key, row in current.items() if row["fleet_id"] == parent}
+                    return retained == {key: action["target_regions"] for key in wanted}
+            return current == {**prior, **wanted}
         if kind == "navy.mission": return state["current"] == action["mission_type"]
         return state["regions"] == action["target_regions"]
+
+    def verify_ground_command(self, tag, action, purpose):
+        if sea_air.GROUND_BASELINE in action:
+            live = self.call(sea_air.transfer.OPERATION, f"list {tag}", purpose=purpose)
+            sea_air.verify_ground_command(live, tag, action)
 
     def preflight(self):
         for country in self.plan['countries']:
@@ -974,6 +1036,18 @@ class NativeTurn:
                     raise RuntimeError('formal advisor backend is not ready')
                 if action['kind'] in trade.FIELDS and not (self.trade.lifecycle_ready if action['kind'] in trade.LIFECYCLE_KINDS else self.trade.ready)(self.call(self.trade.operation(action['kind']), 'status')):
                     raise RuntimeError('formal resource trade backend is not ready')
+                guarded_transport = (action["kind"] == "division.transport"
+                                     and (self.main_status or {}).get("build") == "6aec984b_35ea878")
+                if guarded_transport:
+                    capability = self.call("native_army_v1", "status")
+                    if not (capability.get("ready") is True and capability.get("division_transport") is True
+                            and capability.get("transport_native_gate") is True):
+                        raise RuntimeError("original transport eligibility backend is unavailable")
+                if action['kind']==STRATEGIC_KIND:
+                    status=self.call("native_army_v1","status")
+                    if (status.get("ready") is not True or status.get("division_strategic_redeployment") is not True
+                            or status.get("strategic_full_route_guard") is not True):
+                        raise RuntimeError("original strategic redeployment backend is unavailable")
                 if action['kind'] in sea_air.FIELDS and not sea_air.ready(self.call(sea_air.domain(action['kind'])['operation'],'status'),action['kind']):
                     raise RuntimeError('formal sea/air backend unavailable')
                 if action['kind'] in template_edit.FIELDS and not template_edit.ready(self.call(template_edit.domain(action['kind'])['operation'],'status')):raise RuntimeError('formal template edit backend unavailable')
@@ -1003,6 +1077,7 @@ class NativeTurn:
                     key = (tag, observed["fleet_id"])
                     if key in fleet_regions: raise RuntimeError("two region actions change the same fleet")
                     fleet_regions.add(key)
+                self.verify_ground_command(tag, action, 'groundbuild')
                 for op, payload in action_commands(tag, action, build=True, trade_adapter=self.trade, production_adapter=self.production):
                     built = self.call(op, payload, purpose="construct")
                     if action['kind'] in advisor.FIELDS and not advisor.build_ready(built, action, country=tag):
@@ -1032,9 +1107,16 @@ class NativeTurn:
                     elif action['kind'] in occupation.FIELDS:
                         if not occupation.matches_receipt(action['kind'], action, built, posted=False):
                             raise RuntimeError('Occupation build differs from the exact frozen scope')
-                    elif action['kind'] in sea_air.SUPPLY_RECEIPT_BOUND:
+                    elif action['kind'] in sea_air.SEA_AIR_RECEIPT_BOUND:
                         if not sea_air.matches_setting_receipt(action['kind'], action, built, posted=False):
-                            raise RuntimeError('Supply settings build differs from the exact frozen scope')
+                            raise RuntimeError('Sea/air command build differs from the exact frozen scope')
+                    elif action['kind']==STRATEGIC_KIND:
+                        if not army_receipts.build_ready(built,STRATEGIC_KIND,action):
+                            raise RuntimeError("native strategic construction differs from the binding")
+                    elif guarded_transport:
+                        if (built.get("can_execute") is not True or
+                                not army_receipts.build_ready(built, action["kind"], action, units=inputs["divisions"]["units"])):
+                            raise RuntimeError("native transport construction differs from the bound division and port")
                     elif action['kind'] == STOP_KIND:
                         if not stop_receipt_verified(built, action, posted=False):
                             raise RuntimeError('native stop construction differs from the sealed roster')
@@ -1063,6 +1145,8 @@ class NativeTurn:
                 before = (self.observe(tag, action, before=True) if domain
                           else self.observe(tag, action))
                 self.check_baseline(action, before, trade_adapter=self.trade, production_adapter=self.production)
+                if action['kind'] == sea_air.MERGE:
+                    sea_air.check_mixed_merge_baseline(action, self.call)
                 if action["kind"] == GROUP_KIND:
                     self.execute_group(tag, action)
                     continue
@@ -1073,31 +1157,46 @@ class NativeTurn:
                 if relation:
                     relation_base = DIPLOMATIC_BASELINE_SAVES[relation]
                     prior_save, prior_parsed = self.diplomatic_relation_save(tag, action, relation, relation_base)
+                self.verify_ground_command(tag, action, 'groundpost')
                 op, payload = self.payload(tag, action, trade_adapter=self.trade, production_adapter=self.production)
                 receipt = self.call(op, payload, mutation=True, purpose="order")
+                guarded_transport = (action["kind"] == "division.transport"
+                                     and (self.main_status or {}).get("build") == "6aec984b_35ea878")
+                if guarded_transport:
+                    unit = {"unit_id": action["unit_id"], **before}
+                    if not army_receipts.receipt_ready(receipt, action["kind"], action, posted=True, units=[unit]):
+                        raise RuntimeError("transport post differs from the bound division and port")
                 if (not justification.receipt_ready(receipt,action,posted=True,kind=action["kind"]) if action["kind"]in justification.FIELDS else not DIPLOMATIC_RELATION_ACTIONS[action["kind"]].receipt_ready(receipt,action,posted=True) if action["kind"] in DIPLOMATIC_RELATION_ACTIONS else not template_edit.receipt_ready(receipt,action["kind"],posted=True,template_handle=action["template_handle"],quote=action["quote"]) if action["kind"] in template_edit.FIELDS else not logistics.receipt_ready(receipt,action["kind"],action,posted=True,quote=action["quote"]) if action["kind"] in logistics.FIELDS else not recruitment.receipt_ready(receipt,action["kind"],action,posted=True,quote=action["quote"]) if action["kind"] in recruitment.FIELDS else not templates.receipt_ready(receipt,action["kind"],posted=True,template_handle=action["template_handle"],quote=action["quote"]) if action["kind"] in templates.FIELDS else not army_ef.receipt_ready(receipt,action['kind'],action,posted=True) if action['kind']in army_ef.QUALIFIED_FIELDS else not receipt.get("queue_accepted") or not receipt.get("posted")):
                     raise RuntimeError("native queue did not acknowledge the order")
                 if domain and not domain.matches_receipt(action['kind'], action, receipt, posted=True):
                     raise RuntimeError(f"{domain.MODULE} post receipt differs from sealed action")
                 if action['kind'] in occupation.FIELDS and not occupation.matches_receipt(action['kind'],action,receipt,posted=True):
                     raise RuntimeError("Occupation receipt differs from the exact frozen scope")
-                if action['kind'] in sea_air.SUPPLY_RECEIPT_BOUND and not sea_air.matches_setting_receipt(action['kind'], action, receipt, posted=True):
+                if action['kind'] in sea_air.SEA_AIR_RECEIPT_BOUND and not sea_air.matches_setting_receipt(action['kind'], action, receipt, posted=True):
                     raise RuntimeError('Supply settings receipt differs from the exact frozen scope')
                 if action['kind'] in diplomacy_actions.FIELDS and not diplomacy_actions.receipt_ready(receipt,action,country=tag,posted=True):
                     raise RuntimeError('diplomacy post differs from sealed action')
                 if action['kind'] in advisor.FIELDS and not advisor.receipt_ready(receipt, action, country=tag, posted=True):
                     raise RuntimeError('advisor post receipt differs from the sealed lifecycle quote')
+                if action['kind']==STRATEGIC_KIND:
+                    expected={key:before[key] for key in ("handle","province","path")}
+                    if not army_receipts.receipt_ready(receipt,STRATEGIC_KIND,action,posted=True) or receipt["before"]!=[expected]:
+                        raise RuntimeError("strategic post receipt differs from the exact division and frozen route")
                 deadline = time.monotonic() + 3
                 while True:
                     observed = self.observe(tag, action)
                     verified = (occupation.native_effect(action['kind'], action, observed)
                                 if action['kind'] in occupation.FIELDS else
-                                domain.native_effect(action['kind'], action, observed) if domain else self.effect(action, observed,before=before if action['kind']==organization.KIND or action['kind'] in logistics.FIELDS or action['kind'] in recruitment.FIELDS or action['kind'] in templates.FIELDS or action['kind'] in template_edit.FIELDS or action['kind'] in army_ef.FIELDS or action['kind'] in army_tree.FIELDS or action['kind'] in sea_air.FIELDS or action['kind'] in army_org.FIELDS or action['kind'] in lifecycle.FIELDS or action['kind']in active_naval.FIELDS or action['kind'] in trade.FIELDS else None, receipt=receipt if action['kind'] in trade.FIELDS or action['kind'] in DIPLOMATIC_RELATION_ACTIONS or action['kind']in justification.FIELDS else None, trade_adapter=self.trade, production_adapter=self.production))
+                                domain.native_effect(action['kind'], action, observed) if domain else self.effect(action, observed,before=before if guarded_transport or "navy_setting_roster" in before or action['kind'] in (organization.KIND, STRATEGIC_KIND) or action['kind'] in logistics.FIELDS or action['kind'] in recruitment.FIELDS or action['kind'] in templates.FIELDS or action['kind'] in template_edit.FIELDS or action['kind'] in army_ef.FIELDS or action['kind'] in army_tree.FIELDS or action['kind'] in sea_air.FIELDS or action['kind'] in army_org.FIELDS or action['kind'] in lifecycle.FIELDS or action['kind']in active_naval.FIELDS or action['kind'] in trade.FIELDS else None, receipt=receipt if action['kind'] in trade.FIELDS or action['kind'] in DIPLOMATIC_RELATION_ACTIONS or action['kind']in justification.FIELDS else None, trade_adapter=self.trade, production_adapter=self.production))
                     submitted = (domain.submission(action, observed) if action['kind'] in BILATERAL_SENDS else
                                  action['kind'] == diplomacy_actions.SEND and diplomacy_actions.submission(action, observed))
                     if verified or submitted or time.monotonic() >= deadline: break
                     time.sleep(self.poll_interval)
-                extra = {}
+                extra = {"navy_setting_before": before} if "navy_setting_roster" in before else {}
+                if guarded_transport:
+                    extra["transport_before"] = before
+                if action['kind']==STRATEGIC_KIND:
+                    extra.update(strategic_before=before,strategic_post_receipt=receipt)
                 if domain:
                     prefix = "support" if domain is support else domain.MODULE
                     extra.update({prefix + "_before": before, prefix + "_post_receipt": receipt})
@@ -1153,14 +1252,24 @@ class NativeTurn:
                     extra={'sea_air_before':before,'sea_air_after':observed,'sea_air_post_receipt':receipt,
                         'verified_field':'independent_native_inventory_and_selected_policy_or_count',
                         'stock_save_verified':False,'cost_status':'unknown','arrival_status':'unknown','support_status':'unknown',
-                        'created_wing_handle':sea_air.created_wing(action,observed)if action['kind']==sea_air.SPLIT and verified else None,
+                        'created_wing_handle':sea_air.created_wing(action,observed)if action['kind'] in sea_air.CREATES_WING and verified else None,
                         'verified_air_navy_target':sea_air.retention_target(action['kind'],action,observed)if verified else None}
                 if action['kind']==sea_air.TRANSFER:
                     extra.update(arrival_status=sea_air.transfer.status(action,observed),transfer_order_verified=verified)
+                    load = sea_air.transfer.forecast(action, receipt=receipt)
+                    if load is not None:
+                        extra['target_airport_load_before_order'] = load
+                if action['kind']==sea_air.transfer_cancel.KIND:
+                    stage=sea_air.transfer_cancel.status(action,observed) if verified else sea_air.transfer_cancel.UNOBSERVED
+                    extra.update(transfer_cancellation_status=stage,cancelled_at_source=stage==sea_air.transfer_cancel.SETTLED)
                 if action['kind'] in sea_air.SUPPLY_SETTINGS and verified:
                     inventory=self.verify_supply_save(tag,action,observed)
                     extra.update(supply_save_verification=inventory,supply_save_verified=inventory['checks']['verified'],actual_supply_effect=None,cost=None,vehicles_in_use=None)
                     verified=verified and inventory['checks']['verified']
+                    if action['kind'] in {sea_air.NAVAL_MOVEMENT, sea_air.air_training.KIND,
+                                          *sea_air.air_reinforcement.FIELDS, sea_air.bombing.KIND, *sea_air.fleet_org.FIELDS,
+                                          *sea_air.ship_org.FIELDS}:
+                        extra.update(stock_save_verified=verified, stock_save_verification_phase='paused_post_before_clock')
                     if action['kind'] in sea_air.TERMINAL_SAVED_SETTINGS and verified:
                         extra.update(stock_save_verified=True, cost_status=sea_air.PROJECT_COST_STATUS.get(action['kind'], 'unknown'))
                 if action['kind']==sea_air.HOME and verified:
@@ -1203,6 +1312,9 @@ class NativeTurn:
                 if action['kind']in army_ef.FIELDS:
                     extra={'registered_army_before':before,'registered_army_after':observed,'verified_field':'complete_army_domain_effect','experimental':False,'troops_moved_verified':False}
                     if action['kind']==army_ef.lifecycle.CREATE:extra['created_order_id']=army_ef.lifecycle.created_order(action,observed)if verified else None
+                    if action['kind'] in {army_ef.paradrop.CREATE, army_ef.amphibious.CREATE} | army_ef.fallback.CREATING:
+                        module = army_ef.domain(action['kind'])['module']
+                        extra['created_order_id'] = module.created_order(action, observed) if verified else None
                     if action['kind']in army_ef.offensive.FIELDS:extra['created_order_ids']=army_ef.offensive.instance_ids(action['kind'],action,observed)if verified else None
                     if action['kind']in army_ef.RETENTION_FIELDS:extra['verified_plan_management_target']=army_ef.retention_target(action['kind'],action)if verified else None
                 if action['kind'] in army_tree.FIELDS:
@@ -1252,7 +1364,7 @@ class NativeTurn:
                              'completion_verified': False}
                 self.event("action_effect", country=tag, action=action, queue_acknowledged=True,
                            effect_verified=verified, observed=observed, **extra)
-                if not verified and not submitted and action["kind"] not in MOVEMENT_KINDS:
+                if not verified and not submitted and (action["kind"] not in MOVEMENT_KINDS or action["kind"]==STRATEGIC_KIND):
                     raise RuntimeError(f"order effect was not observed: {action['id']}")
         self.control(self.initial)
 
@@ -1671,9 +1783,11 @@ class NativeTurn:
         setting_tags = {c['tag'] for c in self.plan['countries'] if any(
             a['kind'] in sea_air.TERMINAL_SAVED_SETTINGS for a in c['actions'])}
         project_actions = any(a['kind'] in sea_air.PROJECT_SETTINGS for c in self.plan['countries'] for a in c['actions'])
+        cancellation_tags={c['tag'] for c in self.plan['countries'] if any(
+            a['kind']==sea_air.transfer_cancel.KIND for a in c['actions'])}
         file_result = None
         terminal_parsed = None
-        if logistics_tags or setting_tags:
+        if logistics_tags or setting_tags or cancellation_tags:
             self.control(self.initial)
             file_result = save_terminal()
             if file_result.get('file_verified') is not True:
@@ -1683,7 +1797,7 @@ class NativeTurn:
             options = {'logistics': True} if logistics_tags else {}
             if project_actions:
                 options['country_systems'] = True
-            terminal_parsed = parser(Path(file_result['path']), sorted(logistics_tags | setting_tags), **options)
+            terminal_parsed = parser(Path(file_result['path']), sorted(logistics_tags | setting_tags | cancellation_tags), **options)
         results = []
         for country in self.plan["countries"]:
             if self.private_clock and not country["actions"]:
@@ -1697,7 +1811,7 @@ class NativeTurn:
                 if saved_effect is not None:
                     results.append(saved_effect)
                     continue
-                observed = self.observe(tag, action, after_clock=True) if action["kind"] in {**templates.FIELDS,**template_edit.FIELDS,**recruitment.FIELDS,**logistics.FIELDS,**BILATERAL_ACTIONS} else self.observe(tag, action)
+                observed = self.observe(tag, action, after_clock=True) if action["kind"] in {**templates.FIELDS,**template_edit.FIELDS,**recruitment.FIELDS,**logistics.FIELDS,**BILATERAL_ACTIONS,STRATEGIC_KIND:None} else self.observe(tag, action)
                 result = {"country": tag, "action_id": action["id"], "kind": action["kind"],
                           "effect_observed_after_clock": self.effect(action, observed, after_clock=True), "observed": observed}
                 if action['kind']in justification.FIELDS:
@@ -1726,6 +1840,11 @@ class NativeTurn:
                     result.update(created_wing_handle=handle,effect_observed_after_clock=self.effect(action,observed,after_clock=True,created_handle=handle,verified_target=prior[0].get('verified_air_navy_target')if len(prior)==1 else None),
                         stock_save_verified=prior[0].get('stock_save_verified',False)if len(prior)==1 else False,
                         inventory_after_clock_scope='same_instance_and_configuration_only',cost_status='unknown',arrival_status='unknown',support_status='unknown')
+                    if (action['kind'] in {sea_air.NAVAL_MOVEMENT, sea_air.air_training.KIND,
+                                           *sea_air.air_reinforcement.FIELDS, sea_air.bombing.KIND, *sea_air.fleet_org.FIELDS,
+                                          *sea_air.ship_org.FIELDS}
+                            and result['stock_save_verified']):
+                        result['stock_save_verification_phase'] = 'paused_post_before_clock'
                     if setting := sea_air.TERMINAL_SAVED_SETTINGS.get(action['kind']):
                         from native_capture import _save_date
                         target = prior[0]['verified_air_navy_target'] if len(prior) == 1 else None
@@ -1738,8 +1857,20 @@ class NativeTurn:
                         result['effect_observed_after_clock'] = result['effect_observed_after_clock'] and retained
                         if result['stock_save_verified']:
                             result['cost_status'] = sea_air.PROJECT_COST_STATUS.get(action['kind'], 'unknown')
+                if "navy_setting_roster" in observed:
+                    opening = next((event["navy_setting_before"] for event in self.events
+                                    if event.get("event") == "action_effect" and event.get("country") == tag
+                                    and event.get("action") == action and "navy_setting_before" in event), None)
+                    result["effect_observed_after_clock"] = opening is not None and self.effect(
+                        action, observed, after_clock=True, before=opening)
                 if action['kind']==sea_air.TRANSFER:
                     result.update(arrival_status=sea_air.transfer.status(action,observed),arrival_verified=sea_air.transfer.status(action,observed)=='arrived')
+                if action['kind']==sea_air.transfer_cancel.KIND:
+                    fields={key:action[key] for key in sea_air.transfer_cancel.FIELDS}
+                    saved=sea_air.transfer_cancel.saved_checks(fields,terminal_parsed,observed,after_clock=True)
+                    result.update(transfer_cancellation_status=saved['stage'] if saved['verified'] else sea_air.transfer_cancel.UNOBSERVED,
+                                  cancelled_at_source=saved['cancelled_at_source'],transfer_cancellation_terminal_save=saved)
+                    result['effect_observed_after_clock'] = result['effect_observed_after_clock'] and saved['verified']
                 if action['kind'] in template_edit.FIELDS:
                     result.update(updated_template_handle=action['template_handle'],created_template_handle=None,
                         effect_observed_after_clock=self.effect(action,observed,after_clock=True),
@@ -1795,7 +1926,7 @@ class NativeTurn:
                     prior=[e for e in self.events if e.get('event')=='action_effect'and e.get('country')==tag and e.get('action')==action and e.get('effect_verified')]
                     identities=prior[0].get('created_order_ids')if len(prior)==1 else None
                     result.update(created_order_ids=identities,effect_observed_after_clock=self.effect(action,observed,after_clock=True,created_handle=identities))
-                if action['kind']==army_ef.lifecycle.CREATE:
+                if action['kind'] in {army_ef.lifecycle.CREATE, army_ef.paradrop.CREATE, army_ef.amphibious.CREATE} | army_ef.fallback.CREATING:
                     prior=[e for e in self.events if e.get('event')=='action_effect'and e.get('country')==tag and e.get('action')==action and e.get('effect_verified')]
                     ident=prior[0].get('created_order_id')if len(prior)==1 else None
                     result.update(created_order_id=ident,effect_observed_after_clock=self.effect(action,observed,after_clock=True,created_handle=ident))
@@ -1811,6 +1942,17 @@ class NativeTurn:
                     prior = [e for e in self.events if e.get('event') == 'action_effect' and e.get('country') == tag and e.get('action') == action and e.get('effect_verified')]
                     handle = prior[0].get('created_line_handle') if len(prior) == 1 else None
                     result.update(created_line_handle=handle, effect_observed_after_clock=self.effect(action, observed, after_clock=True, created_handle=handle))
+                if action['kind']==STRATEGIC_KIND:
+                    opening=next((e['strategic_before'] for e in self.events if e.get('event')=='action_effect'
+                                  and e.get('country')==tag and e.get('action')==action),None)
+                    result.update(effect_observed_after_clock=opening is not None and self.effect(action,observed,after_clock=True,before=opening),
+                                  strategic_redeployment=observed['strategic_redeployment'],
+                                  arrival_status=arrival_status(action,observed))
+                if action["kind"] == "division.transport" and (self.main_status or {}).get("build") == "6aec984b_35ea878":
+                    opening = next((e.get("transport_before") for e in self.events if e.get("event") == "action_effect"
+                                    and e.get("country") == tag and e.get("action") == action), None)
+                    result["effect_observed_after_clock"] = (opening is not None and
+                        self.effect(action, observed, after_clock=True, before=opening))
                 if action["kind"] in MOVEMENT_KINDS:
                     result["arrival_observed_during_clock"] = action["id"] in self.first_arrivals
                     result["first_arrival"] = self.first_arrivals.get(action["id"])

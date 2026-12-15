@@ -510,6 +510,10 @@ def native_proposal_targets(observed, *, row_limit=32):
                 notice = ('Only currently legal blank folder or track slots. Exact price and experience pool come from the original engine.'
                           if domain_name == 'doctrine_actions'
                           else 'Queue and built level are different. Enqueue adds one level; stock Can decides the selected target.')
+                if domain_name=='air_transfer_cancel':
+                    notice='只取消已经在途、未附属陆军的本国联队。处理中保持原目标；仅 cancelled_at_source 表示联队已留在原机场。'
+                if domain_name=='air_army_attachment':
+                    notice='选本国已落地的联队和本国普通军。附属和解除只确认双向关系，不表示转场、出击或已支援。'
                 targets[domain_name]={'queries':list(rows),
                     'collections':{key:{'total':len(value),'preview':value[:row_limit]} for key,value in rows.items()},
                     'enabled_actions':[kind for kind in d['features'] if sea_air.ready(block['capabilities'],kind)],
@@ -520,6 +524,21 @@ def native_proposal_targets(observed, *, row_limit=32):
                 'enabled_actions':[kind for kind in d['features']if sea_air.ready(block['capabilities'],kind)],
                 'notice':('Own controlled active-hub setting only; full node_key and target 0/1/2. Setting/effective readback is not actual supply gain; vehicle costs unknown.'if domain_name=='supply_motorization'else'Fleet home setting only, not relocation; ports are known controlled structures, normal per-fleet gate runs at proposal. Cache -1 means invalidated, not actual range; costs unknown.'if domain_name=='navy_home'else'Policies and own same-pool split/consolidation only; queue is not arrival/support. Lifecycle inventory evidence stays private.')}
             if domain_name=='navy_home':targets[domain_name]['ports']={'total':len(block.get('ports',[])),'preview':copy.deepcopy(block.get('ports',[])[:row_limit]),'discovery':copy.deepcopy(block.get('port_discovery'))}
+            if domain_name == 'air_operations':
+                air=targets[domain_name]
+                air['proposal_fields']={kind:sorted(sea_air.PROPOSALS[kind]) for kind in air['enabled_actions']}
+                air['notice']='时段 0 白天、1 夜间、2 昼夜；强度 0 不撤退、1 正常作战、2 低强度。只改联队当前设置，不代表已完成作战。'
+            if domain_name == 'air_reinforcement':
+                wings = targets[domain_name]
+                wings['queries'] = ['native_air_reinforcement']
+                wings['proposal_fields'] = {kind: sorted(sea_air.PROPOSALS[kind]) for kind in wings['enabled_actions']}
+                wings['notice'] = '改本国联队的补充顺序或可接受的机型；从候选选不同设置，每批只提一项。确认配置，不等于飞机已经补入。'
+            if domain_name == 'air_lifecycle':
+                lifecycle=targets[domain_name]
+                lifecycle['proposal_fields']={kind:sorted(sea_air.PROPOSALS[kind]) for kind in lifecycle['enabled_actions']}
+                if 'deployment' in block:
+                    lifecycle['queries']=['native_air_lifecycle','native_air_deployment_bases','native_air_deployment_aircraft']
+                    lifecycle['notice']='在本国机场从库存新建联队。所选库存机型用于确定原版部署类别；实际补入机型及数量由原版分配。解散地面联队时核对飞机返库。'
             if domain_name in ('air_transfer','navy_home','supply_motorization'):
                 targets[domain_name]['proposal_fields']={kind:sorted(sea_air.PROPOSALS[kind]) for kind in d['features']}
             if domain_name=='army_exercise':
@@ -534,8 +553,18 @@ def native_proposal_targets(observed, *, row_limit=32):
     for name,d in army_ef.DOMAINS.items():
         if d['block']in observed:
             rows=army_ef.collections(d,observed[d['block']],tag,date_raw)
-            targets['army_'+name]={'collections':{k:{'total':len(v),'preview':v[:row_limit]}for k,v in rows.items()},'enabled_actions':list(d['module'].PROPOSALS)if d['module'].ready(observed[d['block']]['capabilities'])else []}
-            if name=='plan_chain_assignment':targets['army_'+name]['proposal_fields']={kind:sorted(fields) for kind,fields in d['module'].PROPOSALS.items()}
+            targets['army_'+name]={'collections':{k:{'total':len(v),'preview':v[:row_limit]}for k,v in rows.items()},'enabled_actions':[kind for kind in d['module'].PROPOSALS if army_ef.ready(observed[d['block']]['capabilities'],kind)]}
+            if name in ('plan_chain_assignment', 'paradrop', 'template_assignment', 'amphibious', 'fallback', 'ability'):targets['army_'+name]['proposal_fields']={kind:sorted(d['module'].PROPOSALS[kind]) for kind in targets['army_'+name]['enabled_actions']}
+            if name == 'template_assignment':
+                targets['army_template_assignment']['notice'] = '从本国师和已有模板目录选单位及一个新模板。只更换现役师所用编制，不编辑模板；装备与人力仍由原版补充。'
+            if name == 'ability':
+                targets['army_ability']['notice'] = '选择已有将领的本国普通军。提出能力后由原版核费用和可用性；已生效可查精确将领和剩余小时。'
+            if name == 'fallback':
+                targets['army_fallback']['notice'] = '后撤线按地图相邻的本国控制陆地省份顺序绘制，也可不分配部队。取消用整条线的根 ID；原版替换要求明确列出整支军队的全部旧后撤线，不会清除其他类别计划。下达后撤线不代表部队已抵达。'
+            if name == 'amphibious':
+                targets['army_amphibious']['notice'] = '从原版目录选出发港和本军师。新计划确认 ID 后，再添加或移除具体落点；启停只改计划状态。若提供 native_amphibious_readiness，以原版准备时数、预留运输船、到港及海区判定区分待命和可出航。'
+            if name == 'paradrop':
+                targets['army_paradrop']['notice'] = '从本国候选选择军队、伞兵和起飞机场。新计划确认 ID 后，另提目标或取消。只在启用动作列表提供时用执行开关；设置计划或启动开关都不等于起飞或落地。'
     # Discover targets without copying complete private ledgers into the prompt.
     # These are schema hints, not prebuilt executable candidates.
     import native_division_template_in_use_actions as in_use
@@ -1396,6 +1425,20 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                 if show_config.get('native_province_construction') is True:payload['task']+=' 查 native_province_construction_types 和 native_province_construction_queue；提议 construction.province.enqueue {province_id,building_type_id} 加一级、construction.province.reduce {line_handle,amount} 减少但保留、construction.province.cancel {line_handle} 删除整行。同一冻结队列只做一项；原版资格在提交前核对，入队不等于建成。'
                 if show_config.get('native_logistics_construction')is True:payload['task']+=' 可查native_logistics_ports、native_logistics_queue、native_logistics_railways。提议logistics.port.upgrade {province_id,building_type_id}或logistics.port.cancel {line_handle}，logistics.railway.upgrade {province_a,province_b}仅真实既有本国铁路边+1，logistics.railway.cancel {line_handle}只取消真实单级队列。日期、完整队列守卫与等级由软件绑定；铁路mode0正常插队，费用/进度未知不编造，排队不等于建成。'
                 if show_config.get('native_division_templates')is True:payload['task']+=' 可查native_division_templates和division_templates，只提议division_template.duplicate/delete {template_handle}；Duplicate由正常引擎按需报价并用默认中文名，Delete只按正常资格删unused模板。未知XP费用不是0；原模板、全部单位链接/库存/人力/征募及精确XP须同日保存核对，不重发未知结果。'
+                if show_config.get('native_division_template_assignment') is True:
+                    payload['task'] += ' 查 native_division_assignment_units 和 native_division_assignment_templates，提议 division.template.assign {unit_handles,template_handle}；现役师改用本国已有模板，不承诺补满装备或人员。'
+                if show_config.get('native_air_merge_experience') is True:
+                    payload['task'] += ' 不同经验仅可整并两支同机场、同装备库的普通联队；查 native_air_lifecycle 的 stock_merge。wing_handles 第一支是保留联队，两队总数不能超过它的原版 capacity。'
+                if show_config.get('native_army_command_ability') is True:
+                    payload['task'] += ' 查 native_army_command_ability_armies 和 native_army_command_ability_catalog，提议 army.command_ability.activate {group_handle,ability}；原版会先报价。'
+                if show_config.get('native_army_fallback') is True:
+                    payload['task'] += ' 查 native_fallback_candidates / native_fallback_plans；可提议 army.plan.fallback.create、replace_group 或 delete。绘制按本国控制陆地地图相邻省份顺序给出 province_ids，空 unit_handles 表示只画线。'
+                if show_config.get('native_army_amphibious') is True:
+                    payload['task'] += ' 查 native_amphibious_candidates / native_amphibious_plans / native_amphibious_targets 后提议 army.plan.amphibious.create、source.set、target.add、target.remove、execution.set 或 delete；按启用动作的字段选一项。执行开关不代表出航或登陆。'
+                if show_config.get('native_army_amphibious_readiness') is True:
+                    payload['task'] += ' 查 native_amphibious_readiness 了解已准备/所需时数、运输船预留、部队到港和原版海区门。出航和登陆由真实运输对象及同师位置证明。'
+                if show_config.get('native_army_paradrop') is True:
+                    payload['task'] += ' 查 native_paradrop_candidates 和 native_paradrop_plans。可提议 army.plan.paradrop.create {group_handle,source_province_id,unit_handles}、army.plan.paradrop.target.set {group_handle,order_id,target_province_id}（0 清目标）或 army.plan.paradrop.delete {group_handle,order_id}。若启用动作列出 army.plan.paradrop.execution.set，可用 {group_handle,order_id,enabled} 开关原版执行；开关不证明起飞。没有机场时查 native_paradrop_readiness。'
                 if show_config.get('native_army_plan_lifecycle')is True:payload['task']+=' 可提议army.plan.front.create {group_handle,front_handle,section_id}，仅普通顶层army无旧plan、全成员、正常同战区front整section；army.plan.front.delete {group_handle,order_id}仅单个停止type2叶front，须全成员绑定。查native_army_fronts/native_army_plan_lifecycle。独立读回定位新ID，队列回执effect=false不重发，未含进攻线或推进。'
                 if show_config.get('native_army_plan_management')is True:payload['task']+=' 可提议army.plan.assignment.set {group_handle,root_order_id,unit_handles:[本army成员handle],assigned:bool}：仅唯一停止leaf front，false撤分配、true正常分配回；army.plan.graph.execution.set {group_handle,root_order_id,enabled:bool}正常执行/停止sole front或source+offensive子图。查询native_army_plan_management/native_army_plan_management_targets；结构候选不代表已通过正常Ctor/Can。首次enable保留原Post的activation date，Stop不回滚，不代表部队推进。'
                 if show_config.get('native_army_offensive')is True:payload['task']+=' 可提议army.plan.offensive.create {group_handle,parent_order_id,province_ids:[一个合格ID]}，仅普通顶层army唯一停止front全成员且无旧child，目标从native_army_offensive_targets读取；army.plan.offensive.delete {group_handle,parent_order_id,auxiliary_order_id}正常删除同新aux/arrow/endpoint子图，保留source front。查native_army_offensive。三新ID依独立图定位并跟踪，队列回执effect=false不重发，不代表单位推进。'
@@ -1418,7 +1461,9 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                 if show_config.get('native_advisors') is True:
                     payload['task'] += ' 可提议advisor.change {role,old,new}，仅当前冻结采集的runtime角色；移除new="-"，新增old="-"，替换给两人ID。查native_advisor_candidates/native_advisor_roles。软件取原生完整PP/CP生命周期报价并冻结守卫，不提交费用字段；脚本或资源相关/动态traits未支持时拒绝。'
                 if any(show_config.get(sea_air.DOMAINS[name]['flag']) is True for name in ('air_operations','air_lifecycle','navy_operations')):
-                    payload['task']+=' 可提议air.period.set {wing_handle,period:0白天/1夜间/2昼夜}；navy.reinforcement.set {task_force_handle,enabled:true/false}；navy.repair.mode {task_force_handle,mode:0不修/1低/2中/3高}；navy.repair.split {task_force_handle,enabled:true/false}；air.wing.split {wing_handle}均分或air.wings.consolidate {wing_handles}同池同经验合并。只用已启用native_air_operations/native_air_lifecycle/native_navy_operations查询句柄；不是到达/支援/已修好证明。'
+                    payload['task']+=' 可提议air.period.set {wing_handle,period:0白天/1夜间/2昼夜}；navy.reinforcement.set {task_force_handle,enabled:true/false}；navy.repair.mode {task_force_handle,mode:0不修/1低/2中/3高}；navy.repair.split {task_force_handle,enabled:true/false}；air.wing.split {wing_handle}均分或air.wings.consolidate {wing_handles}同库联队合并。只用已启用native_air_operations/native_air_lifecycle/native_navy_operations查询句柄；不是到达/支援/已修好证明。'
+                if show_config.get('native_air_reinforcement') is True:
+                    payload['task'] += ' 查询 native_air_reinforcement 后，可提议 air.reinforcement.priority.set {wing_handle,priority} 或 air.reinforcement.preference.set {wing_handle,preference}；按对应 options 选一个新值，空军动作单独冻结。不代表已经补入飞机。'
                 if show_config.get('native_supply_motorization')is True:payload['task']+=' 可提议supply.motorization.set {node_key,target}：从native_supply_motorization查询完整二元node_key，target仅0/1/2；软件绑定日期、played、本国活动hub与当前值。只设置本国节点机动化，不代表实际供给改善，cost和全国卡车需求分别查询，不编造缺项为0。'
                 if show_config.get('native_supply_allies') is True:payload['task']+=' 可提议 supply.allies.set {node_key,enabled}，从 native_supply_allies 查询本国补给中心／港口完整键。只改盟友供给许可，不代表实际供给已经改变。'
                 if show_config.get('native_supply_transport_priority') is True:payload['task']+=' 可提议 supply.transport.priority.set {priority}：0 低、1 中、2 高。查 native_supply_transport_priority 查看本国卡车补充优先级；它不是铁路或节点火车优先级。'
@@ -1473,7 +1518,9 @@ def call_country(directory, config, observed, phase, public, private=None, publi
             payload['task'] += ' 组织度、strength_raw与supply_ratio_raw均为存档原始量；只能说“原始值5.3”等，不得改写成5.3%或低于10%，未给出归一化上限时不造百分比。'
             if phase == 'decision':
                 payload['task'] += ' 同一师、联队或特遣队本轮只选一条候选命令；查看order_context的影响范围，地区分配不自动开启任务。'
-                payload['task'] += ' army.redeploy是一条包含明确名单的高层命令；整项复制，不拆成多条顶层动作，也不要给组内成员再选单师命令。'
+                payload['task'] += ' army.redeploy是一条包含明确名单的普通移动命令；整项复制，不拆成多条顶层动作，也不要给组内成员再选单师命令。'
+                if observed.get('army',{}).get('native_order_capabilities',{}).get('strategic_full_route_guard') is True:
+                    payload['task'] += ' 战略调动用 division.strategic_redeploy {unit_id,target}；原版 Can 判断本国路线，观察战略模式、路线和真正抵达。'
         from battle_review_brief import KEY as battle_review_key, TASK as battle_task, ACTION_TASK, enabled as battle_enabled, project as battle_project
         if battle_enabled(show_config or {}, phase, private_review):
             battle_policy = {"private": private_review, "intent": payload.get("own_pre_diplomacy_intent"),

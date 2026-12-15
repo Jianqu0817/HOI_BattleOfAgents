@@ -20,22 +20,26 @@
 #include <unordered_map>
 #define IRON_BRIDGE_EXPORTS
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "utf8_valid.hpp"
 #ifdef IRON_HAS_NATIVE_MOVE
 #include "command_move.hpp"
 #endif
 
 namespace {
-constexpr char game_hash[] = "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037";
+const iron::game_build::Profile* active_build{};
 constexpr std::uintptr_t tick_rva = 0xBDB570;
 constexpr unsigned char tick_signature[] = {0x48,0x89,0x5c,0x24,0x10,0x55,0x56,0x57,0x41,0x56,0x41,0x57,0x48,0x81,0xec,0x20,0x01,0x00,0x00,0x44,0x0f,0xb6,0xf2,0x48,0x8b,0xd9};
 using Tick = void(__fastcall*)(void*, char);
 Tick original_tick{};
+// The 1.19.5 gameplay scene runs CGameIdler::Idle(bool), vtable slot 4.
+constexpr std::uintptr_t gameplay_idle_rva = 0xe41670, application_rva = 0x3500298;
+constexpr std::uintptr_t gameplay_type = 0x29e58d8, application_type = 0x2796308;
+constexpr unsigned char gameplay_idle_signature[] = {0x48,0x8b,0xc4,0x88,0x50,0x10,0x55,0x53,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0x68,0x98,0x48,0x81,0xec,0x28,0x01,0x00,0x00,0x0f,0x29,0x70,0xa8,0x0f,0x29,0x78,0x98,0x0f,0xb6,0xda};
 #ifdef IRON_FRONTEND_PUMP
 // The ordinary frontend CGameIdler virtual Idle(bool) is a separate main-thread
 // animation/menu pump; the game-window tick does not execute in the main menu.
-constexpr std::uintptr_t frontend_tick_rva=0xb8e980, application_rva=0x3500298,
-    application_vtable_rva=0x2796308, frontend_idler_vtable_rva=0x29c6d60;
+constexpr std::uintptr_t frontend_tick_rva = 0xb8e980, frontend_type = 0x29c6d60;
 constexpr unsigned char frontend_signature[] = {0x48,0x8b,0xc4,0x48,0x89,0x58,0x08,0x55,0x56,0x57,0x41,0x54,0x41,
     0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0xa8,0xf8,0xfe,0xff,0xff,0x48};
 Tick original_frontend_tick{};
@@ -77,8 +81,8 @@ std::string reply(std::string_view id, bool ok, std::string_view kind, std::stri
 std::string dispatch(const Job& job, [[maybe_unused]] bool frontend) {
     if (job.op == "main_status") {
         std::ostringstream base; base << "0x" << std::hex << image;
-        auto result = "{\"build\":" + quote(test_host ? "synthetic" : "6ae9f874_35ea878") + ",\"sha256\":" +
-            quote(test_host ? "synthetic" : game_hash) + ",\"image_base\":" + quote(base.str()) +
+        auto result = "{\"build\":" + quote(test_host ? "synthetic" : active_build->id) + ",\"sha256\":" +
+            quote(test_host ? "synthetic" : active_build->sha256) + ",\"image_base\":" + quote(base.str()) +
             ",\"synthetic\":" + (test_host ? "true" : "false");
 #ifdef IRON_FRONTEND_PUMP
         result += ",\"dispatch_source\":" + quote(frontend ? "frontend" : "gameplay");
@@ -126,26 +130,27 @@ void dispatch_on_main_thread(bool frontend) {
     { std::lock_guard lock(job->mutex); job->response = std::move(response); job->state = Job::complete; }
     job->done.notify_one();
 }
-void __fastcall tick_hook(void* window, char force) {
-    original_tick(window, force);
-    dispatch_on_main_thread(false);
-}
-#ifdef IRON_FRONTEND_PUMP
-void __fastcall frontend_tick_hook(void* idler, char force) {
-    original_frontend_tick(idler, force);
-    // A frame can switch scenes. Do not consult or use an idler that was retired.
-    // CGameApplication owns the active idler at +0x38. The gameplay-only
-    // idler singleton is null in a real main menu, even with a preview world.
+bool active_idler(void* idler, std::uintptr_t type) {
+    // A frame can switch scenes. Do not use an idler retired by the original tick.
     auto read_pointer = [](std::uintptr_t address) {
         std::uintptr_t value{}; SIZE_T n{};
         return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address),
                                  &value, sizeof(value), &n) && n == sizeof(value) ? value : 0;
     };
     const auto app = read_pointer(image + application_rva);
-    if (app && read_pointer(app) == image + application_vtable_rva &&
-        read_pointer(app + 0x38) == reinterpret_cast<std::uintptr_t>(idler) &&
-        read_pointer(reinterpret_cast<std::uintptr_t>(idler)) == image + frontend_idler_vtable_rva)
-        dispatch_on_main_thread(true);
+    return app && read_pointer(app) == image + application_type &&
+           read_pointer(app + 0x38) == reinterpret_cast<std::uintptr_t>(idler) &&
+           read_pointer(reinterpret_cast<std::uintptr_t>(idler)) == image + type;
+}
+void __fastcall tick_hook(void* window_or_idler, char force) {
+    original_tick(window_or_idler, force);
+    if (active_build != &iron::game_build::v1_19_5_0 || active_idler(window_or_idler, gameplay_type))
+        dispatch_on_main_thread(false);
+}
+#ifdef IRON_FRONTEND_PUMP
+void __fastcall frontend_tick_hook(void* idler, char force) {
+    original_frontend_tick(idler, force);
+    if (active_idler(idler, frontend_type)) dispatch_on_main_thread(true);
 }
 #endif
 std::string hash_file(const wchar_t* path) {
@@ -201,9 +206,19 @@ DWORD WINAPI worker(void*) {
     if (test_host) target = reinterpret_cast<void*>(GetProcAddress(module, "IronBridgeTestTick"));
     else {
         wchar_t path[32768]{};
-        if (!GetModuleFileNameW(nullptr, path, 32768) || hash_file(path) != game_hash) return 11;
-        target = reinterpret_cast<void*>(image + tick_rva);
-        if (memcmp(target, tick_signature, sizeof(tick_signature))) return 12;
+        if (!GetModuleFileNameW(nullptr, path, 32768)) return 11;
+        active_build = iron::game_build::identify(hash_file(path));
+        if (!active_build) return 11;
+        if (active_build == &iron::game_build::v1_19_5_0) {
+            target = reinterpret_cast<void*>(image + gameplay_idle_rva);
+            std::uintptr_t idle{};
+            memcpy(&idle, reinterpret_cast<const void*>(image + gameplay_type + 4 * sizeof(void*)), sizeof(idle));
+            if (idle != reinterpret_cast<std::uintptr_t>(target) ||
+                memcmp(target, gameplay_idle_signature, sizeof(gameplay_idle_signature))) return 12;
+        } else {
+            target = reinterpret_cast<void*>(image + tick_rva);
+            if (memcmp(target, tick_signature, sizeof(tick_signature))) return 12;
+        }
     }
     if (!target || MH_Initialize() != MH_OK || MH_CreateHook(target, reinterpret_cast<void*>(&tick_hook), reinterpret_cast<void**>(&original_tick)) != MH_OK) return 13;
 #ifdef IRON_FRONTEND_PUMP

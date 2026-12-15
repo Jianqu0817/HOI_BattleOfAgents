@@ -106,6 +106,13 @@ class RegisteredArmyTests(unittest.TestCase):
         args={'expected_date':game.date,**copy.deepcopy(before),'source_army_handle':'0x100000035','unit_ids':[7]}
         op,text=org.payload('AUS',org.DETACH,args);game.call(op,text,request_id='fake')
         after=org.state(game.block()['state'],'AUS');self.assertTrue(org.effect(org.DETACH,args,after,before=before))
+        unrelated=game.members.pop(2);game.refresh()
+        clocked=org.state(game.block()['state'],'AUS')
+        self.assertFalse(org.effect(org.DETACH,args,clocked,before=before))
+        self.assertTrue(org.effect(org.DETACH,args,clocked,before=before,after_clock=True))
+        next(unit for unit in clocked['membership']['units'] if unit['unit_id']==7)['army_handle']='0x100000035'
+        self.assertFalse(org.effect(org.DETACH,args,clocked,before=before,after_clock=True))
+        game.members.append(unrelated);game.refresh()
         after['membership']['units'][2]['army_handle']=None;self.assertFalse(org.effect(org.DETACH,args,after,before=before))
         args={'expected_date':game.date,**copy.deepcopy(after),'source_army_handle':'0x100000035'}
         # Use a valid fresh source for whole-group delete.

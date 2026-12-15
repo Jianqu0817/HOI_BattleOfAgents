@@ -1,4 +1,4 @@
-// Experimental army-chief appointment through the normal character command.
+// Formal v9 advisor change through the normal character commands.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <cstdint>
@@ -16,6 +16,7 @@ extern void* IronAdvisorsFunction(std::uintptr_t);
 #else
 #include <windows.h>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 #endif
 
@@ -172,7 +173,16 @@ std::string command(std::string_view payload){
 
 #ifndef IRON_ADVISORS_HOST
 const char* __cdecl callback(U base,const char*payload){static thread_local std::string result;result=base==image?command(payload):error("image mismatch");return result.c_str();}
-DWORD WINAPI initialize(void*){image=reinterpret_cast<U>(GetModuleHandleW(nullptr));auto bridge=GetModuleHandleW(L"iron_bridge.dll");auto add=bridge?reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge,"IronRegisterOperation")):nullptr;if(!add)return 11;wchar_t path[32768]{};if(!GetModuleFileNameW(nullptr,path,32768)||iron::sidecar::hash_file(path)!="bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037")return 12;
+DWORD WINAPI initialize(void*) {
+ image = reinterpret_cast<U>(GetModuleHandleW(nullptr));
+ const auto bridge = GetModuleHandleW(L"iron_bridge.dll");
+ const auto add = bridge ? reinterpret_cast<IronRegisterOperationFn>(
+     GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
+ if (!add) return 11;
+ wchar_t path[32768]{};
+ if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+ const auto build = iron::game_build::identify(iron::sidecar::hash_file(path));
+ if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
  if(!iron::sidecar::pin(image,0x1168ae0,"40534883ec50488bd9488d4c2430e8dd"))return 13;
  if(!iron::sidecar::pin(image,0x2284870,"4883ec288b013d681200007624488b05"))return 13;
  if(!iron::sidecar::pin(image,0x1023c90,"40534883ec6048837a180f488bd9488b"))return 13;
@@ -220,6 +230,29 @@ DWORD WINAPI initialize(void*){image=reinterpret_cast<U>(GetModuleHandleW(nullpt
  if(!iron::sidecar::pin(image,0x7657a2,"498d4f40e865bce2ff90498d9f980000"))return 13;
  if(!iron::sidecar::pin(image,0x7657ac,"498d9f9800000048895c2470488d4b10"))return 13;
  if(!iron::sidecar::pin(image,0x59ce40,"40534883ec20488bd9e8a228b8ff488d"))return 13;
+ if (build == &iron::game_build::v1_19_5_0) {
+     // Ordinary Add/Remove/Replace use separate command classes. Confirm each
+     // destructor, CanExecute and Execute slot in the installed profile.
+     constexpr U command_tables[][4] = {
+         {0x2a11a88, 0x11d2f00, 0x11ecc20, 0x11da7f0},
+         {0x2a11c08, 0x11d3770, 0x11f1440, 0x11e2780},
+         {0x2a11e48, 0x11d3880, 0x11f1910, 0x11e36d0},
+     };
+     using iron::sidecar::pin;
+     if (!pin(image, 0x11da7f0, "40555356574154415541564157488d6c24e14881ec880000")
+             || !pin(image, 0x11e2780, "48895c24104889742418574883ec20488bf14883c1288339")
+             || !pin(image, 0x11e36d0, "48895c241848896c242056574154415641574883ec2033f6"))
+         return 14;
+     constexpr unsigned slots[] = {0, 9, 10};
+     for (const auto& command : command_tables) {
+         for (unsigned i = 0; i < std::size(slots); ++i) {
+             U method{};
+             if (!read(image + command[0] + slots[i] * sizeof(U), method)
+                     || method != image + command[i + 1])
+                 return 14;
+         }
+     }
+ }
  return add(operation,callback);
 }
 #endif

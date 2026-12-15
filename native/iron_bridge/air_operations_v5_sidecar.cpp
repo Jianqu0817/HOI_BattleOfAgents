@@ -10,10 +10,11 @@
 #include <sstream>
 #include <vector>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 
 namespace {
-constexpr char game_hash[] = "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037";
+bool intensity_profile{};
 std::uintptr_t registered_image{};
 template<class T> bool read(std::uintptr_t p, T& value) {
     SIZE_T got{};
@@ -97,7 +98,7 @@ std::string base_diagnostic(std::uintptr_t image,const Country& owner) {
     }out<<"]}";return out.str();
 }
 std::string operation(std::uintptr_t image,std::string_view payload) {
-    auto a=words(payload);if(a.size()==1&&a[0]=="status")return "{\"ok\":true,\"operation\":\"native_air_operations_v5\",\"ready\":true,\"abi_ready\":true,\"live_validated\":true,\"experimental\":false,\"normal_command_queue\":true,\"air_period_set\":true,\"air_intensity_set\":false,\"air_base_transfer\":false}";if(a.size()<2)return error("expected list, bases, build_daynight, post_daynight, build_intensity, post_intensity, build_transfer or post_transfer");
+    auto a=words(payload);if(a.size()==1&&a[0]=="status")return std::string("{\"ok\":true,\"operation\":\"native_air_operations_v5\",\"ready\":true,\"abi_ready\":true,\"live_validated\":true,\"experimental\":false,\"normal_command_queue\":true,\"air_period_set\":true,\"air_intensity_set\":") + (intensity_profile ? "true" : "false") + ",\"air_base_transfer\":false}";if(a.size()<2)return error("expected list, bases, build_daynight, post_daynight, build_intensity, post_intensity, build_transfer or post_transfer");
     Country owner;if(!country(image,a[1],owner))return error("country resolver failed");
     if(a[0]=="bases_diag") {if(a.size()!=2)return error("bases_diag takes only country");return base_diagnostic(image,owner);}
     if(a[0]=="bases") {if(a.size()!=2)return error("bases takes only country");std::vector<Base> rows;if(!bases(image,owner,rows))return error("ground air base catalog validation failed");std::ostringstream out;out<<"{\"ok\":true,\"bases\":[";for(std::size_t i=0;i<rows.size();++i){if(i)out<<',';out<<"{\"handle\":\"0x"<<std::hex<<rows[i].handle<<std::dec<<"\",\"state_id\":"<<rows[i].region<<",\"kind\":\"ground\"}";}out<<"]}";return out.str();}
@@ -134,7 +135,43 @@ std::string operation(std::uintptr_t image,std::string_view payload) {
     if(transfer)out<<",\"target_base_handle\":\"0x"<<std::hex<<target_base<<std::dec<<'\"';else out<<",\"target\":"<<target;out<<'}';return out.str();
 }
 const char* __cdecl callback(std::uintptr_t image,const char* payload) {static thread_local std::string result;result=image==registered_image?operation(image,payload):error("image base mismatch");return result.c_str();}
-DWORD WINAPI initialize(void*) {registered_image=reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));auto bridge=GetModuleHandleW(L"iron_bridge.dll");auto add=bridge?reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge,"IronRegisterOperation")):nullptr;if(!add)return 11;wchar_t path[32768]{};if(!GetModuleFileNameW(nullptr,path,32768)||iron::sidecar::hash_file(path)!=game_hash)return 12;return add("native_air_operations_v5",callback);}
+bool air_abi_matches(std::uintptr_t image) {
+    using iron::sidecar::pin;
+    constexpr std::uintptr_t can_slot = 9 * sizeof(std::uintptr_t);
+    return pin(image, 0x1168ae0, "40534883ec50488bd9488d4c2430e8dd6efbfe90488d4c24")
+        && pin(image, 0xc07690, "48895c2410574883ec30803d707fa80200488bd90f84dd00")
+        && pin(image, 0xb8e400, "488b8930050000488b0148ffa0880000")
+        && pin(image, 0x25a01dc, "40534883ec20488bd9eb0f488bcbe89dea040085c0741348")
+        && pin(image, 0x22c4250, "48895c2408555657488dac2470ffffff4881ec9001000048")
+        && pin(image, 0x19cccf0, "48895c241048894c24085556574883ec30410fb6e9498bf0")
+        && pin(image, 0x19d4cc0, "48895c24084889742410574883ec20488bf14883c128e835")
+        && pin(image, 0xe220c0, "40534883ec20488d05d3d39701488bd9488901f6c201740a")
+        && pin(image, 0x19cc880, "48895c241048894c2408574883ec20418bd8488bf9c64108")
+        && pin(image, 0x19cc7a0, "48895c241048894c2408574883ec20418bd8488bf9c64108")
+        && pin(image, 0x19d46d0, "4883ec284883c128e8338081ff84c00f95c04883c428c3cc")
+        && pin(image, 0xe220f0, "40534883ec20488d05a3d39701488bd9488901f6c201740a")
+        && typed(image, image + 0x2a96ca8, 0xe220c0)
+        && typed(image, image + 0x2a96ca8 + can_slot, 0x19d4cc0)
+        && typed(image, image + 0x2a97128, 0xe220f0)
+        && typed(image, image + 0x2a97128 + can_slot, 0x19d46d0)
+        && typed(image, image + 0x2a971e8, 0xe220f0)
+        && typed(image, image + 0x2a971e8 + can_slot, 0x19d46d0);
+}
+DWORD WINAPI initialize(void*) {
+    registered_image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const auto bridge = GetModuleHandleW(L"iron_bridge.dll");
+    const auto add = bridge ? reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
+    if (!add) return 11;
+    wchar_t path[32768]{};
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto build = iron::game_build::identify(iron::sidecar::hash_file(path));
+    if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
+    if (build == &iron::game_build::v1_19_5_0) {
+        if (!air_abi_matches(registered_image)) return 13;
+        intensity_profile = true;
+    }
+    return add("native_air_operations_v5", callback);
+}
 }
 #ifndef IRON_AIR_OPERATIONS_TEST_HOST
 BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID) {if(reason==DLL_PROCESS_ATTACH){DisableThreadLibraryCalls(module);auto thread=CreateThread(nullptr,0,initialize,nullptr,0,nullptr);if(!thread)return FALSE;CloseHandle(thread);}return TRUE;}

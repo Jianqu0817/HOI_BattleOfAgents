@@ -25,7 +25,8 @@ from model_trial import (decide, digest, own_history, NATIVE_BRIEF_V3, NATIVE_BR
                          NATIVE_BRIEF_V6)
 from native_capture import capture, static_context, read_world, read_campaign_world
 from native_game import NativeGame, DIPLOMATIC_RELATION_ACTIONS
-from native_air_navy_actions import FLAGS as REGISTERED_POLICY_FLAGS
+from native_air_navy_actions import FLAGS as REGISTERED_POLICY_FLAGS, MERGE_EXPERIENCE_FLAG
+from native_army_ef_actions import FLAGS as ARMY_PLAN_FLAGS
 from native_observation import build_observation, to_native_plan
 from native_turn import NativeTurn, MOVEMENT_KINDS, action_arrival
 from native_session import campaign_epoch_path, campaign_process_epochs
@@ -40,12 +41,10 @@ from native_campaign_ending import capitulation_capture_kwargs, validate_ending,
 
 NATIVE_REGISTERED_ACTION_FLAGS = (
     'native_army_reassignment', 'native_army_hierarchy', 'native_army_lifecycle',
-    'native_army_tree', 'native_army_commanders', 'native_army_tree_extension',
-    'native_army_plan_execution', 'native_army_plan_lifecycle', 'native_army_offensive',
-    'native_army_plan_management', 'native_army_plan_chain_assignment', 'native_recruitment',
+    'native_army_tree', *ARMY_PLAN_FLAGS, 'native_army_amphibious_readiness', 'native_recruitment',
     'native_logistics_construction', 'native_division_templates', 'native_division_template_edit',
     'native_division_template_in_use',
-    *REGISTERED_POLICY_FLAGS,
+    *REGISTERED_POLICY_FLAGS, MERGE_EXPERIENCE_FLAG,
 )
 NATIVE_DIPLOMACY_ACTION_FLAGS = ('native_diplomacy_send', 'native_diplomacy_reply', 'native_justification',
                                  *dict.fromkeys(domain.FLAG for domain in DIPLOMATIC_RELATION_ACTIONS.values()))
@@ -279,6 +278,11 @@ def adapt_actions(native, execution, requests):
                             "ended_at": effect["utc"],
                             "verification": {"verified": verified, "checks": {"native_effect_observed": verified},
                                              "observations": effect["observed"]}})
+            if action["type"] == "division.strategic_redeploy":
+                final=next(r for r in native["effects"] if (r["country"],r["action_id"])==(tag,action["id"]))
+                actions[-1].update(strategic_mode_verified=effect['observed'].get('strategic_redeployment') is True,
+                                   strategic_after_clock=final['strategic_redeployment'],
+                                   arrival_status=copy.deepcopy(final['arrival_status']))
             if action["type"] == "army.stop_selected":
                 from private_review_clock import attach_stop_evidence
                 final = next(r for r in native["effects"] if (r["country"], r["action_id"]) == (tag, action["id"]))
@@ -354,6 +358,12 @@ def adapt_actions(native, execution, requests):
                 entry.update(effect_scope='exact_own_single_state_area_defense_plan_and_members_not_troop_movement',
                     area_defense_effect=copy.deepcopy(source.get('verified_air_navy_target')))
             kind = entry['action']['type']
+            if kind in sea_air.ship_org.FIELDS and source.get('effect_verified') is True:
+                entry.update(effect_scope='exact_ships_reorganized_into_confirmed_task_force',
+                             navy_ship_organization=copy.deepcopy(source['verified_air_navy_target']))
+            if kind in sea_air.fleet_org.FIELDS and source.get('effect_verified') is True:
+                entry.update(effect_scope='own_task_forces_reorganized_with_their_existing_ships',
+                             navy_organization=copy.deepcopy(source['verified_air_navy_target']))
             if kind in sea_air.PROJECT_SETTINGS:
                 final = next((row for row in native.get('effects', [])
                               if (row['country'], row['action_id']) == (entry['country'], entry['action']['id'])), {})
@@ -414,6 +424,11 @@ def adapt_actions(native, execution, requests):
             if entry['action']['type']==sea_air.TRANSFER:
                 final=next(e for e in native['effects']if e['country']==entry['country']and e['action_id']==entry['action']['id'])
                 entry.update(effect_scope='ground_base_transfer_order',transfer_order_verified=source.get('effect_verified',False),arrival_status=final.get('arrival_status','unknown'),arrival_verified=final.get('arrival_verified',False))
+            if entry['action']['type']==sea_air.transfer_cancel.KIND:
+                end=next(e for e in native['effects'] if (e['country'],e['action_id'])==(entry['country'],entry['action']['id']))
+                entry.update(effect_scope='cancel_only_existing_ground_transfer',
+                             transfer_cancellation_status=end['transfer_cancellation_status'],
+                             cancelled_at_source=end['cancelled_at_source'])
     import native_division_template_actions as templates
     import native_recruitment_actions as recruitment
     import native_logistics_construction_actions as logistics
@@ -900,6 +915,8 @@ def run_campaign(name, config_path, pid, save_dir, *, resume=False, through_turn
         raise ValueError('native_construction_enqueue must be boolean')
     for flag in NATIVE_REGISTERED_ACTION_FLAGS:
         if type(config.get(flag,False)) is not bool: raise ValueError(flag+' must be boolean')
+    if config.get('native_army_amphibious_readiness') and not config.get('native_army_amphibious'):
+        raise ValueError('native_army_amphibious_readiness requires native_army_amphibious')
     if type(config.get('native_army_organization', False)) is not bool:
         raise ValueError('native_army_organization must be boolean')
     for flag in NATIVE_DIPLOMACY_ACTION_FLAGS:

@@ -125,15 +125,18 @@ def effect(kind, args, current, *, before=None, after_clock=False):
         if source is None: return False
         selected = args.get('unit_ids', [int(h,16) >> 32 for h in source['member_handles']]); target = None
     removed = set()
+    affected_groups = {target} if target is not None else set()
     for uid in selected:
         if uid not in units: return False
         unit = units[uid]; old = unit.get('army_handle'); handle = unit['unit_handle']
         if old is not None:
+            affected_groups.add(old)
             groups[old]['member_handles'].remove(handle)
             if not groups[old]['member_handles']: removed.add(old)
         unit['army_handle'] = target
         if target is not None: groups[target]['member_handles'].append(handle)
     if kind == DELETE: removed.add(args['source_army_handle'])
+    affected_groups.update(removed)
     for h in removed:
         groups.pop(h, None)
     for g in groups.values(): g['member_handles'].sort(key=lambda h: int(h,16))
@@ -143,12 +146,14 @@ def effect(kind, args, current, *, before=None, after_clock=False):
     expected['membership']['armies'] = [dict(g, member_count=len(groups[g['army_handle']]['member_handles']), member_handles=groups[g['army_handle']]['member_handles'])
         for g in expected['membership']['armies'] if g['army_handle'] in groups and groups[g['army_handle']]['member_handles']]
     if after_clock:
-        # Military location may change as time passes; retain exact identity, parent and theatre.
-        keys = ('unit_id', 'unit_handle', 'army_handle', 'theatre_handle')
-        return ({u['unit_id']: {k:u[k] for k in keys} for u in current['membership']['units']} ==
-                {u['unit_id']: {k:u[k] for k in keys} for u in expected['membership']['units']}
-                and current['hierarchy']['groups'] == expected['hierarchy']['groups']
-                and current['hierarchy']['theatres'] == expected['hierarchy']['theatres'])
+        # The same-hour check above the clock already covers the whole registered inventory.
+        # Simulation can remove an unrelated division; retain the selected units and touched groups.
+        current_units = {unit['unit_id']: unit for unit in current['membership']['units']}
+        current_groups = {group['army_handle']: group for group in current['hierarchy']['groups']}
+        unit_fields = ('unit_handle', 'army_handle', 'theatre_handle')
+        return (all(uid in current_units and all(current_units[uid][key] == units[uid][key] for key in unit_fields)
+                    for uid in selected)
+                and all(current_groups.get(handle) == groups.get(handle) for handle in affected_groups))
     return current == expected
 
 def collections(block, tag, date_raw):
