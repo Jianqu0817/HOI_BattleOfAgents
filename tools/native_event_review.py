@@ -1,4 +1,4 @@
-"""Explicit current-country registered event review; never advances the clock."""
+"""Explicit current-country event review; never advances the clock."""
 from __future__ import annotations
 import argparse
 import copy
@@ -28,8 +28,27 @@ def _write(path, value, *, exclusive=False):
         target.replace(path)
 
 
+def _is_record(row):
+    return (row.get("status") == "pending_record_without_registered_window"
+            and row.get("window_handle") is None)
+
+
 def _identity(row):
-    return {key: row.get(key) for key in IDENTITY}
+    identity = {key: row.get(key) for key in IDENTITY}
+    if _is_record(row):
+        identity.update(country=row.get("scope_country"), country_index=row.get("scope_country_index"),
+                        scope_handle=row.get("scope_handle"), record_date_raw=row.get("record_date_raw"))
+    return identity
+
+
+def _record_guards(row):
+    return {key: row[key] for key in ("scope_handle", "record_date_raw", "origin_country_index")}
+
+
+def _select(game, row, option, **kwargs):
+    if _is_record(row):
+        return events.select_no_window_choice(game, row, option, **kwargs)
+    return events.select_registered_choice(game, row, option, operation=OPERATION, **kwargs)
 
 
 def _success(receipt):
@@ -50,10 +69,11 @@ class EventReview:
     observe(country) must independently return {date_raw, played_index, pending,
     resolved_windows}; default observation uses read_pending on the settled clock.
     """
-    def __init__(self, game, *, observe=None, text_provider=None):
+    def __init__(self, game, *, observe=None, text_provider=None, record_scope=False):
         self.game = game
         self.observe = observe or self._observe
         self.text_provider = text_provider
+        self.record_scope = record_scope
 
     def _observe(self, country):
         token = "event-read-" + uuid.uuid4().hex
@@ -61,7 +81,8 @@ class EventReview:
         state = self.game.country_status(country, request_id=token + ".c")["state"]
         if state.get("paused") is not True or state.get("country_index") != state.get("played_index"):
             raise ValueError("review requires the paused, currently controlled country")
-        result = events.read_pending(self.game, main, {country: state})
+        result = events.read_pending(self.game, main, {country: state},
+                                     include_record_scope=self.record_scope, include_display_text=True)
         result["played_index"] = state["played_index"]
         return result
 
@@ -80,16 +101,29 @@ class EventReview:
         return result
 
     def _inspect(self, row, snapshot):
-        receipt = _success(events.inspect_registered_choices(self.game, row,
-            date_raw=snapshot["date_raw"], played_index=snapshot["played_index"], operation=OPERATION))
-        guards = {"date_raw": snapshot["date_raw"], "played_index": snapshot["played_index"],
-                  "pending_instance_id": row["pending_instance_id"], "event_handle": row["event_handle"],
-                  "native_event_key": row["native_key"], "scope_country_index": row["country_index"], "registered": True}
+        witness = dict(date_raw=snapshot["date_raw"], played_index=snapshot["played_index"])
+        guards = {**witness, "pending_instance_id": row["pending_instance_id"], "event_handle": row["event_handle"],
+                  "native_event_key": row["native_key"], "scope_country_index": _identity(row)["country_index"]}
+        record = _is_record(row)
+        if record:
+            if not self.record_scope:
+                raise ValueError("no-window event review requires explicit record scope")
+            receipt = _success(events.inspect_no_window_choices(self.game, row, **witness))
+            guards.update(_record_guards(row), operation="inspect_record", registered_window=False)
+        else:
+            receipt = _success(events.inspect_registered_choices(self.game, row, operation=OPERATION, **witness))
+            guards["registered"] = True
         if any(receipt.get(key) != value for key, value in guards.items()):
-            raise ValueError("inspect identity differs from fresh registered instance")
+            raise ValueError("inspect identity differs from fresh event instance")
         options = receipt.get("options")
         if not isinstance(options, list) or [(r["index"], r["native_key"]) for r in options] != [(r["index"], r["native_key"]) for r in row["options"]]:
             raise ValueError("inspect option list differs from captured native options")
+        if record:
+            options = [{**new, "mode_gate_present": captured["mode_gate_present"],
+                        "eligible": new.get("eligible") if (captured["mode_gate_present"] is False
+                            and new.get("eligibility_available") is True) else None}
+                       for new, captured in zip(options, row["options"])]
+            return {**receipt, "options": options}
         return receipt
 
     def query(self, country):
@@ -98,14 +132,41 @@ class EventReview:
                     "country": country, "date_raw": state["date_raw"], "played_index": state["played_index"],
                     "coverage": "partial_registered_current_country", "all_country_queues": False,
                     "deadline": "unknown", "events": [], "resolved_windows": []}
+        if self.record_scope:
+            snapshot["coverage"] = "partial_registered_and_qualified_country_records"
         for row in state["pending"]:
-            if row.get("country") != country or row.get("country_index") != state["played_index"] or not row.get("window_handle"):
+            identity = _identity(row)
+            if identity["country"] != country or identity["country_index"] != state["played_index"]:
+                continue
+            if not row.get("window_handle") and not (self.record_scope and _is_record(row)
+                    and row.get("scope_choice_available") is True and isinstance(row.get("options"), list)):
                 continue
             inspected = self._inspect(row, snapshot)
             item = copy.deepcopy(row)
+            item.update(country=identity["country"], country_index=identity["country_index"])
             item["options"] = inspected["options"]
             item["inspect"] = inspected
             item["text"] = self.text_provider(item) if self.text_provider else {"status": "unavailable", "deadline": "unknown"}
+            visible_text = {}
+            if (item.get("localized_text_available") is True
+                    and item.get("localization_source") == "native_visible_event_window"):
+                visible_text.update(title=item["title"], description=item["description"])
+            for option in row["options"]:
+                label = option.get("display_text")
+                key = option["native_key"]
+                if isinstance(label, str) and sum(o["native_key"] == key for o in row["options"]) == 1:
+                    visible_text[key] = label
+            if visible_text:
+                fields = dict(item["text"].get("fields", {}))
+                for name, text in visible_text.items():
+                    previous_key = fields.get(name, {}).get("key")
+                    fields[name] = {"text": text, "status": "native_visible_event_window"}
+                    if isinstance(previous_key, str):
+                        fields[name]["key"] = previous_key
+                item["text"] = {**item["text"], "status": "native_visible_event_window", "fields": fields}
+            if isinstance(item.get("deadline"), dict):
+                snapshot["deadline"] = "per_event"
+                item["text"] = {**item["text"], "deadline": copy.deepcopy(item["deadline"])}
             snapshot["events"].append(item)
         snapshot["resolved_windows"] = [copy.deepcopy(row) for row in state["resolved_windows"]
             if row.get("country") == country and row.get("country_index") == state["played_index"]
@@ -136,7 +197,8 @@ class EventReview:
         fresh = self._fresh(snapshot["country"], snapshot)
         matches = [r for r in fresh["pending"] if _identity(r) == _identity(row)]
         if len(matches) != 1:
-            raise ValueError("stale registered instance")
+            raise ValueError("stale event instance")
+        events.require_before_window_cutoff(matches[0], snapshot["date_raw"])
         inspect = self._inspect(matches[0], snapshot)
         if inspect["options"] != row["options"]:
             raise ValueError("stale option list; query again")
@@ -144,8 +206,18 @@ class EventReview:
                        "snapshot": {k: snapshot[k] for k in ("pid", "creation_time", "country", "date_raw", "played_index")},
                        "event": row, "option": option, "close": close, "mutations": {}}
         _write(journal, transaction, exclusive=True)
-        probe = events.probe_registered_choice(self.game, row, option, date_raw=snapshot["date_raw"],
-            played_index=snapshot["played_index"], request_id=request_id + ".probe", operation=OPERATION)
+        probe_args = dict(date_raw=snapshot["date_raw"], played_index=snapshot["played_index"],
+                          request_id=request_id + ".probe")
+        if _is_record(row):
+            probe = events.probe_no_window_choice(self.game, row, option, **probe_args)
+            expected = {"operation": "probe_record", "choice_allowed": True, "posted": False,
+                        "pending_instance_id": row["pending_instance_id"], "scope_handle": row["scope_handle"],
+                        "scope_country_index": row["country_index"], "native_event_key": row["native_key"],
+                        "option_index": option["index"], "option_native_key": option["native_key"]}
+            if any(probe.get(key) != value for key, value in expected.items()):
+                raise ValueError("no-window probe identity or normal qualification differs")
+        else:
+            probe = events.probe_registered_choice(self.game, row, option, operation=OPERATION, **probe_args)
         _eligible(probe)
         transaction["probe"] = probe
         _write(journal, transaction)
@@ -216,6 +288,8 @@ class EventReview:
         transaction = json.loads(Path(journal).read_text(encoding="utf-8"))
         if transaction.get("schema") != SCHEMA:
             raise ValueError("not an event review journal")
+        if _is_record(transaction["event"]) and not self.record_scope:
+            raise ValueError("no-window event review requires explicit record scope")
         # A crash may occur after NativeGame saved its receipt but before this journal did.
         # Import only that confirmed receipt; this path never calls the transport again.
         for kind, mutation in transaction["mutations"].items():
@@ -228,16 +302,16 @@ class EventReview:
             transport = json.loads(path.read_text(encoding="utf-8"))
             snap, row = transaction["snapshot"], transaction["event"]
             class IntentOnly:
-                def call(self, operation, payload, *, request_id):
+                def call(self, operation, payload, *, request_id, allow_pending_replay):
                     return {"operation": operation, "payload": payload, "request_id": request_id,
                             "pid": snap["pid"], "creation_time": snap["creation_time"]}
             kwargs = dict(date_raw=snap["date_raw"], played_index=snap["played_index"],
-                          operation=OPERATION, post=True, request_id=mutation["request_id"])
+                          post=True, request_id=mutation["request_id"])
             if kind == "select":
-                expected = events.select_registered_choice(IntentOnly(), row, transaction["option"], **kwargs)
-            elif kind == "close":
+                expected = _select(IntentOnly(), row, transaction["option"], **kwargs)
+            elif kind == "close" and not _is_record(row):
                 resolved = dict(row, pending_record_present=False, decision_required=False)
-                expected = events.close_resolved_choice(IntentOnly(), resolved, **kwargs)
+                expected = events.close_resolved_choice(IntentOnly(), resolved, operation=OPERATION, **kwargs)
             else:
                 raise ValueError("unknown journal mutation")
             receipt = transport.get("receipt", {})
@@ -278,19 +352,23 @@ class EventReview:
             _write(journal, transaction)
             return result
         option = transaction["option"]
-        if "select" not in transaction["mutations"] and not any(
-                _identity(r) == _identity(row) for r in fresh["pending"]):
-            raise ValueError("stale instance after probe")
+        if "select" not in transaction["mutations"]:
+            matches = [r for r in fresh["pending"] if _identity(r) == _identity(row)]
+            if len(matches) != 1:
+                raise ValueError("stale instance after probe")
+            events.require_before_window_cutoff(matches[0], snap["date_raw"])
         if not allow_select and "select" not in transaction["mutations"]:
             raise RuntimeError("no confirmed selection; query again, no automatic replay")
         receipt = self._mutation(transaction, journal, "select", lambda rid:
-            events.select_registered_choice(self.game, row, option, date_raw=snap["date_raw"],
-                played_index=snap["played_index"], post=True, request_id=rid, operation=OPERATION))
+            _select(self.game, row, option, date_raw=snap["date_raw"],
+                played_index=snap["played_index"], post=True, request_id=rid))
         _eligible(receipt)
         guards = {"date_raw": snap["date_raw"], "played_index": snap["played_index"],
                   "pending_instance_id": row["pending_instance_id"], "scope_country_index": row["country_index"],
                   "native_event_key": row["native_key"], "option_index": option["index"],
                   "option_native_key": option["native_key"]}
+        if _is_record(row):
+            guards.update(_record_guards(row), operation="select_record")
         if any(receipt.get(key) != value for key, value in guards.items()):
             raise RuntimeError("selection receipt identity mismatch")
         if receipt.get("posted") is not True or receipt.get("accepted") is not True:
@@ -300,7 +378,11 @@ class EventReview:
         pending = any(r.get("pending_instance_id") == row["pending_instance_id"] for r in fresh["pending"])
         result = {"request_id": transaction["request_id"], "queue_accepted": True,
                   "resolved": not pending, "window_removed": False, "event_effects": "unknown"}
-        if not pending:
+        if _is_record(row):
+            result["mode"] = "no_window_record"
+            result["window_removed"] = not pending and not any(
+                r.get("pending_instance_id") == row["pending_instance_id"] for r in fresh["resolved_windows"])
+        elif not pending:
             windows = [r for r in fresh["resolved_windows"] if _identity(r) == _identity(row)]
             # A different window with the same instance is not safe to close.
             if any(r.get("pending_instance_id") == row["pending_instance_id"] for r in fresh["resolved_windows"]) and len(windows) != 1:
@@ -374,6 +456,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pid", required=True, type=int)
     parser.add_argument("--transport-journal", required=True, type=Path)
+    parser.add_argument("--record-scope", action="store_true",
+                        help="opt into v5 experimental country-scope no-window event review")
     sub = parser.add_subparsers(dest="command", required=True)
     query = sub.add_parser("query")
     query.add_argument("--country", required=True)
@@ -410,7 +494,7 @@ def main():
         if args.command == "query" and args.game_dir:
             mods = json.loads(args.mods_json.read_text(encoding="utf-8")) if args.mods_json else []
             provider = installed_text_provider(args.game_dir, mods, args.language)
-        review = EventReview(game, text_provider=provider)
+        review = EventReview(game, text_provider=provider, record_scope=args.record_scope)
         if args.command == "query":
             result = review.query(args.country)
             _write(args.output, result)

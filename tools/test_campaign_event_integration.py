@@ -35,17 +35,24 @@ class EventGame(World):
         self.controller = target
         return {'ok': True}
 
-    def call(self, operation, payload='', *, request_id):
+    def call(self, operation, payload='', *, request_id, allow_pending_replay=True):
         if operation == 'main_status':
             return {'ok': True}
         assert self.controller == 'ITA', 'only the owner may use event commands'
         assert operation == 'native_events_v5', 'unexpected fake native API operation'
         self.fixture.timeline.append(payload.split()[0])
-        return super().call(operation, payload, request_id=request_id)
+        return super().call(operation, payload, request_id=request_id, allow_pending_replay=allow_pending_replay)
 
-    def read(self, game, main, controls):
-        assert set(controls) == {'AUS', 'ITA'}
-        return self.observe('ITA')
+    def read(self, game, main, controls, *, include_record_scope=False, include_display_text=False):
+        assert set(controls) == {'AUS', 'ITA'} and not include_record_scope
+        value = self.observe('ITA')
+        if include_display_text:
+            assert self.controller == 'ITA', 'only the current owner may read event text'
+            for row in value['pending']:
+                row.update(title='国境新闻', description='此时实际显示的正文',
+                           localized_text_available=True, localization_source='native_visible_event_window')
+                row['options'][0]['display_text'] = '原版显示的选项'
+        return value
 
     def save(self, basename, *, request_id):
         assert not self.pending and not self.window, 'normal save must follow event closure'
@@ -136,6 +143,10 @@ class CampaignEventIntegrationTests(unittest.TestCase):
             result = run_campaign('events', 'unused', 123, fake.save_dir, through_turn=1)
             self.assertEqual(result['status'], 'ready_for_next_turn')
             self.assertEqual(len(fake.event_model_calls), 1)
+            event = fake.event_model_calls[0]
+            self.assertEqual(event['text']['description']['text'], '此时实际显示的正文')
+            self.assertEqual(event['options'], [{'option_index': 0, 'option_key': 'news.12.a',
+                'label': {'text': '原版显示的选项', 'status': 'native_visible_event_window'}}])
             self.assertEqual(len(fake.game.save_calls), 1)
             for earlier, later in [('owner_model', 'select'), ('select', 'close_resolved'),
                                    ('close_resolved', 'save'), ('save', 'event_recapture'),

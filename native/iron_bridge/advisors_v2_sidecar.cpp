@@ -39,7 +39,7 @@ template<class F> F engine(U rva){
 #endif
 }
 struct String {char data[16]{};std::uint64_t size{},capacity=15;};
-String native_string(std::string_view v){String s;std::memcpy(s.data,v.data(),v.size());s.size=v.size();return s;}
+String native_string(std::string_view v){String s;if(v.size()<=15)std::memcpy(s.data,v.data(),v.size());else{const char* p=v.data();std::memcpy(s.data,&p,8);s.capacity=v.size();}s.size=v.size();return s;}
 bool ident(std::string_view v){return !v.empty()&&v.size()<=127&&std::all_of(v.begin(),v.end(),[](char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_';});}
 bool text(U p,std::string&out){String s;if(!read(p,s)||s.size>127||s.capacity<s.size||s.capacity>65536)return false;U data=p;if(s.capacity>15)std::memcpy(&data,s.data,8);else if(s.size>15)return false;out.clear();for(U i=0;i<s.size;++i){char c{};if(!read(data+i,c))return false;out+=c;}return ident(out);}
 bool array(U p,std::size_t stride,std::vector<U>&out){U data{};int cap{},count{};if(!read(p,data)||!read(p+8,cap)||!read(p+12,count)||count<0||count>4096||cap<count||(count&&!data))return false;for(int i=0;i<count;++i)out.push_back(data+i*stride);return true;}

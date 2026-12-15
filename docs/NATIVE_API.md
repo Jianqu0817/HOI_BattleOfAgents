@@ -8,14 +8,15 @@ IRON 的 Windows 原生桥通过本地命名管道收发请求，由 HOI4 主线
 - 本机当前 MSVC 工具集为 `14.44.35207`；构建脚本不把该次要版本硬编码为唯一允许版本。
 - MinHook 源码位于 `.deps/minhook`，固定 revision `c3fcafdc10146beb5919319d0683e44e3c30d537`。
 - 首次运行 `pwsh -File native/iron_bridge/setup-dependency.ps1` 获取该版本；已有其他版本会拒绝覆盖。
-- 仅接受 HOI4 `6ae9f874_35ea878`，EXE SHA-256 为 `bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037`；不匹配时拒绝安装 Tick hook。
+- 桥接支持 HOI4 1.19.4.2（`6ae9f874_35ea878`）和 1.19.5.0（`6aec984b_35ea878`）的[精确 Windows 构建](../native/iron_bridge/game_build.hpp)。旧版仍走窗口 Tick；新版走活跃游戏 idler。原版主菜单需要构建时启用 `-FrontendPump`。不匹配的可执行文件不安装 hook；桥接通过不等于所有模块都支持该版本。
+- 1.19.5.0 已迁入前端（含保存并返回主菜单）、控制与时钟、公用观察、普通陆师停令／改令及符合原版条件的战略调动、直属普通军自有前线的创建／删除／启停、普通陆军将领任免、普通集团军转隶和删除、普通陆军建军／分离／解编／调师、常规进攻线创建及启停和删除、普通师征募入队／选点／取消、普通空军转场及取消／空域／任务／时段及强度、同装备池联队拆并、库存建队／解散及联队附属本国陆军，以及特遣舰队任务和母编队海区分配。普通无 MIO 军工产线可新增、换型、增减请求工厂并移除。外交、内政、科研与国策仍限已接入的读接口；海运及海军专用航线和维修未在新版开放。原 1.19.4.2 权限不变。
 - `pwsh -File native/iron_bridge/build.ps1` 只编译，输出默认在 `runs/native-build`；不会连接或注入游戏。`python tools/test_native_rpc.py` 使用自有合成测试宿主。
 
 ## 请求和回执
 
 管道名为 `\\.\pipe\iron-native-<PID>`，每连接发送一行 UTF-8：`request_id<TAB>operation<TAB>payload<LF>`。ID 限 1–64 个 ASCII 字母、数字、`-`、`_`、`.`。同一桥接进程内，相同 ID 与内容重取原回执；相同 ID 改内容会拒绝。Python 客户端不自动重试。传输超时表示结果未知；保留原 ID 查询回执，不要换新 ID 重发动作。
 
-顶层 JSON 的 `ok` 表示 RPC 是否成功派发；`native_move` 的 `result` 是嵌套 JSON，必须再检查其中的 `ok`。`build_unit TAG UNITID FROM TO` 只构造、核验并销毁命令，不提交。`post_unit ...` 提交普通移动命令，队列接受回执只说明命令被接受。单位后续路径和位置变化需另用 `inspect_unit TAG UNITID` 读取；当前位置等于目标省份才证明到达。若仍有路径，应继续记录后续行军，不能标为停留。`units TAG` 列出当前控制国家的单位快照。
+顶层 JSON 的 `ok` 表示 RPC 是否成功派发；`native_move` 的 `result` 是嵌套 JSON，必须再检查其中的 `ok`。回执文本层强制 JSON 可读：桥接和事件 sidecar 拼接回执前校验 UTF-8，非法字节（如 cp1252 模组文本）按字节转义为 `\u00xx`，合法 UTF-8（含中文）原样通过；校验只保护回执可解析，不修复文本语义。worker 线程的派发或拼装异常不终止游戏进程，改为回 `native_exception` 错误回执。`build_unit TAG UNITID FROM TO` 只构造、核验并销毁命令，不提交。`post_unit ...` 提交普通移动命令，队列接受回执只说明命令被接受。单位后续路径和位置变化需另用 `inspect_unit TAG UNITID` 读取；当前位置等于目标省份才证明到达。若仍有路径，应继续记录后续行军，不能标为停留。`units TAG` 列出当前控制国家的单位快照。
 
 2026-11-08 已在当前 Windows 游戏中验证普通移动、控制国与 AI 切换、存档、宣战目标提交，以及空军任务与海军区域命令。回执只说明原版命令队列接受；效果需另行读取游戏状态。详情见 [NATIVE_ACCEPTANCE.md](NATIVE_ACCEPTANCE.md)。此 API 不提供 UI 或控制台回退路径。
 
@@ -58,7 +59,17 @@ python tools/native_view.py --pid YOUR_PID --journal runs/YOUR_MATCH/view --requ
 定位请求返回后，等镜头停稳，从 OBS 预览确认拍到目标区域，再启动录制。
 蒂罗尔军事镜头用高度 90：山口、前线和部队活动占据主要画面。高度 310 的中欧全景只用于交代五国位置，不代替战场近景。
 恢复手动观看时，先查询状态，再用 `hud 1 0`、`lock_camera 1 0`。
-版本限定、原生地址证据和测试入口见[桥接说明](../native/iron_bridge/README.md#native-recording-view)。
+
+另用 `build-map-view.ps1` 构建并加载 `iron_map_view_v1.dll`，可原生读取、切换地图模式。先运行 `map_status`，用读到的旧模式、`date_raw` 和 `country_index` 执行切换，例如：
+
+```powershell
+python tools/native_view.py --pid YOUR_PID --journal runs/YOUR_MATCH/view --request-id view-map-read map_status
+python tools/native_view.py --pid YOUR_PID --journal runs/YOUR_MATCH/view --request-id view-map-supply map_mode default supply 60791051 2
+```
+
+接口用独立读回核对地图模式、日期、玩家与暂停。默认、补给、空军和海军模式均已核对原版实画面。空军模式突出空区／机场／联队，海军模式突出战区舰种、港口和航线；原版会按模式淡化部分其他计数器。需展示陆军编制时用默认模式并保持完整 HUD。见[同镜头对照](../runs/api_completion_20261126/recording_view/mediterranean_modes/visual_acceptance.json)。
+
+要打开本国省份面板，用 `build-map-view.ps1 -ProvincePanel` 构建并加载 `iron_map_view_v2.dll`。先查询 `province_panel_status`，再在暂停的默认地图上运行 `show_province OLD_OR_DASH NEW DATE_RAW COUNTRY_INDEX`。若面板未打开，旧省份参数用 `-`；否则用实际省 ID。命令核对最终省和州，不移镜头。见[桥接说明](../native/iron_bridge/README.md#map-modes-with-the-full-hud)。
 
 ## 模型输出与原始记录
 

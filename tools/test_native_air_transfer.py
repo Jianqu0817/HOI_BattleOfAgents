@@ -82,6 +82,33 @@ class TransferTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'count'):
             transfer.project(game.parsed, raw, game.catalog(), 'AUS')
 
+    def test_mission_ready_binding_requires_landed_nonempty_wing_at_known_own_airport(self):
+        game = TransferGame()
+        block = dict(state=game.raw_policy('AUS', actions.TRANSFER), **game.projection())
+        binding = transfer.stationary_ground_wing(block, 'AUS', 100, 1)
+        self.assertEqual(binding, {'wing_handle': '0x100000045', 'base_handle': '0x100000041'})
+        self.assertTrue(transfer.verify_stationary_ground_wing(block['state'], 'AUS', 100, 1, binding))
+
+        for field, changed_value, error in (
+                ('destination_handle', '0x200000041', 'arrive'),
+                ('base_handle', '0x200000041', 'changed'),
+                ('aircraft_count', 0, 'nonempty')):
+            fresh = copy.deepcopy(block['state'])
+            fresh['wings'][0][field] = changed_value
+            with self.assertRaisesRegex(ValueError, error):
+                transfer.verify_stationary_ground_wing(fresh, 'AUS', 100, 1, binding)
+        with self.assertRaisesRegex(ValueError, 'paused own'):
+            transfer.verify_stationary_ground_wing(block['state'], 'AUS', 101, 1, binding)
+
+        no_operational_airport = copy.deepcopy(block)
+        no_operational_airport['bases'][0]['healthy_levels'] = 0
+        with self.assertRaisesRegex(ValueError, 'healthy own'):
+            transfer.stationary_ground_wing(no_operational_airport, 'AUS', 100, 1)
+        unconfirmed_arrival = copy.deepcopy(block)
+        unconfirmed_arrival['wing_labels']['0x100000045']['destination_state'] = 2
+        with self.assertRaisesRegex(ValueError, 'matching save'):
+            transfer.stationary_ground_wing(unconfirmed_arrival, 'AUS', 100, 1)
+
     def test_player_choice_needs_only_wing_and_state_and_rejects_unrequested_foreign_base(self):
         game = TransferGame()
         block = dict(state=game.raw_policy('AUS', actions.TRANSFER), capabilities=capabilities(actions.TRANSFER), **game.projection())
@@ -94,6 +121,31 @@ class TransferTests(unittest.TestCase):
         changed['target_base']['owner'] = 'ENG'
         with self.assertRaises(ValueError):
             actions.payload('AUS', actions.TRANSFER, changed)
+
+    def test_native_capacity_enriches_an_operational_destination_without_making_load_a_veto(self):
+        game = TransferGame()
+        raw = game.raw_policy('AUS', actions.TRANSFER)
+        game.parsed['states']['2']['buildings']['air_base'] = {'level': 2, 'healthy_levels': 0}
+        later = {'state_id':2, 'base_handle':'0x200000041', 'operational':True,
+                 'capacity_aircraft':200, 'assigned_aircraft':170, 'own_inbound_aircraft':0}
+        load = {'ok':True, 'operation':transfer.OPERATION, 'country':'AUS', 'date_raw':100,
+                'basis':transfer.LOAD_BASIS, 'bases':[later]}
+        bases, _ = transfer.project(game.parsed, raw, game.catalog(), 'AUS', load=load)
+        target = {'wing_handle':'0x100000045', 'target_state_id':2}
+        args = transfer.bind(target, {'state':raw, 'bases':bases}, 'AUS', 100)
+        result = transfer.forecast(args)
+        self.assertEqual(result['projected_over_capacity_aircraft'],
+                         170 + raw['wings'][0]['aircraft_count'] - 200)
+        self.assertTrue(result['capacity_is_advisory'])
+        receipt = dict(ok=True, constructed_verified=True, can_execute=True, posted=False, queue_accepted=False,
+                       scope='wing', before=raw['wings'][0], target_base_handle=later['base_handle'],
+                       target_airport_load=later)
+        self.assertTrue(transfer.matches_receipt(args, receipt, posted=False))
+        receipt['target_airport_load'] = {**later, 'state_id':3}
+        self.assertFalse(transfer.matches_receipt(args, receipt, posted=False))
+        args['target_base']['operational'] = False
+        with self.assertRaises(ValueError):
+            transfer.payload('AUS', args)
 
     def test_player_chain_distinguishes_in_transit_from_arrival_and_replays_both_audits(self):
         from native_proposal_audit import audit_proposal_revision

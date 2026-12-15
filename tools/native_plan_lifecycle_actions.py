@@ -7,7 +7,17 @@ CREATE='army.plan.front.create'
 DELETE='army.plan.front.delete'
 PROPOSALS={CREATE:{'group_handle','front_handle','section_id'},DELETE:{'group_handle','order_id'}}
 FIELDS={k:v|{'expected_date','before'}for k,v in PROPOSALS.items()}
-def ready(status):return (isinstance(status,dict)and status.get('operation')==OPERATION and status.get('experimental')is False and all(status.get(k)is True for k in ('ready','abi_ready','live_validated','normal_command_queue','create_full_section_front_root','delete_single_stopped_leaf_front_root','requires_unparented_ordinary_army','requires_all_members','new_root_requires_no_existing_plans','type2_only','full_section_only')))
+def ready(status):
+    return (
+        isinstance(status, dict) and status.get('operation') == OPERATION and status.get('experimental') is False
+        and all(status.get(key) is True for key in (
+            'ready', 'abi_ready', 'live_validated', 'normal_command_queue', 'create_full_section_front_root',
+            'delete_single_stopped_leaf_front_root', 'requires_all_members', 'new_root_requires_no_existing_plans',
+            'type2_only', 'full_section_only',
+        ))
+        and (status.get('requires_unparented_ordinary_army') is True
+             or status.get('direct_subordinate_front_lifecycle') is True)
+    )
 def state(block,tag,date_raw=None):
     value=plans.state(block,tag,date_raw,operation=OPERATION);fronts=_own(block['fronts'],tag,value['orders']['date_raw'])
     if fronts.get('operation')!='native_army_fronts_read_exp_v26' or not isinstance(fronts.get('fronts'),list)or len({f['front_handle']for f in fronts['fronts']})!=len(fronts['fronts']):raise ValueError('complete own front geometry required')
@@ -21,7 +31,16 @@ def payload(tag,kind,args,*,build=False):
     if kind not in FIELDS or set(args)!=FIELDS[kind]:raise ValueError('wrong plan lifecycle fields')
     before=args['before']
     if before['orders']['operation']!=OPERATION or before['orders']['date_raw']!=args['expected_date']:raise ValueError('frozen plan lifecycle date/operation changed')
-    wire=(new_root_payload(before['army']['hierarchy'],before['orders'],before['fronts'],tag,args['group_handle'],args['front_handle'],args['section_id'],post=not build)if kind==CREATE else delete_root_payload(before['army']['hierarchy'],before['orders'],tag,args['group_handle'],args['order_id'],post=not build))
+    orders = before['orders']
+    hierarchy = before['army']['hierarchy']
+    direct_subordinate = orders.get('direct_subordinate_front_lifecycle') is True
+    if kind == CREATE:
+        wire = new_root_payload(hierarchy, orders, before['fronts'], tag, args['group_handle'],
+                                args['front_handle'], args['section_id'], post=not build,
+                                direct_subordinate=direct_subordinate)
+    else:
+        wire = delete_root_payload(hierarchy, orders, tag, args['group_handle'], args['order_id'],
+                                   post=not build, direct_subordinate=direct_subordinate)
     return OPERATION,wire
 
 def baseline(kind,args,current):
@@ -61,8 +80,19 @@ def effect(kind,args,current,*,before=None,after_clock=False,created_order_id=No
 
 def collections(block,tag,date_raw):
     value=state(block,tag,date_raw)
-    return {'native_army_plan_lifecycle':[dict(copy.deepcopy(g),id=g['army_handle'])for g in value['orders']['groups']],
-            'native_army_fronts':[dict(copy.deepcopy(f),id=f['front_handle'])for f in value['fronts']['fronts']]}
+    registered = {group['army_handle']: group for group in value['army']['hierarchy']['groups']}
+    own_groups = []
+    for group in value['orders']['groups']:
+        handle = group['army_handle']
+        row = dict(copy.deepcopy(group), id=handle)
+        if value['orders'].get('direct_subordinate_front_lifecycle') is True:
+            hierarchy = registered[handle]
+            row.update(kind=hierarchy['kind'], theatre_handle=hierarchy['theatre_handle'],
+                       parent_army_group_handle=hierarchy.get('parent_army_group_handle'))
+        own_groups.append(row)
+    return {'native_army_plan_lifecycle': own_groups,
+            'native_army_fronts': [dict(copy.deepcopy(front), id=front['front_handle'])
+                                  for front in value['fronts']['fronts']]}
 
 
 def receipt_ready(receipt,kind,*,posted):

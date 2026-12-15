@@ -128,6 +128,18 @@ class CampaignCompletionTests(unittest.TestCase):
                 self.assertEqual(result['ending']['winners'], [])
                 self.assertEqual(fake.decide.call_count, 1)
 
+    def test_episode_export_reads_the_final_result_bytes_for_both_turns(self):
+        seen = {}
+        def export(_trial, turn, _output, **_kwargs):
+            source = turn / 'result.json'
+            seen[source] = source.read_bytes()
+        with tempfile.TemporaryDirectory() as folder, CompletionFixture(Path(folder), ending={'deadline_date_raw': 148}), \
+                patch('native_campaign.export_episode', side_effect=export):
+            manifest = run_campaign('stable_result', 'unused', 1, 'unused')
+            self.assertEqual([row['final_date_raw'] for row in manifest['turns']], [124, 148])
+            self.assertEqual([json.loads(data)['ending']['finished'] for data in seen.values()], [False, True])
+            self.assertTrue(all(path.read_bytes() == data for path, data in seen.items()))
+
     def test_through_turn_is_checkpoint_not_match_end_with_or_without_optin(self):
         for ending in [None, self.objective]:
             with self.subTest(ending=ending), tempfile.TemporaryDirectory() as folder, \
@@ -137,6 +149,23 @@ class CampaignCompletionTests(unittest.TestCase):
                 self.assertFalse(result['scoreboard']['final'])
                 self.assertEqual(fake.steps, [24])
                 self.assertFalse(result.get('ending', {}).get('finished', False))
+
+    def test_uncommitted_replacement_does_not_resume_or_reissue_the_load(self):
+        from native_session import campaign_epoch_path
+        with tempfile.TemporaryDirectory() as folder, CompletionFixture(Path(folder)) as fake:
+            run_campaign('checkpoint', 'unused', 1, 'unused', through_turn=1)
+            directory = Path(folder) / 'runs' / 'campaigns' / 'checkpoint'
+            journal = campaign_epoch_path(directory, 2) / 'native_requests'
+            journal.mkdir(parents=True)
+            (journal / 'reattachment.json').write_text('{"status":"loading"}')
+            with patch('native_campaign.NativeGame', side_effect=AssertionError('must not reconnect')):
+                with self.assertRaisesRegex(ValueError, 'uncommitted game reattachment'):
+                    run_campaign('checkpoint', 'unused', 1, 'unused', resume=True)
+                with self.assertRaisesRegex(ValueError, 'reconciled; do not load again'):
+                    run_campaign('checkpoint', 'unused', 2, 'private/save games', resume=True,
+                                 reattach_userdir=Path('private'), creation_time=9)
+            self.assertEqual(fake.steps, [24])
+            self.assertEqual(fake.decide.call_count, 1)
 
     def test_legacy_unconfigured_runs_fixed_limit(self):
         with tempfile.TemporaryDirectory() as folder, CompletionFixture(Path(folder)) as fake:

@@ -114,22 +114,7 @@ def logistics_from_parsed(parsed, country, *, matched_ids=None, unit_requirement
                       'own_division_ids': [uid for uid, u in units.items() if ident(u.get('division_template_id')) == ident(row.get('id'))],
                       **_template_requirements(row, unit_requirements)}
                      for row in _rows(_map(parsed['division_templates']).get('division_template')) if row.get('country') == country]
-    air = None
-    own_air = _map(_map(parsed.get('strategic_air')).get(country))
-    if 'combat_history' in own_air:
-        air = []
-        for region, history in _map(own_air['combat_history']).items():
-            if not isinstance(history, dict) or history.get('tag') != country:
-                continue
-            for i, row in enumerate(_rows(history.get('friend'))):
-                if row.get('tag') != country:
-                    continue
-                air.append({'id': f'{region}:{i}', 'country': country, 'region_id': region,
-                            'wing_id': row.get('id'), 'time_raw': row.get('time'), 'mission_raw': row.get('mission'),
-                            'count': row.get('count'), 'equipment': _equipment(row.get('equipment'), model_names) if 'equipment' in row else None,
-                            'ground_attack': row.get('ground_attack'), 'destination_raw': row.get('destination'),
-                            'period': 'historical_event_at_time_raw_not_current_force_or_period_loss',
-                            'source': f'strategic_air.{country}.combat_history.{region}.friend'})
+    air = own_air_history(parsed, country, model_names)
     naval = None
     if 'naval_combat_result' in parsed:
         naval = []
@@ -168,6 +153,28 @@ def logistics_from_parsed(parsed, country, *, matched_ids=None, unit_requirement
             'unavailable': ['railway_adjacency_encoding_and_capacity', 'proven_supply_route_bottlenecks',
                             'current_full_equipment_deficits', 'tactic_id_to_engine_name', 'live_combat_width_and_modifiers',
                             'native_enemy_visibility', 'enemy_air_history_and_naval_report_details']}
+
+
+def own_air_history(parsed, country, model_names=None):
+    """Normal saved air combat panel entries, restricted to the current country’s wings."""
+    model_names = {} if model_names is None else model_names
+    air = None
+    own_air = _map(_map(parsed.get('strategic_air')).get(country))
+    if 'combat_history' in own_air:
+        air = []
+        for region, history in _map(own_air['combat_history']).items():
+            if not isinstance(history, dict) or history.get('tag') != country:
+                continue
+            for i, row in enumerate(_rows(history.get('friend'))):
+                if row.get('tag') != country:
+                    continue
+                air.append({'id': f'{region}:{i}', 'country': country, 'region_id': region,
+                            'wing_id': row.get('id'), 'time_raw': row.get('time'), 'mission_raw': row.get('mission'),
+                            'count': row.get('count'), 'equipment': _equipment(row.get('equipment'), model_names) if 'equipment' in row else None,
+                            'ground_attack': row.get('ground_attack'), 'destination_raw': row.get('destination'),
+                            'period': 'historical_event_at_time_raw_not_current_force_or_period_loss',
+                            'source': f'strategic_air.{country}.combat_history.{region}.friend'})
+    return air
 
 
 def main():

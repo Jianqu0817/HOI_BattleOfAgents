@@ -24,6 +24,13 @@ def prepare(country, date_raw, inventory, action, selection, *, post=False):
         if len(selected)!=1:raise ValueError('split selects one wing')
         basis=_int(rows[selected[0]].get('split_basis'),'split_basis',0x7fffffff)
         parts.extend([selected[0],str(basis),'half'])
+    elif action=='disband':
+        if len(selected)!=1:raise ValueError('disband selects one wing')
+        wing=rows[selected[0]]
+        if _handle(wing.get('destination_handle'),'destination',zero=True)!='0x0':
+            raise ValueError('cannot disband a wing in transit')
+        count=_int(wing.get('split_basis'),'aircraft count',0x7fffffff)
+        parts=[parts[0],country,str(date),all_handles,selected[0],base,str(count)]
     elif action=='merge':
         if len(selected)<2:raise ValueError('merge selects at least two wings')
         parts.extend([','.join(selected),'normal'])

@@ -2,7 +2,7 @@
 import copy
 import unittest
 
-from native_campaign_ending import ending_rules
+from native_campaign_ending import capitulation_snapshot, ending_rules
 
 from native_campaign_ending import evaluate_ending, validate_ending
 
@@ -89,6 +89,37 @@ class EndingTests(unittest.TestCase):
         for deadline in [99, 100]:
             self.assertEqual(self.evaluate({"deadline_date_raw": deadline}, world={})["reason"], "deadline")
         self.assertFalse(self.evaluate({"deadline_date_raw": 101}, world={})["finished"])
+
+    def test_capitulation_config_requires_public_targets_and_unique_ids(self):
+        row = {"id": "cap", "winner": "GER", "country_tags": ["POL"]}
+        spec = {"capitulations": [row]}
+        self.assertEqual(validate_ending(spec, participants=["GER"], public_countries=["POL"]), spec)
+        self.assertIn("POL全部处于原版投降状态", ending_rules(spec))
+        for bad in (spec, {"capitulations": [row, row]}, {"capitulations": [{**row, "country_tags": ["GER"]}]}):
+            with self.assertRaises(ValueError):
+                validate_ending(bad, participants=["GER"])
+
+    def test_explicit_same_date_capitulation_only_and_all_targets_required(self):
+        from show_context import native_date_hours
+        date = native_date_hours("1939.12.14.2")
+        spec = {"capitulations": [{"id": "group", "winner": "GER", "country_tags": ["POL", "ENG"]}]}
+        world = {"date_raw": date, "countries": {"POL": {"capitulated": True}}}
+        rows = {"POL": {"capitulated": True, "since": "1939.10.5.1"},
+                "ENG": {"capitulated": False, "since": None}}
+        for snapshot, expected in ((None, "unknown"), (capitulation_snapshot(date - 1, rows), "unknown"),
+                                   (capitulation_snapshot(date, rows), "not_met")):
+            world["public_capitulations"] = snapshot
+            result = self.evaluate(spec, world=world, date_raw=date)
+            self.assertFalse(result["finished"])
+            self.assertEqual(result["objective_status"], expected)
+        world["public_capitulations"] = capitulation_snapshot(date, {**rows, "ENG": {
+            "capitulated": True, "since": "1939.12.14.3"}})
+        self.assertEqual(self.evaluate(spec, world=world, date_raw=date)["objective_status"], "unknown")
+        result = self.evaluate(spec, world=world, date_raw=date + 1)
+        self.assertFalse(result["finished"])
+        world["public_capitulations"]["countries"]["ENG"]["since"] = "1939.12.14.1"
+        result = self.evaluate(spec, world=world, date_raw=date)
+        self.assertEqual((result["reason"], result["winners"]), ("capitulations", ["GER"]))
 
     def test_earliest_date_cap_and_no_mutation_or_private_inference(self):
         self.world["countries"] = {"ITA": {"capitulated": True}}

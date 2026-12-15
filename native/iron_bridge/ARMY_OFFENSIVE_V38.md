@@ -8,6 +8,8 @@
 - 正式38实证：Root `runs/full_api_20261112/resume_20261113_night/offensive38_player/live_acceptance.json`，两phase均accepted=true。ITA source57新建实际aux61/endpoint62/arrow63，正常同aux Delete；每phase完整玩家链、独立全图/编制/即时全部units/path、clock同三实例、verified save与两审计均通过。ID按实际双向关系定位，不能假定连续。
 - 历史37依据：`runs/full_api_20261112/resume_20261113_night/offensive37_native/live_acceptance.json`为无clock native闭环，旧aux58/endpoint59/arrow60仅属于该历史样本，不是正式38的实际实例。
 
+1.19.5.0 已用原版正常存档走通 [创建 → 启动 → 停止 → 删除](../../runs/army_offensive1195_KXcpfq/completed.json)，启停沿用 v40，仍使用同一个三节点子图并保留原前线。
+
 38与已验37的构造/资格/执行/删除实现一致，只晋升新op与正式status/receipt metadata。36/37源码、DLL、纯SDK及consumer保持冻结；38已完成独立加载smoke及正式玩家Create/Delete两phase。
 
 ## 范围与完整效果

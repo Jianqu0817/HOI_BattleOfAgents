@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 
-from host_skills import host_guidance
+from host_skills import host_guidance, load_host_readings
 from negotiation_agenda import host_cue
 from story_channels import assign_public_message_ids, check_public_commentary, public_commentary_messages
 from test_native_observation import observe
@@ -62,6 +62,10 @@ class InterestHostPromptTests(unittest.TestCase):
         no_coop["cooperation_agenda"] = False
         messages = public_commentary_messages(observe(), [], show=no_coop)
         self.assertIn(cue, json.loads(messages[1]["content"])["task"])
+
+    def test_unknown_or_drifted_host_skill_raises_a_clear_error(self):
+        with self.assertRaisesRegex(ValueError, "unknown host skill"):
+            load_host_readings(["no-such-skill"])
 
     def test_skill_views_require_selection_and_do_not_schedule_the_host(self):
         base = {"meeting_prompt_version": "interest_v1"}

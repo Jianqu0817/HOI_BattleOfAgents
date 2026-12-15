@@ -4,7 +4,7 @@
 
 `native_decisions_v5` / `iron_decisions_v5.dll` is the metadata-only promotion of the root-accepted v4 command core. `build-decisions-v5.ps1` compiles the same `decision_sidecar_v4.cpp`, `command_decision_v4.cpp`, and actual-core synthetic host with `IRON_DECISIONS_VERSION=5`. Version 4 keeps its experimental metadata and loaded DLL; v1/v2/v3 contracts are unchanged.
 
-Build identity: HOI4 `6ae9f874_35ea878`. Initialization verifies the existing executable identity, byte pins, ordinary-command vtable slots, and native ordinary/targeted classification branch before registering the operation.
+Formal v5 supports HOI4 `6ae9f874_35ea878` (1.19.4.2) and `6aec984b_35ea878` (1.19.5.0); experimental v4 remains on 1.19.4.2. Initialization verifies executable identity, byte pins, ordinary-command vtable slots, and the native ordinary/targeted classification branch.
 
 ### Scope and receipts
 
@@ -51,3 +51,5 @@ Detailed disassembly and handoffs: `runs/full_api_20261112/sol_abi/DECISION_V4_H
 V5 registration and the full player-target pipeline were subsequently verified: `runs/full_api_20261112/decisions/player_chain/live_acceptance.json`. Frozen capture and an explicit `ITA_bop_military_parade` proposal supplied exact PP/cost guards, the original build journal reconstructed successfully, and the exact sealed request passed NativeTurn normal execution, status/fee readback, one private game hour and a verified save. Selection was manual, not a provider call. Enable `native_decisions=true` and use the common management/v6 entry points; legacy `native_decisions.py` functions retain their earlier experimental operation versions.
 
 The selected parade's native membership and cost status also matched after an actual private-process restart at the same paused date; see `runs/full_api_20261112/recovery/acceptance.json`. This is persistence evidence for that selected decision, not proof of all scripted outcomes or targeted/mission support.
+
+On 1.19.5.0, Germany selected the existing normal radio-industry propaganda decision through the player proposal and normal queue. The turn verified the exact 75 PP debit and the engine's taken flag, then advanced one hour and saved. The claim is selection, not verification of every script effect.

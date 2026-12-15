@@ -28,6 +28,10 @@ Set/Remove 源仍须为 type 56，并在 native_command 再核对军工 vtable�
 
 v1–v7 的分类、输出与默认入口不变；新测试控制项及 predicate 调用均限制在 v8 编译分支。
 
+## 1.19.5.0 常规军工流程
+
+启用 enable_management_actions 与 native_production_lifecycle，不启用旧独立舰线扩展。实机按新增、换型、工厂请求增减、移除完成[同一条军工线](../../runs/production1195_live_Ix827q/completed.json)。v1 工厂操作改变请求数，不保证实际分配；新版舰线仅保留查询。
+
 ## 离线验收与实机接续
 
 证据目录：`runs/full_api_20261112/production_lifecycle/category/`。

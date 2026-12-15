@@ -4,6 +4,7 @@
 #include <string>
 #include "bridge_api.h"
 #include "sidecar_pins.hpp"
+#include "game_build.hpp"
 #include "army_hierarchy_native_reader.hpp"
 namespace {
 std::uintptr_t image{};
@@ -29,8 +30,9 @@ DWORD WINAPI initialize(void*) {
     const auto add = bridge ? reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
     if (!add) return 11;
     wchar_t path[32768]{};
-    if (!GetModuleFileNameW(nullptr, path, 32768) || iron::sidecar::hash_file(path) !=
-        "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037") return 12;
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto* profile = iron::game_build::identify(iron::sidecar::hash_file(path));
+    if (profile != &iron::game_build::v1_19_4_2 && profile != &iron::game_build::v1_19_5_0) return 12;
     if (!iron::sidecar::pin(image, 0x1168ae0, "40534883ec50488bd9488d4c") ||
         !iron::sidecar::pin(image, 0xc07690, "48895c2410574883ec") ||
         !iron::sidecar::pin(image, 0x2284870, "4883ec288b013d68120000") ||

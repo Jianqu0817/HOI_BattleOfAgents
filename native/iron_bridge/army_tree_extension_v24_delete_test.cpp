@@ -87,6 +87,18 @@ int main() {
     put(parent+0xa4,1);reply=call(post);require(reply.find("no parent plans")!=reply.npos&&post_calls==0,"parent plans not silently lost");put(parent+0xa4,0);
     post_mutates=false;reply=call(post);require(reply.find("\"effect_verified\":false")!=reply.npos,"accepted no effect false");post_mutates=true;
     reply=call(post);require(reply.find("\"effect_verified\":true")!=reply.npos&&!entities.contains(0xe00000035),"Delete unregisters only parent retaining both child armies and all divisions");
-    std::cout<<"{\"included_sidecar\":true,\"normal_delete_army_group\":true,\"all_child_armies_preserved\":true,\"full_registered_tree_effect\":true}\n";
+    const A vacant_parent = group(0xf00000035, true);
+    vector(theatre, 0x98, {vacant_parent});
+    vector(theatre, 0xb0, {first, second, empty_group, vacant_parent});
+    const char* empty_build = "build_delete_army_group 60793797 GER 2 4 0xf00000035 0";
+    const char* empty_post = "post_delete_army_group 60793797 GER 2 4 0xf00000035 0";
+    const auto previous_posts = post_calls;
+    reply = call(empty_build);
+    require(reply.find("\"can_execute\":true") != reply.npos && post_calls == previous_posts,
+            "ordinary empty-group Delete build accepts zero children and never posts");
+    reply = call(empty_post);
+    require(reply.find("\"effect_verified\":true") != reply.npos && !entities.contains(0xf00000035) &&
+            post_calls == previous_posts + 1, "empty Delete removes only the exact parent");
+    std::cout<<"{\"included_sidecar\":true,\"normal_delete_army_group\":true,\"all_child_armies_preserved\":true,\"full_registered_tree_effect\":true,\"ordinary_empty_group_delete\":true}\n";
     for(A p:allocated)std::free(reinterpret_cast<void*>(p));VirtualFree(reinterpret_cast<void*>(image),0,MEM_RELEASE);
 }

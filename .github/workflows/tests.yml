@@ -99,9 +99,15 @@ jobs:
           ./native/iron_bridge/build-resource-trade-exp.ps1 -InterfaceVersion 5 -OutputDirectory runs/native-ci-build/resource-trade-v5
           ./native/iron_bridge/build-resource-trade-exp.ps1 -InterfaceVersion 7 -OutputDirectory runs/native-ci-build/resource-trade-v7
           ./native/iron_bridge/build-advisors-v9.ps1 -OutputDirectory runs/native-ci-build/advisors-v9
+          ./native/iron_bridge/build-army.ps1 -OutputDirectory runs/native-ci-build/army-orders-v1
+          ./native/iron_bridge/build-utf8-check.ps1 -OutputDirectory runs/native-ci-build/utf8-check
       - name: Exercise advisor included-sidecar contract
         shell: pwsh
         run: ./runs/native-ci-build/advisors-v9/advisors_v9_fakehost.exe
+
+      - name: Exercise the shared UTF-8 reply validator
+        shell: pwsh
+        run: ./runs/native-ci-build/utf8-check/iron_utf8_check.exe
 
       - name: Exercise native API in owned synthetic processes
         run: |

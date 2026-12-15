@@ -1,6 +1,9 @@
 """Offline audit of recorded native campaigns; no game/API calls."""
 from __future__ import annotations
 import native_military_access_revoke_actions as access_revoke
+import native_diplomatic_guarantee_revoke as guarantee
+import native_diplomatic_guarantee_create as guarantee_create
+import native_diplomatic_improve_relations as improve_relations
 import native_justification_actions as justification
 import native_division_template_actions as templates
 import native_recruitment_actions as recruitment
@@ -19,9 +22,10 @@ from campaign import (ROOT, apply_model_switch, config_digest, model_slot_finger
                       switch_fingerprint_list, validate_switch_spec)
 from model_trial import (NATIVE_BRIEF_V1, NATIVE_BRIEF_V2, NATIVE_BRIEF_V3, NATIVE_BRIEF_V4, NATIVE_BRIEF_V5, NATIVE_BRIEF_V6, native_projection_schedule, native_projection_version,
                          versioned_native_brief, native_public_self_context, NATIVE_PUBLIC_SELF_NOTICE)
-from model_trial import compact_native_context, decision_private_context, digest, fit_player_prompt, match_identity_repair_messages, normalize_request, own_history, private_context, validate_trial_request
-from native_capture import BUILD, GAME_SHA256
+from model_trial import compact_native_context, decision_private_context, digest, fit_player_prompt, match_identity_repair_messages, normalize_request, private_context, validate_trial_request
+from native_capture import SUPPORTED_BUILDS
 import native_army_actions as army_org
+import native_army_receipts as army_receipts
 import native_army_tree_actions as army_tree
 import native_army_ef_actions as army_ef
 import native_air_navy_actions as sea_air
@@ -29,11 +33,16 @@ import native_trade_actions as trade
 import native_trade_backend as trade_backend
 import native_advisor_actions as advisor
 import native_diplomacy_actions as diplomacy_actions
+import native_garrison_support_actions as support
+import native_conditional_peace_actions as surrender
+from native_game import BILATERAL_ACTIONS, BILATERAL_MODULES, BILATERAL_SENDS, DIPLOMATIC_RELATION_ACTIONS
 from native_observation import IDENTITY, _digest as observation_digest, build_observation, to_native_plan
 import native_production_backend as production_backend
 import native_production_active_naval_actions as active_naval
-from native_turn import NativeTurn, MOVEMENT_KINDS, GROUP_KIND, action_commands, action_arrival, member_actions
-from native_pacing import select_step_hours, validate_policy, war_review_options
+from native_turn import (NativeTurn, MOVEMENT_KINDS, GROUP_KIND, STOP_KIND, DIPLOMATIC_BASELINE_SAVES,
+                         GUARANTEE_EFFECT_MODULES, action_commands, action_units,
+                         action_arrival, member_actions, stop_receipt_verified, stop_status)
+from native_pacing import select_step_hours, validate_policy
 from story_channels import (check_public_asides, interview_messages, project_interview_answer,
                             public_commentary_messages, public_context, public_source_ids)
 from showrunner import check_history, check_intent, check_replies, ledger, player_prompt_limits, visible_promises
@@ -95,14 +104,15 @@ def response(record):
 
 
 def audit_clock(audit, initial, hours, index, native, captured, entry, prefix, *, start_raw=None):
+    from player_change_review import BOUNDARY
     start = initial + hours * (index - 1) if start_raw is None else start_raw
     elapsed = native.get("step_hours")
     valid = type(elapsed) is int and 0 < elapsed <= hours
     early = native.get("early_end")
     if valid and elapsed < hours:
         details = early if isinstance(early, dict) else {}
-        state, clock = details.get("state", {}), details.get("clock", {})
-        valid = (isinstance(early, dict) and early.get("reason") in {"war_changed", "public_state_changed"}
+        state, clock = details.get("state") or {}, details.get("clock") or {}
+        valid = (isinstance(early, dict) and early.get("reason") in {"war_changed", "public_state_changed", BOUNDARY}
                  and early.get("remaining_budget_hours") == hours - elapsed
                  and state.get("paused") is True and clock.get("paused") is True
                  and clock.get("remaining_hours") == 0 and state.get("date_raw") == native.get("date_raw")
@@ -142,11 +152,18 @@ def audit_management(audit, observation, snapshot, config, prefix, *, plan=None)
     if config.get("enable_management_actions") is not True:
         return
     from native_game import MANAGEMENT_FIELDS, management_snapshot
+    import native_occupation_actions as occupation
     label = prefix + ":management"
     try:
         blocks = snapshot["management_native"]
         if not isinstance(blocks, dict): raise ValueError("management blocks must be an object")
         control = snapshot["control"].get("state", snapshot["control"])
+        tag = observation["country"]
+        scopes = {module: config.get(domain.SCOPE, {}).get(tag, []) for module, domain in BILATERAL_MODULES.items()}
+        if any((module in blocks) != bool(peers) for module, peers in scopes.items()):
+            raise ValueError("Bilateral capture differs from the actor's configured opt-in")
+        if scopes[surrender.MODULE] and config.get("native_peace_review") is not True:
+            raise ValueError("Conditional peace captures require the existing peace agenda")
         for module, block in blocks.items():
             raw = block.get("state")
             state = management_snapshot(module, raw) if isinstance(raw, dict) else None
@@ -154,6 +171,25 @@ def audit_management(audit, observation, snapshot, config, prefix, *, plan=None)
                           or state.get("date_raw") != control["date_raw"]
                           or state.get("paused") is not True):
                 raise ValueError("native management snapshot identity/date is not frozen")
+            if module in scopes:
+                if (not state or state["actor_index"] != control["country_index"]
+                        or set(state["pairs"]) != set(scopes[module])
+                        or any(row["sender"] != peer or row["sender_index"] != pair["peer_index"]
+                               for peer, pair in state["pairs"].items() for row in pair["pending"])):
+                    raise ValueError("Bilateral observation includes data outside own configured peers")
+            if module == occupation.MODULE:
+                scope = config.get(occupation.SCOPE, {})
+                subject_scope = config.get(occupation.subjects.SCOPE, {})
+                if ((tag not in scope and tag not in subject_scope) or not state
+                        or state.get("actor_index") != control["country_index"]
+                        or set(state.get("targets", {})) != set(scope.get(tag, []))
+                        or (state.get("subject_only") is True) != (tag not in scope)):
+                    raise ValueError("occupation baseline is outside the configured country scope")
+                subject_state = state.get("subjects", {})
+                if (("subjects" in state) != (tag in subject_scope)
+                        or set(subject_state.get("release", {})) != set(subject_scope.get(tag, {}).get("release", []))
+                        or subject_state.get("promotion", {}).get("overlord") != subject_scope.get(tag, {}).get("overlord")):
+                    raise ValueError("release or promotion baseline is outside the configured subject scope")
         rebuilt = build_observation(observation["country"], snapshot, observation["match_id"],
                                     observation["turn_id"], {}, enable_management_actions=True)
     except (ValueError, RuntimeError, KeyError, TypeError) as error:
@@ -172,13 +208,15 @@ def audit_management(audit, observation, snapshot, config, prefix, *, plan=None)
         audit.add(label + ":native_plan_flag", type(flag) is bool and flag == selected)
 
 
-def audit_capture(audit, directory, tags, expected, identity, prefix):
+def audit_capture(audit, directory, tags, expected, identity, prefix, *, information=None):
     manifest = audit.read(directory / "capture.json", prefix + ":manifest")
     if manifest is None:
         return None
+    world = manifest.get("world", {})
+    expected_hash = SUPPORTED_BUILDS.get(world.get("build"))
     audit.add(prefix + ":native_identity_date", manifest.get("schema") == "iron.native-capture.v1"
               and manifest.get("date_raw") == expected and all(manifest.get(k) == v for k, v in identity.items())
-              and manifest.get("world", {}).get("build") == BUILD and manifest.get("world", {}).get("sha256") == GAME_SHA256)
+              and expected_hash is not None and world.get("sha256") == expected_hash)
     values = {}
     for filename in ("snapshots.json", "world.json", "observations.json"):
         path = directory / filename
@@ -193,7 +231,192 @@ def audit_capture(audit, directory, tags, expected, identity, prefix):
                   and all(snapshots[tag]["control"]["date_raw"] == snapshots[tag]["state_date_raw"] == expected
                           and snapshots[tag]["control"].get("paused") is True
                           and snapshots[tag]["control"].get("ai_enabled") is False for tag in tags))
-    return {"manifest": manifest, "snapshots": snapshots, "world": world, "observations": values["observations.json"]}
+    observations = values["observations.json"]
+    if snapshots is not None and observations is not None:
+        from native_air_superiority import COLLECTION, TARGETS, project
+        for tag in tags:
+            selected = (information or {}).get(tag, {}).get(TARGETS)
+            snapshot = snapshots.get(tag, {})
+            raw = snapshot.get("information_native_inputs", {}).get("air_superiority_native")
+            info = (observations.get(tag, {}).get("information_context") or {})
+            if selected is None and raw is None and COLLECTION not in info:
+                continue
+
+            def air_binding():
+                return (selected is not None and snapshot["control"]["tag"] == tag
+                        and snapshot["control"]["played_index"] == snapshot["control"]["country_index"]
+                        and project(raw, tag, expected, expected_regions=selected) == info.get(COLLECTION))
+
+            binding = audit.section(prefix + ":air_scope:" + tag, air_binding)
+            audit.add(prefix + ":air_projection:" + tag, binding is True)
+        import native_air_region_coverage as air_coverage
+        for tag in tags:
+            selected = (information or {}).get(tag, {}).get(air_coverage.TARGETS)
+            snapshot = snapshots.get(tag, {})
+            raw = snapshot.get('information_native_inputs', {}).get(air_coverage.INPUT)
+            rows = (observations.get(tag, {}).get('information_context') or {}).get(air_coverage.COLLECTION)
+            if selected is None and raw is None and rows is None:
+                continue
+
+            def coverage_binding():
+                control = snapshot['control']
+                return (selected is not None and control['tag'] == tag and control['paused'] is True
+                        and control['played_index'] == control['country_index']
+                        and air_coverage.project(raw, tag, expected, expected_wings=selected,
+                                                 native_air=snapshot['air']) == rows)
+
+            binding = audit.section(prefix + ':air_coverage_scope:' + tag, coverage_binding)
+            audit.add(prefix + ':air_coverage_projection:' + tag, binding is True)
+        import native_air_telemetry as air_telemetry
+        for tag in tags:
+            selected = (information or {}).get(tag, {}).get(air_telemetry.TARGETS)
+            snapshot = snapshots.get(tag, {})
+            raw = snapshot.get('information_native_inputs', {}).get(air_telemetry.INPUT)
+            rows = (observations.get(tag, {}).get('information_context') or {}).get(air_telemetry.COLLECTION)
+            if selected is None and raw is None and rows is None:
+                continue
+
+            def telemetry_binding():
+                control = snapshot['control']
+                return (selected is not None and control['tag'] == tag and control['paused'] is True
+                        and control['played_index'] == control['country_index']
+                        and air_telemetry.project(raw, tag, expected, expected_wings=selected,
+                                                  native_air=snapshot['air']) == rows)
+
+            binding = audit.section(prefix + ':air_telemetry_scope:' + tag, telemetry_binding)
+            audit.add(prefix + ':air_telemetry_projection:' + tag, binding is True)
+        import native_air_combat_report as air_combat
+        for tag in tags:
+            selected = (information or {}).get(tag, {}).get(air_combat.TARGETS)
+            snapshot = snapshots.get(tag, {})
+            raw = snapshot.get('information_native_inputs', {}).get(air_combat.INPUT)
+            rows = (observations.get(tag, {}).get('information_context') or {}).get(air_combat.COLLECTION)
+            if selected is None and raw is None and rows is None:
+                continue
+
+            def report_binding():
+                control = snapshot['control']
+                if (selected is None or control['tag'] != tag or control['paused'] is not True
+                        or control['played_index'] != control['country_index'] or not isinstance(rows, list)):
+                    return False
+                totals = [{key: value for key, value in row.items() if key != 'latest_own_recorded_sortie'}
+                          for row in rows]
+                if air_combat.chart_rows(raw, tag, expected, expected_regions=selected) != totals:
+                    return False
+                return all('latest_own_recorded_sortie' in row and (
+                    row['latest_own_recorded_sortie'] is None or
+                    0 < row['latest_own_recorded_sortie']['time_raw'] <= expected) for row in rows)
+
+            binding = audit.section(prefix + ':air_combat_scope:' + tag, report_binding)
+            audit.add(prefix + ':air_combat_chart_projection:' + tag, binding is True)
+        import native_visible_contacts as contacts
+        for tag in tags:
+            selected = (information or {}).get(tag, {}).get(contacts.TARGETS)
+            snapshot = snapshots.get(tag, {})
+            raw = snapshot.get('information_native_inputs', {}).get(contacts.INPUT)
+            rows = (observations.get(tag, {}).get('information_context') or {}).get(contacts.COLLECTION)
+            if selected is None and raw is None and rows is None:
+                continue
+
+            def contacts_binding():
+                control = snapshot['control']
+                if (selected is None or control['tag'] != tag
+                        or control['played_index'] != control['country_index'] or not isinstance(rows, list)):
+                    return False
+                projected = contacts.project(raw, tag, expected, expected_provinces=selected)
+                if len(projected) != len(rows):
+                    return False
+                for current, actual in zip(projected, rows):
+                    last = actual.get('last_confirmed')
+                    if current['availability'] == 'unknown' and last is not None:
+                        if (set(last) != {'date_raw', contacts.LOWER_BOUND} or type(last['date_raw']) is not int
+                                or not 0 < last['date_raw'] < expected or not contacts._amount(last[contacts.LOWER_BOUND])):
+                            return False
+                        current['last_confirmed'] = last
+                return projected == rows
+
+            verified = audit.section(f'{prefix}:land_contact_scope:{tag}', contacts_binding)
+            audit.add(f'{prefix}:land_contact_projection:{tag}', verified is True)
+        from own_native_logistics import (HUB_INPUT, HUB_TARGETS, supply_hub_rows,
+                                          AVAILABILITY_INPUT, AVAILABILITY_TARGETS, supply_availability_rows)
+        for tag in tags:
+            snapshot = snapshots.get(tag, {})
+            info = (observations.get(tag, {}).get('information_context') or {})
+            for input_key, targets_key, project_supply in (
+                (HUB_INPUT, HUB_TARGETS, supply_hub_rows),
+                (AVAILABILITY_INPUT, AVAILABILITY_TARGETS, supply_availability_rows),
+            ):
+                selected = (information or {}).get(tag, {}).get(targets_key)
+                raw = snapshot.get('information_native_inputs', {}).get(input_key)
+                rows = info.get('logistics', {}).get('query_collections', {}).get(input_key)
+                if selected is None and raw is None and rows is None:
+                    continue
+
+                def supply_binding():
+                    control = snapshot['control']
+                    return (selected is not None and control['tag'] == tag
+                            and control['played_index'] == control['country_index']
+                            and project_supply(raw, tag, expected, expected_provinces=selected) == rows)
+
+                verified = audit.section(f'{prefix}:{targets_key}_scope:{tag}', supply_binding)
+                audit.add(f'{prefix}:{targets_key}_projection:{tag}', verified is True)
+        from native_division_equipment import COLLECTION as EQ, TARGETS as EQ_TARGETS, INPUT as EQ_INPUT, project as equipment
+        from parse_save import load_save
+        import own_railway_topology as railway
+
+        railway_saves = {}
+
+        def railway_binding(tag, snapshot, enabled, raw, rows):
+            if enabled is not True:
+                return False
+            source = snapshot["military"]["source"]
+            save_path = source["path"]
+            if save_path not in railway_saves:
+                railway_saves[save_path] = load_save(Path(save_path), (), logistics=True)
+            parsed = railway_saves[save_path]
+            control = snapshot["control"]
+            return (source["kind"] == "matching_text_save" and source["date"] == parsed["date"] == snapshot["date"]
+                    and control["tag"] == tag and control["played_index"] == control["country_index"]
+                    and railway.project(parsed, raw, tag, expected, native_world=world) == rows)
+
+        for tag in tags:
+            enabled = (information or {}).get(tag, {}).get(railway.TARGETS)
+            snapshot = snapshots.get(tag, {})
+            raw = snapshot.get("information_native_inputs", {}).get(railway.INPUT)
+            info = observations.get(tag, {}).get("information_context") or {}
+            rows = info.get("logistics", {}).get("query_collections", {}).get(railway.TARGETS)
+            if enabled is True or raw is not None or rows is not None:
+                verified = audit.section(prefix + ':railway_network_scope:' + tag,
+                                         lambda: railway_binding(tag, snapshot, enabled, raw, rows))
+                audit.add(prefix + ':railway_network_projection:' + tag, verified is True)
+        save_cache = {}
+
+        def equipment_binding(tag, snapshot, selected, raw, rows):
+            if selected is None:
+                return False
+            military = snapshot["military"]
+            save = military["source"]["path"]
+            if save not in save_cache:
+                wanted = [t for t in tags if EQ_TARGETS in (information or {}).get(t, {})]
+                save_cache[save] = load_save(Path(save), wanted)
+            frozen = save_cache[save]
+            control = snapshot["control"]
+            return (control["tag"] == tag and control["played_index"] == control["country_index"]
+                    and frozen["date"] == snapshot["date"]
+                    and equipment(raw, tag, expected, frozen["countries"][tag], {r["id"] for r in military["divisions"]},
+                                  expected_ids=selected) == rows)
+
+        for tag in tags:
+            selected = (information or {}).get(tag, {}).get(EQ_TARGETS)
+            snapshot = snapshots.get(tag, {})
+            raw = snapshot.get("information_native_inputs", {}).get(EQ_INPUT)
+            info = (observations.get(tag, {}).get("information_context") or {})
+            if selected is None and raw is None and EQ not in info:
+                continue
+            verified = audit.section(prefix + ":equipment_scope:" + tag,
+                                     lambda: equipment_binding(tag, snapshot, selected, raw, info.get(EQ)))
+            audit.add(prefix + ":division_equipment_projection:" + tag, verified is True)
+    return {"manifest": manifest, "snapshots": snapshots, "world": world, "observations": observations}
 
 
 def audit_sealed(audit, trial, observed, decisions, result, prefix, limit):
@@ -253,6 +476,8 @@ def audit_sealed(audit, trial, observed, decisions, result, prefix, limit):
                           and repair['metadata'].get('requested_model') == call['metadata'].get('requested_model')
                           and repair['response'] == {'confirmed': True} and type(repair['response'].get('confirmed')) is bool)
                 original = {**original, 'observation_id': observation['observation_id']}
+        from battle_stop_selection import bind
+        original = bind(original, observation)
         audit.add(label + ":unchanged_model_referee_execution", original == sealed == executed == result.get("requests", {}).get(tag)
                   and review.get("approved") is True and review.get("request_sha256") == digest(sealed)
                   and decisions.get("request_hashes", {}).get(tag) == digest(sealed))
@@ -267,7 +492,7 @@ def projected_history(rows):
              "private_diplomacy": row.get("own_private_diplomacy") or {}} for row in rows]
 
 
-def audit_scenario_war(audit, phase_dir, spec, identity, date_raw, tags, captured, prefix, *, root_journals=None, skip_save_bytes=False):
+def audit_scenario_war(audit, phase_dir, spec, identity, date_raw, tags, captured, prefix, *, root_journals=None):
     """A director preset has its own journal and counts, never an AI sealed action."""
     from show_context import native_date_hours
     from native_checkpoint import checkpoint_date
@@ -288,7 +513,7 @@ def audit_scenario_war(audit, phase_dir, spec, identity, date_raw, tags, capture
                   intent.get('request_id') == key and all(intent.get(k) == v for k, v in identity.items())
                   and row.get('status') == 'received' and receipt.get('id') == key and receipt.get('ok') is True
                   and receipt.get('thread_id') is not None and receipt.get('thread_id') == receipt.get('main_thread_id')
-                  and isinstance(receipt.get('result'), dict) and receipt['result'].get('ok', True) is not False)
+                  and isinstance(receipt.get('result'), dict) and receipt['result'].get('ok') is True)
     def result(suffix, operation, payload):
         row = records.get(rid + suffix, {})
         audit.add(prefix + ':scenario_request:' + suffix, row.get('intent', {}).get('operation') == operation
@@ -346,7 +571,7 @@ def audit_scenario_war(audit, phase_dir, spec, identity, date_raw, tags, capture
     audit.add(prefix + ':scenario_independent_war_effect', phase.get('after') == after and after.get('at_war') is True
               and after.get('shared_war_relation_count', 0) > 0)
     allowed |= set(after_ids)
-    posts = [row for row in records.values() if row.get('intent', {}).get('payload', '').startswith(NATIVE_POST_PREFIXES)]
+    posts = [row for row in records.values() if native_post_intent(row.get('intent', {}))]
     audit.add(prefix + ':scenario_only_original_order_once', set(records) == allowed and len(posts) == expected_posts
               and phase.get('posted_by_preset') is bool(expected_posts))
     notice = {'actor': actor, 'target': target, 'date_raw': date_raw, 'at_war': True,
@@ -375,7 +600,7 @@ def audit_scenario_war(audit, phase_dir, spec, identity, date_raw, tags, capture
                   and all(Path(row.get('military', {}).get('source', {}).get('path', '')).resolve() == save.resolve()
                           for row in captured['snapshots'].values()))
     audit.add(prefix + ':scenario_capture_war_relation', any(
-        {war.get('first'), war.get('second')} == {actor, target} for war in captured['world'].get('public_wars', [])))
+        {war.get('first'), war.get('second')} == {actor, target} for war in (captured.get('world') or {}).get('public_wars', [])))
     return len(posts), notice
 
 
@@ -835,6 +1060,27 @@ def audit_deployment_export(audit, trial, episode, show, prefix):
     audit.add(prefix + ':deployment_progress_private_and_literal', actual == expected)
 
 
+def audit_private_mail(audit, trial, tags, turn_id, initial, calls, show, prefix, *, tactical):
+    private = list(initial)
+    replies_enabled = show.get("private_replies", True)
+    for tag in tags:
+        prior = private_context(tag, initial)["received"]
+        path = trial / "private_replies" / (tag + ".json")
+        call = calls.get("reply_" + tag)
+        if tactical or replies_enabled:
+            replies = read(path)
+            check_replies(replies, tag, prior, tags, turn_id)
+            private.extend({"country": tag, **row, "kind": "reply"} for row in replies["replies"])
+            if prior and not tactical:
+                audit.add(prefix + ":reply_response:" + tag, call is not None and response(call) == replies)
+            else:
+                audit.add(prefix + ":empty_reply_without_provider:" + tag, call is None and not replies["replies"])
+        else:
+            audit.add(prefix + ":replies_disabled:" + tag, not path.exists() and call is None)
+    audit.add(prefix + ":canonical_private_mail", private == read(trial / "private_messages.json"))
+    return private
+
+
 def audit_players(audit, trial, config, observed, decisions, prefix, switch_steps=(), *, audience_config=None,
                   completed_at=None, projection_version=NATIVE_BRIEF_V1):
     tags = config["countries"]
@@ -899,14 +1145,8 @@ def audit_players(audit, trial, config, observed, decisions, prefix, switch_step
     if projection_version == NATIVE_BRIEF_V6:
         required |= {(('player_tools_' + tag + '_1') if active_tools else ('native_request_' + tag)) for tag in tags}
     audit.add(prefix + ":required_model_calls", required <= set(calls))
-    private = list(initial)
-    for tag in tags:
-        replies = read(trial / "private_replies" / (tag + ".json"))
-        check_replies(replies, tag, private_context(tag, initial)["received"], tags, observed[tag]["turn_id"])
-        private.extend({"country": tag, **row, "kind": "reply"} for row in replies["replies"])
-        if private_context(tag, initial)["received"]:
-            audit.add(prefix + ":reply_response:" + tag, response(calls["reply_" + tag]) == replies)
-    audit.add(prefix + ":canonical_private_mail", private == read(trial / "private_messages.json"))
+    private = audit_private_mail(audit, trial, tags, observed[tags[0]]["turn_id"], initial, calls,
+                                 config["show"], prefix, tactical=tactical)
     audit.add(prefix + ":literal_commitments", ledger(public, private, observed[tags[0]]["turn_id"]) == read(trial / "commitments.json"))
     if optional and limit:
         audit.add(prefix + ":public_round_limit", decisions.get("communication_rounds") == limit and (tactical or config["communication_rounds"] == limit))
@@ -946,7 +1186,7 @@ def audit_players(audit, trial, config, observed, decisions, prefix, switch_step
         if derived:
             audit.add(prefix + ':derived_only_v6:' + label, projection_version == NATIVE_BRIEF_V6)
             if not (active_tools and record.get("player_tools_contract") == "iron.active-player.v1"):
-                audit_derived_record(audit, label, record, calls, bases.get(tag, {}), prefix)
+                audit_derived_record(audit, label, record, calls, bases.get(tag, {}), prefix, show=config["show"])
             if phase == 'frozen_query':
                 continue
         if phase == 'native_request':
@@ -1054,8 +1294,9 @@ def audit_players(audit, trial, config, observed, decisions, prefix, switch_step
             expected_own = versioned_native_brief(projection_source, projection_version)
             if projection_version in (NATIVE_BRIEF_V5, NATIVE_BRIEF_V6):
                 from native_information import information_brief
-                expected_own = information_brief(projection_source, projection_phase)
-                if projection_version == NATIVE_BRIEF_V6 and phase in ('decision', 'native_request'):
+                expected_own = information_brief(projection_source, projection_phase, maneuver_review=config["show"].get("maneuver_review", False))
+                from player_change_review import maneuver_only
+                if projection_version == NATIVE_BRIEF_V6 and not maneuver_only(config['show']) and phase in ('decision', 'native_request'):
                     from model_trial import native_proposal_targets
                     expected_own['proposal_targets'] = native_proposal_targets(projection_source)
                 if projection_version == NATIVE_BRIEF_V5 and phase in ("intent", "decision"):
@@ -1077,6 +1318,19 @@ def audit_players(audit, trial, config, observed, decisions, prefix, switch_step
                               (payload.get('own_proposal_results') == proposal_delivery(proposal)
                                and record.get('proposal_round') == 'native_proposals/' + tag + '.json') if proposal else
                               'own_proposal_results' not in payload and 'proposal_round' not in record)
+            from battle_review_brief import KEY as battle_review_key, TASK as battle_task, project as battle_project
+            expected_operation = None
+            if tactical:
+                battle_anchor = config["show"]["operation_anchors"][tag]
+                expected_operation = {"country": tag, "source_turn": battle_anchor["turn_id"],
+                                      **{k: battle_anchor["intent"][k] for k in ("goal", "plan")},
+                                      "sealed_decision": battle_anchor["decision"]}
+            expected_own = battle_project(expected_own, projection_source, projection_phase, config["show"],
+                                          intent=intents[tag] if projection_phase == "decision" else None,
+                                          operation=expected_operation)
+            if battle_review_key in expected_own and not (active_tools and
+                    (config["show"].get("deployment_objectives") or config["show"].get("march_support"))):
+                audit.add(prefix + ":battle_review_task:" + label, payload["task"].startswith(battle_task))
             if config["show"].get("compact_native_context"):
                 expected_own = compact_native_context({"own_observation": expected_own})["own_observation"]
             if active_tools and phase == 'decision' and (config['show'].get('deployment_objectives') or config['show'].get('march_support')) and 'action_menu_notice' in expected_own:
@@ -1180,16 +1434,49 @@ def audit_players(audit, trial, config, observed, decisions, prefix, switch_step
     return calls
 
 
+def native_post_intent(intent):
+    from native_occupation_actions import OPERATION, POST_VERBS
+    payload = intent.get("payload", "")
+    verb = payload.partition(" ")[0]
+    return (payload.startswith(NATIVE_POST_PREFIXES) or
+            intent.get("operation") == OPERATION and verb in POST_VERBS or
+            intent.get("operation") in {sea_air.province.OPERATION, sea_air.province.SUPPLY_OPERATION}
+            and verb in {"province_enqueue_post", "province_remove_post"} or
+            intent.get("operation") == sea_air.area_defense.OPERATION and verb in {"postCreate", "postCancel"} or
+            intent.get("operation") == sea_air.scientist.OPERATION and verb in {"postAssign", "postRemove"} or
+            intent.get("operation") == sea_air.scientific_project.OPERATION and verb == "postStart" or
+            intent.get("operation") == sea_air.project_lifecycle.OPERATION and verb in {"postStop", "postRestart"} or
+            intent.get("operation") == sea_air.navy_exercise.OPERATION and verb in {"postStart", "postStop"} or
+            intent.get("operation") == sea_air.attachment.OPERATION and verb in {"postAttach", "postDetach"} or
+            intent.get("operation") == sea_air.transfer_cancel.OPERATION and verb == "postCancel" or
+            any(intent.get("operation") == domain.OPERATION and payload.partition(" ")[0] in domain.VERBS.values()
+                for domain in BILATERAL_MODULES.values()))
+
+
 def audit_native_posts(audit, intents, receipts, expected_actions, facts, prefix, *, trade_adapter=trade, production_adapter=production_backend.legacy):
-    posts = [row for row in intents if row["payload"].startswith(NATIVE_POST_PREFIXES)]
+    posts = [row for row in intents if native_post_intent(row)]
     audit.add(prefix + ":no_extra_native_posts", len(posts) == sum(len(action_commands(tag, action, trade_adapter=trade_adapter, production_adapter=production_adapter)) for tag, action in expected_actions))
     for tag, action in expected_actions:
         label = prefix + ":action:" + action["id"]
+        if action["kind"] == STOP_KIND:
+            (op, wire), = action_commands(tag, action)
+            (build_op, build_wire), = action_commands(tag, action, build=True)
+            dispatched = [r for r in posts if r["operation"] == op and r["payload"] == wire]
+            built = [r for r in intents if r["operation"] == build_op and r["payload"] == build_wire]
+            def result(rows):
+                return receipts.get(rows[0]["request_id"], {}).get("result", {}) if len(rows) == 1 else {}
+            audit.add(label + ":posted_once_acknowledged", len(dispatched) == 1
+                      and dispatched[0]["mutation"] is True and stop_receipt_verified(result(dispatched), action, posted=True))
+            audit.add(label + ":one_exact_roster_build_before_post", len(built) == len(dispatched) == 1
+                      and built[0]["mutation"] is False and intents.index(built[0]) < intents.index(dispatched[0])
+                      and stop_receipt_verified(result(built), action, posted=False)
+                      and result(built)["before"] == result(dispatched).get("before"))
+            continue
         acknowledged = []
         for operation, payload in action_commands(tag, action, trade_adapter=trade_adapter, production_adapter=production_adapter):
             dispatched = [row for row in posts if row["operation"] == operation and row["payload"] == payload]
             ack = receipts.get(dispatched[0]["request_id"], {}).get("result", {}) if len(dispatched) == 1 else {}
-            acknowledged.append(len(dispatched)==1 and (justification.receipt_ready(ack,action,posted=True,kind=action["kind"])if action["kind"]in justification.FIELDS else access_revoke.receipt_ready(ack,action,posted=True) if action["kind"] in access_revoke.FIELDS else template_edit.receipt_ready(ack,action["kind"],posted=True,template_handle=action["template_handle"],quote=action["quote"]) if action["kind"] in template_edit.FIELDS else logistics.receipt_ready(ack,action["kind"],action,posted=True,quote=action["quote"]) if action["kind"] in logistics.FIELDS else recruitment.receipt_ready(ack,action["kind"],action,posted=True,quote=action["quote"]) if action["kind"] in recruitment.FIELDS else templates.receipt_ready(ack,action["kind"],posted=True,template_handle=action["template_handle"],quote=action["quote"]) if action["kind"] in templates.FIELDS else army_ef.receipt_ready(ack,action["kind"],action,posted=True)if action["kind"]in army_ef.QUALIFIED_FIELDS else ack.get("queue_accepted")is True and ack.get("posted")is True))
+            acknowledged.append(len(dispatched)==1 and (justification.receipt_ready(ack,action,posted=True,kind=action["kind"])if action["kind"]in justification.FIELDS else DIPLOMATIC_RELATION_ACTIONS[action["kind"]].receipt_ready(ack,action,posted=True) if action["kind"] in DIPLOMATIC_RELATION_ACTIONS else template_edit.receipt_ready(ack,action["kind"],posted=True,template_handle=action["template_handle"],quote=action["quote"]) if action["kind"] in template_edit.FIELDS else logistics.receipt_ready(ack,action["kind"],action,posted=True,quote=action["quote"]) if action["kind"] in logistics.FIELDS else recruitment.receipt_ready(ack,action["kind"],action,posted=True,quote=action["quote"]) if action["kind"] in recruitment.FIELDS else templates.receipt_ready(ack,action["kind"],posted=True,template_handle=action["template_handle"],quote=action["quote"]) if action["kind"] in templates.FIELDS else army_ef.receipt_ready(ack,action["kind"],action,posted=True)if action["kind"]in army_ef.QUALIFIED_FIELDS else ack.get("queue_accepted")is True and ack.get("posted")is True))
         audit.add(label + ":posted_once_acknowledged", bool(acknowledged) and all(acknowledged))
         if action['kind'] == GROUP_KIND:
             members = [row for row in facts if row['event'] == 'group_member_effect'
@@ -1202,15 +1489,137 @@ def audit_native_posts(audit, intents, receipts, expected_actions, facts, prefix
                           for i, (row, member) in enumerate(zip(members, expected))))
 
 
-def audit_native_execution(audit, directory, execution, plan, native, compatibility, journals, identity, prefix, *, skip_save_bytes):
+def audit_bilateral_management(audit, facts, receipts, identity, tag, action, effect, after, final_date, entry, label):
+    kind = action["kind"]
+    domain = BILATERAL_ACTIONS[kind]
+    prefix = "support" if domain is support else domain.MODULE
+    args = {key: action[key] for key in domain.FIELDS[kind]}
+    op, wire = domain.payload(tag, kind, args)
+    date = args["expected_date"]
+    posts = [row for row in facts if row.get("event") == "intent" and row.get("mutation") is True
+             and row.get("operation") == op and row.get("payload") == wire]
+
+    def reads(segment, observed_date, *, before=False):
+        result = {}
+        for key, read_wire in domain.read_wires(tag, kind, args, observed_date, before=before):
+            matching = [row for row in segment if row.get("event") == "intent" and row.get("mutation") is False
+                        and row.get("operation") == op and row.get("payload") == read_wire]
+            result[key] = domain.project_read(key, receipts[matching[-1]["request_id"]]["result"], args, observed_date)
+        return result
+
+    try:
+        post, = posts
+        position, observed_position = facts.index(post), facts.index(effect)
+        pre = reads(facts[:position], date, before=True)
+        applied = reads(facts[position:observed_position], date)
+        retained = reads(facts[observed_position:], final_date)
+        ack = receipts[post["request_id"]]["result"]
+        _, build_wire = domain.payload(tag, kind, args, build=True)
+        built = [receipts[row["request_id"]]["result"] for row in facts[:position]
+                 if row.get("event") == "intent" and row.get("mutation") is False
+                 and row.get("operation") == op and row.get("payload") == build_wire
+                 and row["request_id"].endswith(".construct")]
+        good = (args["process_identity"] == identity and len(built) == 1
+                and domain.matches_receipt(kind, args, built[0], posted=False)
+                and domain.matches_receipt(kind, args, ack, posted=True)
+                and pre == effect[prefix + "_before"] and domain.baseline(kind, args, pre)
+                and ack == effect[prefix + "_post_receipt"] and retained == after["observed"])
+        if domain.requires_save(kind):
+            from native_capture import _save_date
+            from parse_save import load_save
+            proof = effect[domain.SAVE_PURPOSE]
+            saved, control = proof["save"], proof["control"]
+            path = Path(saved["path"])
+            save_intent, = [row for row in facts[position:observed_position]
+                            if row.get("event") == "intent" and row.get("mutation") is True
+                            and row.get("operation") == "native_control_v1" and row.get("payload") == "save " + saved["basename"]]
+            options = {"peace_conferences": True} if domain is surrender else {}
+            parsed = load_save(path, [tag, args["peer"]], **options)
+            check = domain.saved_effect(kind, args, parsed, tag, _save_date(control),
+                                        **({"raw": applied} if domain is surrender else {}))
+            good = (good and control["paused"] is True and control["date_raw"] == date
+                    and control["played_index"] == control["country_index"] == args["actor_index"]
+                    and saved["file_verified"] is True and path.stat().st_size == saved["bytes"]
+                    and receipts[save_intent["request_id"]]["result"] == saved["handler_ack"]
+                    and check == proof["checks"] and check["verified"] is True)
+            applied["saved"] = check
+        good = good and applied == effect["observed"]
+        if kind == domain.SEND:
+            good = (good and domain.submission(args, applied) and domain.submission(args, retained, after_clock=True)
+                    and effect.get("submission_verified") is True and effect["effect_verified"] is False
+                    and entry.get("submission_verified") is True and entry.get("status") == "submitted"
+                    and entry.get("delivery_status") == entry.get("recipient_decision") == "unknown"
+                    and after.get("submission_record_present_after_clock") is True)
+        else:
+            good = good and domain.effect(kind, args, applied) and domain.effect(kind, args, retained, after_clock=True)
+        if surrender.accepts(action):
+            opened = applied["saved"]["conference"]["id"]
+            interruptions = [f for f in facts[observed_position:] if f.get("event") == "clock_interrupted"]
+            resumes = [f for f in facts[observed_position:] if f.get("event") == "resume_reconciled"
+                       and f.get("peace_resolution", {}).get("conference") == opened]
+            steps = [f for f in facts[observed_position:] if f.get("event") == "intent" and f.get("mutation")
+                     and f.get("operation") == "native_clock_v1" and f.get("payload", "").startswith("step ")]
+            good = (good and bool(interruptions) and len(resumes) == 1 and bool(steps)
+                    and interruptions[0].get("reason") == "peace_conference"
+                    and interruptions[0].get("observed_hour_delta") == 0
+                    and interruptions[0].get("details", {}).get("peace_conference") == {**opened, "completed": False}
+                    and facts.index(interruptions[0]) < facts.index(resumes[0]) < facts.index(steps[0]))
+    except (IndexError, KeyError, ValueError, TypeError, OSError, RuntimeError):
+        good = False
+    audit.add(label + (":garrison_exact_receipts_scope_and_effect" if domain is support else
+                       ":conditional_peace_exact_receipts_scope_and_effect"), good)
+
+
+def audit_selected_stop_effect(audit, facts, receipts, tag, action, effect, after, label):
+    """Reconstruct the selected members' readback from independently journaled reads."""
+    (op, wire), = action_commands(tag, action)
+    posted = [i for i, row in enumerate(facts) if row["event"] == "intent"
+              and row["operation"] == op and row["payload"] == wire]
+    terminal = [i for i, row in enumerate(facts) if row["event"] == "after_clock_effect"
+                and row["country"] == tag and row["action_id"] == action["id"]]
+    effect_index = facts.index(effect)
+    expected_reads = {f"inspect_unit {tag} {unit['unit_id']}": unit["unit_id"] for unit in action_units(action)}
+
+    def readback(start, end):
+        units = {}
+        for row in facts[start:end]:
+            if row["event"] == "intent" and row["operation"] == "native_move" and row["payload"] in expected_reads:
+                uid = expected_reads[row["payload"]]
+                result = receipts.get(row["request_id"], {}).get("result")
+                if row["mutation"] is not False or not isinstance(result, dict) or result.get("ok") is not True:
+                    return None
+                units[uid] = {**result, "unit_id": uid}
+        return {"units": [units[uid] for uid in expected_reads.values()]} if len(units) == len(expected_reads) else None
+
+    immediate = readback(posted[0] + 1, effect_index) if len(posted) == 1 and posted[0] < effect_index else None
+    audit.add(label + ":selected_stop_members_immediate", immediate is not None and effect["observed"] == immediate
+              and effect["stop_status"] == stop_status(action, immediate) and effect["stop_outcome"] == "full"
+              and effect["queue_acknowledged"] is True and effect["effect_verified"] is True)
+    last_clock = max((i for i, row in enumerate(facts) if row["event"] == "clock_effect"), default=effect_index)
+    final = readback(max(effect_index, last_clock) + 1, terminal[0]) if len(terminal) == 1 else None
+    audit.add(label + ":selected_stop_members_after_clock", final is not None and after["observed"] == final
+              and after["stop_status"] == stop_status(action, final)
+              and after == {k: v for k, v in facts[terminal[0]].items() if k not in {"event", "utc"}})
+
+
+def audit_native_execution(audit, directory, execution, plan, native, compatibility, journals, identity, prefix,
+                           *, skip_save_bytes, prior_samples=()):
+    import player_change_review as change_review
     trade = trade_backend.for_plan(plan)
     facts = [json.loads(line) for line in (execution / "audience_facts.jsonl").read_text(encoding="utf-8").splitlines() if line]
+    import private_review_clock as private_clock
+    window = plan.get(private_clock.PLAN)
+    conditions = private_clock.active_conditions(window) if window is not None else None
+    change_review.audit_execution(audit, facts, plan, native, prefix, check_final_save=not skip_save_bytes,
+                                  conditions_override=conditions, prior_samples=prior_samples)
     if plan.get("clock_policy", {}).get("combat_start_interrupt"):
         from combat_boundary import audit_combat_boundaries
         audit_combat_boundaries(audit, facts, plan, prefix)
     intents = [row for row in facts if row["event"] == "intent"]
-    receipts = {row["request_id"]: row for row in facts if row["event"] == "receipt"}
+    receipt_rows = [row for row in facts if row["event"] == "receipt"]
+    receipts = {row["request_id"]: row for row in receipt_rows}
     audit.add(prefix + ":unique_dispatch_intents", len(intents) == len({row["request_id"] for row in intents}))
+    audit.add(prefix + ":unique_dispatch_receipts", len(receipt_rows) == len(receipts))
     for row in intents:
         rid = row["request_id"]
         record = journals.get(rid, {})
@@ -1223,6 +1632,7 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
                   and receipt.get("thread_id") == receipt.get("main_thread_id")
                   and receipt.get("result") == receipts.get(rid, {}).get("result"))
     effects = [row for row in facts if row["event"] == "action_effect"]
+    effect_counts = {"verified": 0, "unknown": 0, "not_verified": 0, "missing": 0}
     final = {(row["country"], row["action_id"]): row for row in native["effects"]}
     actual = {(row["country"], row["action"]["id"]): row for row in compatibility["actions"]}
     expected_actions = [(country["tag"], action) for country in plan["countries"] for action in country["actions"]]
@@ -1236,17 +1646,86 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
         label = prefix + ":action:" + action["id"]
         rows = [row for row in effects if row["country"] == tag and row["action"]["id"] == action["id"]]
         if len(rows) != 1:
+            effect_counts["missing"] += 1
             continue
         effect, after, entry = rows[0], final[(tag, action["id"])], actual[(tag, action["id"])]
-        verified = NativeTurn.effect(action, effect["observed"],before=effect.get('sea_air_before',effect.get('trade_before', effect.get('registered_army_before',effect.get('organization_before', effect.get('production_before'))))), receipt=effect.get('justification_post_receipt',effect.get('access_revoke_post_receipt',effect.get('trade_post_receipt'))), trade_adapter=trade)
+        verified = NativeTurn.effect(action, effect["observed"],before=effect.get('navy_setting_before') or effect.get('strategic_before') or effect.get('sea_air_before',effect.get('trade_before', effect.get('registered_army_before',effect.get('organization_before', effect.get('production_before'))))), receipt=effect.get('justification_post_receipt',effect.get('access_revoke_post_receipt',effect.get('trade_post_receipt'))), trade_adapter=trade)
+        if sea_air.GROUND_BASELINE in action:
+            ground_reads = {}
+            for index, row in enumerate(intents):
+                operation = row['operation']
+                if operation != sea_air.transfer.OPERATION or row['payload'] != f'list {tag}' or row['mutation']:
+                    continue
+                phase = row['request_id'].rsplit('.', 1)[-1]
+                if phase not in ('groundbuild', 'groundpost'):
+                    continue
+                live = receipts.get(row['request_id'], {}).get('result')
+                try:
+                    sea_air.verify_ground_command(live, tag, action)
+                except (KeyError, TypeError, ValueError):
+                    continue
+                ground_reads.setdefault(phase, []).append(index)
+            positions = {}
+            for name, building in (('build', True), ('post', False)):
+                commands = action_commands(tag, action, build=building)
+                positions[name] = [i for i, row in enumerate(intents)
+                                   if (row['operation'], row['payload']) in commands and row['mutation'] is not building]
+            ground_build, ground_post = ground_reads.get('groundbuild', []), ground_reads.get('groundpost', [])
+            audit.add(label + ':same_own_stationary_wing_before_build_and_post',
+                      len(ground_build) == len(ground_post) == len(positions['build']) == len(positions['post']) == 1
+                      and ground_build[0] < positions['build'][0] < ground_post[0] < positions['post'][0])
         if action['kind']in active_naval.FIELDS:
             impact=active_naval.impact(action['kind'],action,effect['production_before'],effect['observed'])
             audit.add(label+':exact_active_naval_work_and_full_queue',impact.get('verified')is True and effect.get('active_naval_impact')==impact and effect.get('verified_field')=='active_naval_full_queue_work_and_PP' and effect.get('industrial_refund_status')=='not_inferred' and effect.get('actual_manpower_pool_change')is None)
+        import native_occupation_actions as occupation
+        if action["kind"] in occupation.FIELDS:
+            kind = action["kind"]
+            try:
+                from native_capture import _save_date
+                from parse_save import load_save
+                proof = effect["occupation_effect_save"]
+                saved, control = proof["save"], proof["control"]
+                save_path = Path(saved["path"])
+                dispatched = [r for r in facts if r.get("event") == "intent" and r.get("mutation") is True
+                              and r.get("operation") == occupation.OPERATION
+                              and r.get("payload") == occupation.payload(tag, kind, {k: action[k] for k in occupation.FIELDS[kind]})[1]]
+                save_intents = [r for r in facts if r.get("event") == "intent"
+                                and r.get("operation") == "native_control_v1"
+                                and r.get("payload") == "save " + saved["basename"]]
+                trace_ok = (len(dispatched) == len(save_intents) == 1
+                            and facts.index(dispatched[0]) < facts.index(save_intents[0]) < facts.index(effect)
+                            and receipts[dispatched[0]["request_id"]]["result"] == effect["occupation_post_receipt"]
+                            and receipts[save_intents[0]["request_id"]]["result"] == saved["handler_ack"])
+                def exact_read(segment, date, state):
+                    wire = occupation.effect_read_wire(kind, action, date)
+                    return any(occupation.matches_effect_read(receipts[r["request_id"]]["result"], kind, action, date, state)
+                               for r in segment if r.get("event") == "intent" and r.get("operation") == occupation.OPERATION
+                               and r.get("payload") == wire and r.get("mutation") is False)
+                read_ok = (trace_ok and exact_read(
+                    facts[facts.index(dispatched[0])+1:facts.index(save_intents[0])],
+                    action["expected_date"], effect["observed"]))
+                retained = exact_read(facts[facts.index(effect)+1:], native["date_raw"], after["observed"])
+                options = {"country_systems": True} if kind in occupation.subjects.FIELDS else {}
+                checked = occupation.saved_effect(kind, action, load_save(save_path, [tag], **options), tag, _save_date(control))
+                good = (read_ok and retained and saved["file_verified"] is True and save_path.stat().st_size == saved["bytes"]
+                        and control["paused"] is True and control["played_index"] == control["country_index"] == action["actor_index"]
+                        and control["date_raw"] == action["expected_date"] and
+                        occupation.matches_receipt(kind, action, effect["occupation_post_receipt"], posted=True)
+                        and checked == proof["checks"] == effect["observed"]["saved"])
+            except (KeyError, ValueError, TypeError, RuntimeError, OSError, IndexError):
+                good = False
+            audit.add(label + ":occupation_normal_save_and_receipt", good)
+        if action["kind"] in BILATERAL_ACTIONS:
+            audit_bilateral_management(audit, facts, receipts, identity, tag, action, effect, after, native["date_raw"], entry, label)
         pending = action["kind"] in MOVEMENT_KINDS and not action_arrival(action, effect['observed'])
         audit.add(label + ":truthful_dispatch_effect", effect["effect_verified"] == verified
-                  and entry["status"] == ("submitted" if action["kind"]==diplomacy_actions.SEND and effect.get("submission_verified") else "applied" if verified else "unknown")
+                  and entry["status"] == ("submitted" if action["kind"] in {diplomacy_actions.SEND, *BILATERAL_SENDS}
+                                           and effect.get("submission_verified") else "applied" if verified else "unknown")
                   and entry["effect_status"] == ("ordered" if verified and pending else "full" if verified else "unknown")
                   and entry["verification"]["observations"] == effect["observed"])
+        effect_counts["verified" if verified else "unknown" if verified is None else "not_verified"] += 1
+        if action["kind"] == STOP_KIND:
+            audit_selected_stop_effect(audit, facts, receipts, tag, action, effect, after, label)
         if action['kind']in justification.FIELDS:
             kind=action['kind'];op,wire=justification.payload(tag,kind,justification.frozen_args(action))
             posts=[r for r in intents if r['operation']==op and r['payload']==wire]
@@ -1264,30 +1743,79 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
             except (KeyError,TypeError,ValueError):pass
             audit.add(label+':justification_exact_native_receipts',baseline_ok and previous==effect.get('justification_before')and following==effect.get('justification_after')and following==effect['observed']and ack is not None and ack==effect.get('justification_post_receipt')and justification.receipt_ready(ack,action,posted=True,kind=kind)and justification.effect(kind,action,following,attempt=ack))
             audit.add(label+':justification_clock_receipts',final_reads==after['observed'])
-        if action['kind'] in access_revoke.FIELDS:
-            kind=action['kind'];op,wire=access_revoke.payload(tag,kind,access_revoke.frozen_args(action))
+        if cancellation := DIPLOMATIC_RELATION_ACTIONS.get(action['kind']):
+            kind = action['kind']
+            op, wire = cancellation.payload(tag, kind, cancellation.frozen_args(action))
             posts=[r for r in intents if r['operation']==op and r['payload']==wire]
             ack=receipts.get(posts[0]['request_id'],{}).get('result') if len(posts)==1 else None
             position=next((i for i,r in enumerate(facts) if r.get('event')=='intent' and len(posts)==1 and r.get('request_id')==posts[0]['request_id']),-1)
             def bound_revoke_reads(segment,date):
-                wire=f"read_access {date} {tag} {action['recipient']}"
+                ((_, wire),) = cancellation.read_wires(tag, kind, action, date)
                 ids={r['request_id'] for r in segment if r.get('event')=='intent' and r.get('operation')==op and r.get('payload')==wire}
                 values=[r['result'] for r in segment if r.get('event')=='receipt' and r.get('request_id')in ids]
                 if not values:return None
-                return {'process_identity':identity,'actor':tag,'recipient':action['recipient'],'snapshot':values[-1]['snapshot']}
+                snapshot = values[-1]['snapshot']
+                if cancellation is guarantee:
+                    snapshot = guarantee.project_snapshot(snapshot)
+                return {'process_identity':identity,'actor':tag,'recipient':action['recipient'],'snapshot':snapshot}
             previous=bound_revoke_reads(facts[:position],action['expected_date']) if position>=0 else None
             following=bound_revoke_reads(facts[position:facts.index(effect)],action['expected_date']) if position>=0 else None
             final_reads=bound_revoke_reads(facts[facts.index(effect):],native['date_raw'])
             baseline_ok=False
-            try:access_revoke.baseline(kind,action,previous);baseline_ok=True
+            try:cancellation.baseline(kind,action,previous);baseline_ok=True
             except (KeyError,TypeError,ValueError):pass
             audit.add(label+':renounce_exact_native_receipts',baseline_ok and previous==effect.get('access_revoke_before')
                 and following==effect['observed'] and following==effect.get('access_revoke_after')
                 and ack is not None and ack==effect.get('access_revoke_post_receipt')
-                and access_revoke.receipt_ready(ack,action,posted=True)
-                and access_revoke.effect(kind,action,following,attempt=ack)
-                and effect.get('cost_raw') is None and effect.get('cooldown_raw') is None)
+                and cancellation.receipt_ready(ack,action,posted=True)
+                and cancellation.effect(kind,action,following,attempt=ack)
+                and effect.get('cost_raw') == (action['cost_raw'] if cancellation in GUARANTEE_EFFECT_MODULES
+                    else action['immediate_cost_raw'] if cancellation is improve_relations else None)
+                and effect.get('cooldown_raw') is None)
             audit.add(label+':renounce_clock_receipts',final_reads==after['observed'])
+            if cancellation in DIPLOMATIC_BASELINE_SAVES:
+                def audit_relation_saves():
+                    from parse_save import load_save
+                    purposes = (DIPLOMATIC_BASELINE_SAVES[cancellation], cancellation.SAVE_PURPOSE)
+                    prior, immediate = (effect[purpose]['save'] for purpose in purposes)
+                    timeline = []
+                    for purpose, save in zip(purposes, (prior, immediate)):
+                        registered = [j for j, row in enumerate(facts) if row['event'] == purpose
+                                      and save == {k: v for k, v in row.items() if k not in ('event', 'utc')}]
+                        requests = [row for row in intents if row['operation'] == 'native_control_v1'
+                                    and row['payload'] == 'save ' + save['basename']
+                                    and row['request_id'].endswith('.' + purpose)]
+                        if (len(registered) != 1 or len(requests) != 1 or not save['file_verified']
+                                or receipts[requests[0]['request_id']]['result'] != save['handler_ack']):
+                            return False
+                        timeline.append(registered[0])
+                    if not timeline[0] < position < timeline[1] < facts.index(effect) or effect[cancellation.SAVE_PURPOSE]['verified'] is not True:
+                        return False
+                    if cancellation in GUARANTEE_EFFECT_MODULES:
+                        quote = (effect['tension_quote_raw'] == action['tension_quote_raw']
+                                 and effect['world_tension_before_raw'] == previous['snapshot']['world_tension_raw']
+                                 and effect['world_tension_after_raw'] == following['snapshot']['world_tension_raw'])
+                    else:
+                        quote = effect['daily_cost_quote_raw'] == action['daily_cost_raw']
+                    pair = [tag, action['recipient']]
+                    start = load_save(Path(prior['path']), pair)
+                    return (quote and cancellation.saved_effect(action, start, load_save(Path(immediate['path']), pair))
+                            and cancellation.saved_effect(action, start, load_save(Path(native['save']['path']), pair), after_clock=True))
+                good = audit.section(label + ':' + cancellation.MODULE + '_save_records', audit_relation_saves)
+                audit.add(label + ':directed_relation_fees_and_normal_save_retention', good is True)
+                if cancellation in GUARANTEE_EFFECT_MODULES:
+                    result_fields = {'political_power_cost_raw': effect.get('cost_raw'),
+                                     'world_tension_quote_raw': effect.get('tension_quote_raw'),
+                                     'world_tension_before_raw': effect.get('world_tension_before_raw'),
+                                     'world_tension_after_raw': effect.get('world_tension_after_raw')}
+                else:
+                    result_fields = {'active': kind == improve_relations.START,
+                                     'immediate_political_power_cost_raw': effect.get('cost_raw'),
+                                     'daily_political_power_quote_raw': effect.get('daily_cost_quote_raw')}
+                audit.add(label + ':relation_result_separates_observed_effect_from_quote',
+                          good is True and entry.get(cancellation.MODULE) == {
+                              'recipient': action['recipient'], 'same_hour_save_verified': True, **result_fields,
+                          })
         if action['kind'] in diplomacy_actions.FIELDS:
             kind=action['kind']
             op,wire=diplomacy_actions.payload(tag,kind,{k:action[k] for k in diplomacy_actions.FIELDS[kind]})
@@ -1377,16 +1905,20 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
             audit.add(label+':sea_air_scope_and_original_receipt',
                 baseline_ok and effect.get('sea_air_after')==effect['observed']
                 and effect.get('sea_air_post_receipt')==post_result
+                and (action['kind'] not in sea_air.SEA_AIR_RECEIPT_BOUND or sea_air.matches_setting_receipt(action['kind'], action, post_result, posted=True))
                 and entry.get('native_receipt')==effect.get('sea_air_post_receipt')
                 and entry.get('affected_resources')==[list(x)for x in sea_air.resources(action['kind'],action)]
-                and entry.get('cost_status')=='unknown'
+                and entry.get('cost_status') == (sea_air.PROJECT_COST_STATUS.get(action['kind'], 'unknown')
+                    if effect.get('supply_save_verified') is True else 'unknown')
                 and entry.get('arrival_status')==(sea_air.transfer.status(action,after['observed'])if action['kind']==sea_air.TRANSFER else'unknown')
                 and entry.get('support_status')=='unknown')
-            if action['kind']==sea_air.SUPPLY:
+            if action['kind'] in sea_air.SUPPLY_SETTINGS:
+                kind = action['kind']
+                supply = sea_air.MULTI_KIND_SETTINGS.get(kind) or sea_air.supply_module(kind)
                 inventory=effect.get('supply_save_verification',{})
                 try:
-                    value=sea_air.supply.read_evidence(inventory['private_evidence'],tag,action['expected_date'])
-                    checked=sea_air.supply.saved_checks(action,sea_air.supply.private_parsed(value))
+                    value=supply.read_evidence(inventory['private_evidence'],tag,action['expected_date'])
+                    checked=sea_air.verify_saved_setting(action['kind'],action,supply.private_parsed(value),effect['observed'])
                     save=inventory['save']
                     save_posts=[r for r in intents if r['operation']=='native_control_v1'and r['payload']=='save '+save['basename']]
                     good=(checked==inventory['checks']and checked['verified']is True
@@ -1487,18 +2019,87 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
                 and effect.get('verified_field') == 'registered_membership_and_inventory'
                 and effect.get('experimental') is False)
         if action['kind']in sea_air.FIELDS:
-            handle=effect.get('created_wing_handle')if action['kind']==sea_air.SPLIT else None
-            if action['kind']==sea_air.SPLIT:audit.add(label+':created_wing_instance',handle is not None and handle==sea_air.created_wing(action,effect['observed'])and after.get('created_wing_handle')==handle)
+            handle=effect.get('created_wing_handle') if action['kind'] in sea_air.CREATES_WING else None
+            if action['kind'] in sea_air.CREATES_WING:audit.add(label+':created_wing_instance',handle is not None and handle==sea_air.created_wing(action,effect['observed'])and after.get('created_wing_handle')==handle)
             after_verified=NativeTurn.effect(action,after['observed'],after_clock=True,created_handle=handle,verified_target=effect.get('verified_air_navy_target'))
             audit.add(label+':air_navy_clock_scope',after.get('inventory_after_clock_scope')=='same_instance_and_configuration_only'
                 and after.get('stock_save_verified')==effect.get('stock_save_verified',False)
                 and effect.get('verified_air_navy_target')==sea_air.retention_target(action['kind'],action,effect['observed']))
+            if action['kind'] in sea_air.ship_org.FIELDS:
+                audit.add(label + ':navy_ship_organization_reports_observed_destination',
+                          entry.get('stock_save_verified') is True
+                          and entry.get('navy_ship_organization') == effect.get('verified_air_navy_target'))
+            if action['kind'] in sea_air.fleet_org.FIELDS:
+                audit.add(label + ':navy_organization_reports_observed_destination',
+                          entry.get('stock_save_verified') is True
+                          and entry.get('navy_organization') == effect.get('verified_air_navy_target'))
+            if project := sea_air.PROJECT_SETTINGS.get(action['kind']):
+                from parse_save import load_save
+                from show_context import native_date_hours
+
+                def audit_project_terminal():
+                    parsed = load_save(Path(native['save']['path']), [tag], country_systems=True)
+                    return (native_date_hours(parsed['date']) == native['date_raw']
+                            and project.saved_retention(
+                                action['kind'], action, parsed, verified_target=effect['verified_air_navy_target']))
+
+                retained = audit.section(label + ':scientific_project_terminal_save', audit_project_terminal) is True
+                audit.add(label + ':scientific_project_attached_in_terminal_normal_save',
+                          retained and after.get('scientific_project_terminal_save_verified') is True)
+                checks = (effect.get('supply_save_verification') or {}).get('checks', {})
+                verified = {'target': checks.get('target'), 'same_hour_save_verified': True,
+                            'after_clock_save_verified': retained}
+                if project is sea_air.scientific_project:
+                    result_field = 'scientific_project_start'
+                    expected_result = {**verified, 'initial_phase': checks.get('phase'),
+                                       'breakthrough_cost_points': checks.get('breakthrough_cost_points')}
+                else:
+                    result_field = 'scientific_project_transition'
+                    expected_result = {**verified, 'prototype_state': checks.get('phase'),
+                                       'stop_days_remaining': checks.get('stop_days_remaining')}
+                audit.add(label + ':scientific_project_result_exposes_verified_stage_and_fee_scope',
+                          checks.get('verified') is True and entry.get('stock_save_verified') is True
+                          and entry.get(result_field) == expected_result)
+                after_verified = after_verified and retained
+            if action['kind'] in sea_air.navy_exercise.FIELDS:
+                from parse_save import load_save
+                from show_context import native_date_hours
+
+                def audit_exercise_terminal():
+                    parsed = load_save(Path(native['save']['path']), [tag])
+                    return (native_date_hours(parsed['date']) == native['date_raw']
+                            and sea_air.navy_exercise.saved_retention(
+                                action['kind'], action, parsed, verified_target=effect['verified_air_navy_target']))
+
+                retained = audit.section(label + ':navy_exercise_terminal_save', audit_exercise_terminal) is True
+                checks = (effect.get('supply_save_verification') or {}).get('checks', {})
+                audit.add(label + ':navy_exercise_result_reports_only_verified_mission_and_route',
+                          checks.get('verified') is True and entry.get('stock_save_verified') is True
+                          and after.get('navy_exercise_terminal_save_verified') is retained
+                          and entry.get('cost_status') == 'unknown'
+                          and entry.get('navy_exercise') == {'target': checks.get('target'),
+                              'route_after_post': checks.get('observed_route'),
+                              'same_hour_save_verified': True, 'after_clock_save_verified': retained})
+                after_verified = after_verified and retained
             if action['kind']==sea_air.TRANSFER:
                 stage=sea_air.transfer.status(action,after['observed'])
                 audit.add(label+':transfer_order_not_arrival',effect.get('transfer_order_verified')is True and effect.get('arrival_status')==sea_air.transfer.status(action,effect['observed'])and after.get('arrival_status')==stage and after.get('arrival_verified')==(stage=='arrived')and entry.get('transfer_order_verified')is True and entry.get('arrival_verified')==(stage=='arrived'))
+            if action['kind']==sea_air.transfer_cancel.KIND:
+                from parse_save import load_save
+
+                def audit_cancellation_save():
+                    fields={key:action[key] for key in sea_air.transfer_cancel.FIELDS}
+                    parsed=load_save(Path(native['save']['path']),[tag])
+                    checked=sea_air.transfer_cancel.saved_checks(fields,parsed,after['observed'],after_clock=True)
+                    return (checked['verified'] is True and checked==after.get('transfer_cancellation_terminal_save')
+                            and after.get('transfer_cancellation_status')==entry.get('transfer_cancellation_status')==checked['stage']
+                            and after.get('cancelled_at_source') is entry.get('cancelled_at_source') is checked['cancelled_at_source'])
+
+                retained=audit.section(label+':ground_transfer_cancel_terminal_save',audit_cancellation_save) is True
+                after_verified=after_verified and retained
         elif action['kind']in justification.FIELDS:
             after_verified=NativeTurn.effect(action,after['observed'],after_clock=True,receipt=effect.get('justification_post_receipt'),immediate=effect.get('justification_after'))
-        elif action['kind'] in access_revoke.FIELDS:
+        elif action['kind'] in DIPLOMATIC_RELATION_ACTIONS:
             after_verified=NativeTurn.effect(action,after['observed'],after_clock=True,receipt=effect.get('access_revoke_post_receipt'))
         elif action['kind'] in template_edit.FIELDS:
             handle=effect.get('created_template_handle')
@@ -1598,13 +2199,23 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
             handle = effect.get('created_line_handle')
             audit.add(label + ':created_production_line_instance', handle is not None and handle == lifecycle.created_line(action, effect.get('production_before'), effect['observed']) and after.get('created_line_handle') == handle)
             after_verified = NativeTurn.effect(action, after['observed'], after_clock=True, created_handle=handle)
-        else:after_verified=NativeTurn.effect(action,after['observed'],after_clock=True)
+        elif action['kind']==army_receipts.STRATEGIC_KIND:
+            opening=effect.get('strategic_before',{})
+            receipt=effect.get('strategic_post_receipt',{})
+            after_verified=NativeTurn.effect(action,after['observed'],after_clock=True,before=opening)
+            audit.add(label+':original_strategic_mode_and_same_division',
+                      army_receipts.receipt_ready(receipt,action['kind'],action,posted=True)
+                      and receipt.get('before')==[{key:opening.get(key) for key in ('handle','province','path')}]
+                      and effect['observed'].get('strategic_redeployment') is True
+                      and after.get('arrival_status',{}).get('all_arrived') is action_arrival(action,after['observed'])
+                      and after.get('strategic_redeployment') is after['observed'].get('strategic_redeployment'))
+        else:after_verified=NativeTurn.effect(action,after['observed'],after_clock=True,before=effect.get('navy_setting_before'))
         audit.add(label + ":truthful_after_clock_effect", after["effect_observed_after_clock"] == after_verified)
     steps = [row for row in intents if row["operation"] == "native_clock_v1" and row["payload"].startswith("step ")]
     clock = [row for row in facts if row["event"] == "clock_effect"]
     chunks = [row for row in facts if row["event"] == "clock_chunk"]
     elapsed = native["step_hours"]
-    chunk_limit = validate_policy(plan.get("clock_policy", {}))["chunk_hours"]
+    chunk_limit = 1 if change_review.PLAN in plan or conditions else validate_policy(plan.get("clock_policy", {}))["chunk_hours"]
     chunked = bool(chunks)
     audit.add(prefix + ":single_bounded_clock_effect", len(clock) == 1 and bool(steps)
               and clock[0]["requested_hours"] == plan["step_hours"] and clock[0]["observed_hour_delta"] == elapsed
@@ -1626,11 +2237,78 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
         audit.add(prefix + ":every_bounded_clock_chunk", valid and cumulative == elapsed)
     else:
         audit.add(prefix + ":legacy_exact_clock_dispatch", len(steps) == 1 and steps[0]["payload"] == f"step {elapsed}")
+    runs_stalled = [(i, row) for i, row in enumerate(facts) if row["event"] == "peace_running_observation"]
+    pause = [(i, row) for i, row in enumerate(facts)
+             if row["event"] == "intent" and row.get("operation") == "native_clock_v1" and row.get("payload") == "pause 0 1"
+             and row["request_id"].endswith(".hold_peace")]
+    if runs_stalled or pause:
+        good = len(runs_stalled) == len(pause)
+        for (observed_at, stalled), (posted_at, intent) in zip(runs_stalled, pause):
+            ack = receipts.get(intent["request_id"], {}).get("result", {})
+            remaining = stalled["clock"]["remaining_hours"]
+            good = (good and posted_at == observed_at+1 and intent.get("mutation") is True
+                    and stalled["state"]["paused"] is False and stalled["clock"]["paused"] is False
+                    and stalled["conference"]["completed"] is False
+                    and remaining == stalled["chunk_start"] + stalled["chunk_hours"] - stalled["state"]["date_raw"] > 0
+                    and (ack.get("already_desired") is True or
+                         ack.get("posted") is True and ack.get("queue_accepted") is True and
+                         ack.get("before", {}).get("remaining_hours") == remaining)
+                    and any(row["event"] == "clock_interrupted" and row["reason"] == "peace_conference"
+                            and row["details"]["peace_conference"] == stalled["conference"]
+                            and row["clock"]["remaining_hours"] == remaining
+                            for row in facts[posted_at+1:]))
+        audit.add(prefix + ":hold_stalled_peace_before_decision", bool(good))
+    armed_evidence = [(i, row) for i, row in enumerate(facts)
+                      if row["event"] == "resume_reconciled" and "armed_chunk" in row]
+    unpause = [(i, row) for i, row in enumerate(facts)
+               if row["event"] == "intent" and row.get("operation") == "native_clock_v1"
+               and row.get("payload") == "pause 1 0"]
+    if armed_evidence or unpause:
+        good = True
+        counted = 0
+        for number, (idx, resumed) in enumerate(armed_evidence):
+            end = armed_evidence[number+1][0] if number+1 < len(armed_evidence) else len(facts)
+            sent = [(pos, row) for pos, row in unpause if idx < pos < end]
+            if not sent:
+                # Reconciliation can encounter a same-hour public boundary
+                # before dispatching its authorized unpause.
+                good = (good and end < len(facts) and any(
+                    r["event"] == "clock_interrupted" and r["observed_hour_delta"] ==
+                    resumed["resume_date_raw"] - resumed["original_start_date_raw"]
+                    for r in facts[idx+1:end]))
+                continue
+            if len(sent) != 1:
+                good = False
+                continue
+            counted += 1
+            posted_at, intent = sent[0]
+            armed = resumed["armed_chunk"]
+            prior = [r for r in facts[:idx] if r["event"] == "clock_interrupted" and r.get("reason") == "peace_conference"
+                     and r["state"]["date_raw"] == resumed["resume_date_raw"]]
+            candidate = next((s for s in steps if s["request_id"] == armed["step_request_id"]), None)
+            ack = receipts.get(intent["request_id"], {}).get("result", {})
+            good = (good and candidate is not None and prior and idx < posted_at
+                    and facts.index(candidate) < facts.index(prior[-1]) < idx
+                    and prior[-1]["reason"] == "peace_conference"
+                    and candidate["payload"] == f"step {armed['hours']}"
+                    and resumed["resume_date_raw"] == prior[-1]["state"]["date_raw"]
+                    and resumed["remaining_budget_hours"] == prior[-1]["remaining_budget_hours"]
+                    and resumed["clock"]["remaining_hours"] == prior[-1]["clock"]["remaining_hours"]
+                    == armed["start"] + armed["hours"] - resumed["resume_date_raw"] == armed["remaining"]
+                    and intent.get("mutation") is True and intent["request_id"].endswith(".resume_armed")
+                    and ack.get("posted") is True and ack.get("queue_accepted") is True
+                    and ack.get("before", {}).get("remaining_hours") == armed["remaining"])
+        audit.add(prefix + ":resume_unchanged_armed_peace_chunks", bool(good) and counted == len(unpause))
     early_events = [row for row in facts if row["event"] == "clock_early_end"]
     early = native.get("early_end")
     audit.add(prefix + ":early_end_matches_native_receipt", len(early_events) == (1 if early else 0)
               and (not early or (clock[0].get("early_end") == early
                    and all(early_events[0].get(key) == value for key, value in early.items()))))
+    if window is not None:
+        boundary = native.get("boundary")
+        audit.add(prefix + ":private_clock_boundary_in_receipt", len(clock) == 1
+                  and boundary == clock[0].get("boundary")
+                  and native.get("boundary_reason") == (boundary or {}).get("reason"))
     moves = {action["id"]: action for country in plan["countries"] for action in country["actions"]
              if action["kind"] in MOVEMENT_KINDS}
     audit.add(prefix + ":only_actual_move_arrivals", all(row["action_id"] in moves for row in facts if row["event"] == "first_arrival"))
@@ -1653,6 +2331,7 @@ def audit_native_execution(audit, directory, execution, plan, native, compatibil
         audit.add(prefix + ":actual_save_bytes_sha256", path.is_file() and path.stat().st_size == saved["bytes"] and file_hash(path) == saved["sha256"])
     audit.add(prefix + ":native_session_identity", native.get("status") == "completed"
               and all(native.get(k) == v for k, v in identity.items()) and native.get("initial_country_restored") is not None)
+    return effect_counts
 
 
 def audit_commentary_normalization(audit, call, commentary, base, prefix, *, explain_only=False):
@@ -1690,7 +2369,7 @@ def audit_export_sources(audit, output, trial, turn, prefix, *, strict_evidence=
                      for row in episode["events"] if row.get("kind") == "audience_aside"]
     audit.add(prefix + ":audience_asides_export_private_and_literal", actual_asides == expected_asides)
     for index, event in enumerate(episode["events"]):
-        source = event.get("source", {})
+        source = event.get("source") or {}
         path = source.get("file", "").split("/", 1)
         target = ((trial if path[0] == "trial" else turn) / path[1]) if len(path) == 2 and path[0] in ("trial", "turn") else None
         if event.get("kind") == "commentary":
@@ -1764,6 +2443,267 @@ def audit_production(audit, output, config, root, prefix):
                       and path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n")
 
 
+def audit_private_clock(audit, directory, execution, trial, requests, observed, opening, selection, config,
+                        switch_steps, journals, identity, compatibility, prefix, *, skip_save_bytes):
+    from native_campaign import adapt_actions
+    from native_proposal_audit import audit_derived_record, audit_proposal_revision
+    from player_change_review import MANEUVER_ORDERS, maneuver_only, review_default
+    from private_review_clock import PLAN, owner_context, run_review_loop
+    from showrunner import country_model
+
+    tags = tuple(observed)
+    action_total, post_total = 0, 0
+    effect_counts = {"verified": 0, "unknown": 0, "not_verified": 0, "missing": 0}
+    segments, calls = [], []
+    private_requests = requests
+    show = config["show"]
+
+    def decide(path, start, end, due, orders, native):
+        nonlocal private_requests
+        label = prefix + ":" + path.name
+        frozen = audit_capture(audit, path / "capture", list(tags), start, identity, label,
+                               information=config.get("native_information_queries"))
+        audit.add(label + ":only_due_observations_and_seals", all(
+            {item.stem for item in (path / folder).glob("*.json")} == set(due)
+            for folder in ("observations", "requests")))
+        records = {item.stem: read(item) for item in (path / "model_calls").glob("*.json")}
+        allowed = {"decision", "native_request", "frozen_query", "decision_identity_repair"}
+        if show.get("active_player_tools"):
+            allowed |= {"player_tools", "strategy_coach", "interface_feedback"}
+        audit.add(label + ":only_due_private_model_calls", all(
+            row.get("phase") in allowed and row.get("country") in due for row in records.values()))
+        private_requests, own = {}, {}
+        for tag in due:
+            own[tag] = read(path / "observations" / (tag + ".json"))
+            private_requests[tag] = read(path / "requests" / (tag + ".json"))
+            decision = records["decision_" + tag]
+            validate_trial_request(private_requests[tag], own[tag], config["action_limit"])
+            base = audit_proposal_revision(audit, path, own[tag], frozen["snapshots"][tag], journals, identity, label + ":" + tag)
+            audit.add(label + ":frozen_own_observation:" + tag,
+                      own[tag]["date_raw"] == start and own[tag]["turn_id"] == observed[tag]["turn_id"]
+                      and own[tag]["match_id"] == observed[tag]["match_id"]
+                      and base["source"]["capture"] == frozen["manifest"]
+                      and base["divisions"] == frozen_divisions(tag, frozen["snapshots"][tag])
+                      and own[tag]["review_options_hours"] == list(range(1, end - start + 1))
+                      and own[tag]["review_default_hours"] == review_default(show, {**selection, "step_hours": end - start}))
+            from player_change_review import POLICIES, private_policies
+            audit.add(label + ":private_review_policy_options:" + tag,
+                      own[tag].get(POLICIES, []) == private_policies(show, own[tag]))
+            if maneuver_only(show):
+                audit.add(label + ":maneuver_only:" + tag, set(own[tag]["action_options"]) <= MANEUVER_ORDERS
+                          and not own[tag].get("proposal_revision"))
+            import battle_stop_selection as stop
+            if show.get("battle_stop_selection"):
+                audit_full_stop_candidates(audit, base, frozen["snapshots"][tag], show, label + ":" + tag)
+                audit.add(label + ":bound_stop_roster:" + tag, own[tag].get(stop.KEY, []) == stop.roster(base))
+                raw_actions = decision["response"].get("actions")
+                audit.add(label + ":model_selected_units:" + tag,
+                          stop.bind({"actions": raw_actions}, own[tag])["actions"] == private_requests[tag]["actions"])
+            audit.add(label + ":model_sealed_owner:" + tag, decision.get("validated_request") == private_requests[tag])
+            query_label = "query_decision_" + tag
+            if query := records.get(query_label):
+                audit_derived_record(audit, query_label, query, records, base, label, show=show)
+                query_payload = json.loads(decision.get("base_messages", decision["messages"])[1]["content"])
+                audit.add(label + ":private_query_delivery:" + tag, decision.get("query_round") == query_label
+                          and query_payload.get("own_query_results") == query.get("query_results"))
+            expected_context = owner_context(tag, start, end, due, orders)
+            from battle_review_brief import (CONTROL_KEY, KEY as battle_review_key, TASK as battle_task,
+                                             build as battle_build, frozen_controls, previous_for_private)
+            battle_input = None
+            if show.get("command_review_version") == "v2":
+                intent_path = trial / "private_intents" / (tag + ".json")
+                battle_input = {"private": expected_context,
+                                "intent": read(intent_path) if intent_path.exists() else None,
+                                "previous": previous_for_private(path, observed[tag], tag)}
+                audit.add(label + ":frozen_battle_province_control:" + tag,
+                          base.get(CONTROL_KEY) == frozen_controls(base, frozen["world"], private=expected_context,
+                                                                  previous=battle_input["previous"])
+                          and own[tag].get(CONTROL_KEY) == base.get(CONTROL_KEY))
+            for key, row in records.items():
+                if row.get("country") != tag:
+                    continue
+                if row.get("phase") in {"decision", "native_request", "player_tools"}:
+                    payload = json.loads(row.get("base_messages", row["messages"])[1]["content"])
+                    audit.add(label + ":owner_only_prompt:" + key,
+                              payload.get("own_private_review") == expected_context
+                              and payload.get("own_observation", {}).get("identity", {}).get("country") == tag
+                              and payload.get("public_diplomacy") == read(trial / "public_diplomacy.json")
+                              and not ({"table_host_messages", "public_host_messages"} & set(payload)))
+                    own_prompt = payload["own_observation"]
+                    prompt_id = own_prompt["identity"]["observation_id"]
+                    source = {obs["observation_id"]: obs for obs in (base, own[tag])}.get(prompt_id)
+                    expected_battle = (battle_build(source, "decision", **battle_input)
+                                       if battle_input is not None and source is not None else None)
+                    stage_task = payload["task"].split("\n\n原任务与能力约束：\n")[-1]
+                    audit.add(label + ":battle_review_projection:" + key,
+                              (battle_input is None or source is not None)
+                              and (own_prompt.get(battle_review_key) == expected_battle and stage_task.startswith(battle_task)
+                                   if expected_battle is not None else battle_review_key not in own_prompt))
+                if row.get("actual_model_call") is False:
+                    continue
+                metadata = row.get("metadata", {})
+                expected_config = effective_config_at(switch_steps, config, metadata.get("started_at"))
+                expected_model = country_model(expected_config["model"], expected_config["show"], tag)
+                cap = show.get("phase_max_tokens", {}).get("decision")
+                if row.get("phase") == "decision_identity_repair":
+                    repair_cap = 900 if key.endswith("_identity_envelope_repair1") else 600
+                    expected_model = {**expected_model, "max_tokens": min(expected_model["max_tokens"], cap or repair_cap, repair_cap)}
+                elif cap is not None:
+                    expected_model = {**expected_model, "max_tokens": min(expected_model["max_tokens"], cap)}
+                    if isinstance(expected_model.get("request_parameters"), dict) and "max_tokens" in expected_model["request_parameters"]:
+                        parameters = expected_model["request_parameters"]
+                        expected_model["request_parameters"] = {**parameters, "max_tokens": min(parameters["max_tokens"], cap)}
+                if row.get("phase") not in {"strategy_coach", "interface_feedback"}:
+                    audit_model(audit, row, expected_model, label + ":" + key)
+                calls.append(row)
+        return private_requests, own
+
+    def execute(path, plan, prior):
+        nonlocal action_total, post_total
+        native = read(path / "result.json")
+        label = prefix + ":" + (path.name if path != execution else "opening_native_segment")
+        start = plan[PLAN]["start_raw"]
+        final_raw = native["date_raw"]
+        segments.append(path)
+        audit.add(label + ":sealed_review_window", plan == read(path / "plan.json"))
+        audit_clock(audit, start, plan["step_hours"], 1, native, {"date_raw": final_raw},
+                    {"final_date_raw": final_raw}, label, start_raw=start)
+        evidence = {"actions": adapt_actions(native, path, private_requests),
+                    "final_save": {"sha256": native["save"].get("sha256")}}
+        for key, value in audit_native_execution(audit, directory, path, plan, native, evidence, journals, identity,
+                               label, skip_save_bytes=skip_save_bytes, prior_samples=prior).items():
+            effect_counts[key] += value
+        action_total += sum(len(row["actions"]) for row in private_requests.values())
+        post_total += sum(len(action_commands(country["tag"], action)) for country in plan["countries"]
+                          for action in country["actions"])
+        return native
+
+    rebuilt = run_review_loop(execution, trial, requests, observed, opening, selection["step_hours"],
+                              execute=execute, decide=decide, persist=False)
+    audit.add(prefix + ":aggregate_native_clock_and_private_evidence", rebuilt == compatibility["native_result"])
+    audit.add(prefix + ":private_review_segment_inventory",
+              set(segments[1:]) == set((execution / "private_reviews").glob("review_*"))
+              and {path.name for path in segments[1:]} == {path.name for path in (trial / "private_reviews").glob("review_*")})
+    return action_total, post_total, calls, effect_counts
+
+
+def audit_capitulation_save(world, date_raw, path, spec):
+    from native_campaign_ending import capitulation_capture_kwargs, capitulation_snapshot
+    from parse_save import load_save
+    from show_context import native_date_hours
+
+    options = capitulation_capture_kwargs(spec)
+    saved = load_save(path, (), **options)
+    return (native_date_hours(saved["date"]) == date_raw
+            and world.get("public_capitulations") == capitulation_snapshot(date_raw, saved["public_capitulations"]))
+
+
+def audit_native_ending_at_turn(audit, directory, turn, manifest, entry, result, native, captured,
+                                spec, scenario_deadline_raw, prefix, *, last):
+    from native_campaign_ending import evaluate_ending
+    from native_checkpoint import checkpoint_date
+    from show_context import native_date_hours
+
+    date_raw, index, turn_limit = native["date_raw"], entry["index"], manifest["config"]["turn_limit"]
+    expected = evaluate_ending(spec, world=captured["world"], date_raw=date_raw,
+                              turn_index=index, turn_limit=turn_limit, scenario_deadline_raw=scenario_deadline_raw)
+    caps = [date for date in (expected["deadline_date_raw"], scenario_deadline_raw) if date is not None]
+    same_boundary = (expected["world_same_date"] and date_raw == captured["manifest"]["date_raw"] == entry["final_date_raw"]
+                     and 1 <= index <= turn_limit and (not caps or date_raw <= min(caps)))
+    matched = result.get("ending") == audit.read(turn / "ending.json", prefix + ":ending_sidecar") == expected
+    audit.add(prefix + ":ending_recomputed_from_frozen_rules", same_boundary and matched)
+    if not last:
+        audit.add(prefix + ":no_turn_after_native_ending", not expected["finished"])
+        return False
+    committed = (manifest.get("ending") == audit.read(directory / "ending.json", prefix + ":campaign_ending_sidecar") == expected
+                 and (manifest.get("status") == "completed") == expected["finished"])
+    audit.add(prefix + ":ending_matches_campaign_commit", committed)
+    if not expected["finished"]:
+        return False
+    save, final = native["save"], result["final_save"]
+    path = Path(save["path"])
+    same_save = (save.get("file_verified") is True and save.get("handler_ack", {}).get("ok") is True
+                 and final.get("file_verified") is True and final.get("path") == save["path"]
+                 and final.get("name") == save["basename"]
+                 and final["parsed_date"] == entry["final_date"] == checkpoint_date(path)
+                 and native_date_hours(final["parsed_date"]) == date_raw)
+    audit.add(prefix + ":ending_same_date_native_save", same_save)
+    capitulations_match = True
+    if spec.get("capitulations") and same_save:
+        capitulations_match = audit_capitulation_save(captured["world"], date_raw, path, spec)
+        audit.add(prefix + ":ending_capitulations_match_save", capitulations_match)
+    return same_boundary and matched and committed and same_save and capitulations_match
+
+
+def audit_game_epoch(audit, directory, epoch, tags, before, *, information, skip_save_bytes):
+    from native_frontend import OPERATION as frontend_operation
+    from native_session import campaign_epoch_path, completed_campaign_checkpoint
+
+    index, date, identity = epoch['before_turn'], epoch['date_raw'], epoch['new_process']
+    prefix = f'game_process_before_{index:03d}'
+    stage = campaign_epoch_path(directory, index)
+    journal = stage / 'native_requests'
+    record = read(journal / 'reattachment.json')
+    execution = directory / 'native_turns' / f'turn_{index - 1:03d}'
+    settled = completed_campaign_checkpoint(execution)
+    audit.add(prefix + ':exact_previous_turn',
+              record['schema'] == 'iron.native-turn-reattachment.v1'
+              and record['previous_turn'] == settled and settled['old_process'] == epoch['old_process']
+              and settled['date_raw'] == date and settled['countries'] == tags
+              and before['manifest']['date_raw'] == date
+              and all(before['manifest'].get(key) == value for key, value in epoch['old_process'].items()))
+    path = Path(record['checkpoint_copy'])
+    audit.add(prefix + ':unchanged_terminal_save', path.name == settled['save']['basename'] + '.hoi4'
+              and path.resolve().parent != Path(settled['save']['path']).resolve().parent
+              and (skip_save_bytes or (path.stat().st_size == settled['save']['bytes']
+                   and file_hash(path) == settled['save']['sha256'])))
+    starting = record['frontend']
+    control = record['control']
+    setup = starting['loaded_setup']
+    audit.add(prefix + ':paused_replacement_verified',
+              record['status'] == 'verified' and record['new_process'] == identity
+              and record['old_orders_replayed'] is False and starting['effect_verified'] is True
+              and setup['filename'] == path.name and setup['date_raw'] == date
+              and control['tag'] == settled['country'] and control['date_raw'] == date
+              and control['paused'] is True and control['played_index'] == setup['country_index']
+              and record['clock']['paused'] is True and record['clock']['remaining_hours'] == 0)
+    preparation = read(stage / 'preparation.json')
+    audit.add(prefix + ':restore_player_ai_only',
+              preparation['effect_verified'] is True and preparation['players'] == tags
+              and preparation['date_raw'] == date and set(preparation['changes']) <= set(tags)
+              and all(row['paused'] is True and row['date_raw'] == date and row['global_ai'] is True
+                      and row['played_index'] == control['played_index']
+                      and (row['ai_enabled'] is False if tag in tags else
+                           row['ai_enabled'] == preparation['before'][tag]['ai_enabled'])
+                      for tag, row in preparation['after'].items()) and set(tags) <= set(preparation['after']))
+    requests = {item.stem: read(item) for item in journal.glob('*.json') if item.stem != 'reattachment'}
+    token = record['request_id']
+    startup = {
+        token + '.single': ('open-singleplayer', 'open_singleplayer'),
+        token + '.open': ('open-load', 'open_browser'),
+        token + '.select': ('load-local ' + path.name, 'selected'),
+        token + '.start': (f"start-loaded {path.name} {date} {setup['country_index']}", 'start'),
+    }
+    audit.add(prefix + ':one_frontend_start_no_gameplay_orders',
+              all(row['intent']['request_id'] == rid and row['status'] == 'received'
+                  and all(row['intent'].get(key) == value for key, value in identity.items())
+                  and row['receipt'].get('ok') is True and not native_post_intent(row['intent'])
+                  and (row['intent']['operation'] != 'native_clock_v1' or row['intent']['payload'] == 'status')
+                  for rid, row in requests.items())
+              and all(requests[rid]['intent']['operation'] == frontend_operation
+                      and requests[rid]['intent']['payload'] == payload
+                      and requests[rid]['receipt']['result'] == starting[effect]
+                      for rid, (payload, effect) in startup.items())
+              and {rid for rid, row in requests.items() if row['intent']['operation'] == frontend_operation
+                   and row['intent']['payload'].split(' ', 1)[0] in
+                   {'open-singleplayer', 'open-load', 'load-local', 'start-loaded'}} == startup.keys())
+    captured = audit_capture(audit, stage / 'baseline', tags, date, identity,
+                             prefix + ':baseline', information=information)
+    audit.add(prefix + ':new_capture_restored_original_country',
+              captured is not None and captured['manifest']['restored_country'] == settled['country'])
+    return captured
+
+
 def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False, expected_turns=None):
     name_ok(name)
     root = Path(root)
@@ -1771,14 +2711,25 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
     audit = Audit(root)
     manifest = audit.read(directory / "manifest.json", "manifest")
     total_actions, total_decisions, complete_turns, total_native_posts, actual_native_posts = 0, 0, 0, 0, 0
+    effect_totals = {"verified": 0, "unknown": 0, "not_verified": 0, "missing": 0}
+    total_private_decisions = 0
     readiness_usage = {}
     scenario_posts = 0
+    peace_orders = []
     if manifest is not None:
         config, entries = manifest["config"], manifest["turns"]
         tags, identity = config["countries"], manifest["game_identity"]
+        initial_identity = identity
+        from native_session import campaign_epoch_path, campaign_process_epochs
+        epochs = audit.section("game_process_epoch_ledger", lambda: campaign_process_epochs(manifest)) or {}
+        stage_records = set((directory / 'session_epochs').glob('before_*/native_requests/reattachment.json'))
+        if epochs or stage_records:
+            audit.add("game_process_epoch_inventory",
+                      stage_records == {campaign_epoch_path(directory, index) / 'native_requests' / 'reattachment.json'
+                                        for index in epochs})
         turn_limit = config["turn_limit"]
         audit.add("frozen_config_sha256", config_digest(config) == manifest.get("config_sha256"))
-        switch_steps = audit_model_switches(audit, manifest)
+        switch_steps = audit.section("model_switch_ledger", lambda: audit_model_switches(audit, manifest)) or []
         projection_schedule = audit.section("native_projection_version_schedule",
                                             lambda: native_projection_schedule(manifest))
         if projection_schedule is not None:
@@ -1792,15 +2743,20 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
         audit.add("initial_raw_clock", type(manifest.get("initial_date_raw")) is int)
         scenario = config.get("scenario")
         deadline = manifest["initial_date_raw"] + scenario["hours"] if scenario else None
+        from native_campaign_ending import validate_ending
+        ending_enabled = config.get("native_ending") is not None
+        ending_spec = audit.section("frozen_native_ending_contract", lambda: validate_ending(
+            config.get("native_ending"), participants=tags, public_countries=config.get("observer_countries", ())))
+        ending_endpoint = False
         endpoint = bool(entries) and entries[-1].get("final_date_raw") == deadline if scenario else len(entries) == turn_limit
-        complete = manifest.get("status") == "completed" and endpoint and all(row.get("status") == "completed" for row in entries)
-        if scenario:
+        if scenario and not ending_enabled:
             audit.add("scenario_completion_at_deadline", (manifest.get("status") == "completed") == bool(endpoint))
-        audit.add("campaign_committed_completion", True if complete else None)
         audit.add("ordered_turn_indices", [row["index"] for row in entries] == list(range(1, len(entries) + 1)))
         journals = {path.stem: read(path) for path in (directory / "native_requests").glob("*.json")}
         audit.add("unique_native_journal_ids", len(journals) == len({row.get("intent", {}).get("request_id") for row in journals.values()}))
-        before = audit_capture(audit, directory / "initial_capture", tags, manifest["initial_date_raw"], identity, "initial_capture")
+        information = config.get("native_information_queries")
+        before = audit_capture(audit, directory / "initial_capture", tags, manifest["initial_date_raw"], identity,
+                               "initial_capture", information=information)
         if scenario:
             from native_campaign import check_scenario_opening, scenario_control
             check_scenario_opening(scenario, {"state": before["world"]}, before["snapshots"][tags[0]]["date"])
@@ -1808,17 +2764,27 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
         referenced_dirs = {Path(row['scenario_war_phase']).resolve().parent for row in entries if row.get('scenario_war_phase')}
         audit.add('scenario_war_phase_inventory', scenario_dirs == referenced_dirs)
         all_usage, returned_models = Counter(), set()
+        private_clock_enabled = config.get("show", {}).get("private_player_reviews") is True
         for entry in entries:
             index, prefix = entry["index"], "turn_" + str(entry["index"])
+            if index in epochs:
+                epoch = epochs[index]
+                captured = audit.section(prefix + ':game_process_epoch', lambda: audit_game_epoch(
+                    audit, directory, epoch, tags, before, information=information, skip_save_bytes=skip_save_bytes))
+                if captured is not None:
+                    before = captured
+                identity = epoch['new_process']
             if entry.get("status") != "completed":
                 audit.add(prefix + ":committed_completion", None)
                 continue
 
             def turn_audit():
                 nonlocal before, total_actions, total_decisions, complete_turns, total_native_posts, scenario_posts
+                nonlocal total_private_decisions, ending_endpoint, effect_totals
                 trial, turn = directory / "trials" / f"turn_{index:03d}", directory / "turns" / f"turn_{index:03d}"
                 execution = directory / "native_turns" / f"turn_{index:03d}"
-                result, native = read(turn / "result.json"), read(execution / "result.json")
+                result = read(turn / "result.json")
+                native = read(execution / ("campaign_result.json" if private_clock_enabled else "result.json"))
                 scenario_notice = None
                 phase_dir = trial / 'scenario_war'
                 due = config.get('show', {}).get('war_milestone')
@@ -1831,12 +2797,22 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
                     audit.add(prefix + ':scenario_paths_are_canonical',
                               Path(entry.get('scenario_war_capture', '')).resolve() == capture_dir.resolve()
                               and Path(entry.get('scenario_war_phase', '')).resolve() == (phase_dir / 'phase.json').resolve())
-                    captured = audit_capture(audit, capture_dir, tags, before['manifest']['date_raw'], identity, prefix + ':war_before')
+                    captured = audit_capture(audit, capture_dir, tags, before['manifest']['date_raw'], identity,
+                                             prefix + ':war_before', information=information)
                     count, scenario_notice = audit_scenario_war(audit, phase_dir, due, identity, before['manifest']['date_raw'], tags,
-                                                                captured, prefix, root_journals=journals, skip_save_bytes=skip_save_bytes)
+                                                                captured, prefix, root_journals=journals)
                     scenario_posts += count
                     before = captured
+                if entry.get("peace_baseline_capture"):
+                    capture_dir = directory / "captures" / f"peace_before_{index:03d}"
+                    audit.add(prefix + ":peace_capture_path", Path(entry["peace_baseline_capture"]).resolve() == capture_dir.resolve())
+                    before = audit_capture(audit, capture_dir, tags, before["manifest"]["date_raw"],
+                                           identity, prefix + ":peace_before", information=information)
                 start_raw = before["manifest"]["date_raw"]
+                from native_peace_audit import audit_turn as audit_peace_turn
+                audited_peace, peace_calls = audit_peace_turn(audit, trial, execution, entry, config,
+                                                            journals, identity, prefix, start_raw)
+                peace_orders.extend(audited_peace)
                 elapsed = native["step_hours"]
                 selection_path = trial / "clock_selection.json"
                 selection = read(selection_path) if selection_path.exists() else {"step_hours": config["step_hours"], "reason": "fixed"}
@@ -1845,19 +2821,26 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
                     audit.add(prefix + ":frozen_clock_selection_file", selection_path.is_file())
                     audit_show_clock_selection(audit, selection, config, index, start_raw, bool(before["world"].get("public_wars")),
                                                previous_events, deadline-start_raw if scenario else None, prefix)
-                after = audit_capture(audit, directory / "captures" / f"after_{index:03d}", tags, start_raw + elapsed, identity, prefix + ":capture")
+                after = audit_capture(audit, directory / "captures" / f"after_{index:03d}", tags, start_raw + elapsed,
+                                      identity, prefix + ":capture", information=information)
                 audit_deployment_outcomes(audit, trial, directory / 'captures' / f'after_{index:03d}',
                                           after, tags, config.get('show', {}), prefix)
                 if scenario:
                     audit.add(prefix + ":scenario_map", result.get("scenario_control") == scenario_control(scenario, after["world"]))
                 observed = {tag: read(trial / "observations" / (tag + ".json")) for tag in tags}
+                battle_v2 = False
+                if config["show"].get("command_review_version") == "v2":
+                    review_path = trial / "review_selection.json"
+                    review_mode = read(review_path).get("review_mode") if review_path.exists() else config["show"].get("review_mode")
+                    battle_v2 = review_mode == "tactical"
                 for tag, observation in observed.items():
-                    if config["show"].get("default_war_review_hours"):
+                    from player_change_review import FLAG, review_options as change_review_options, review_default
+                    if config["show"].get("default_war_review_hours") or config["show"].get(FLAG):
                         audit.add(prefix + ":review_options:" + tag, observation.get("review_options_hours", []) ==
-                                  war_review_options(selection, config["show"]["default_war_review_hours"]))
+                                  change_review_options(config["show"], selection))
                     if native_projection_version(projection_schedule or [], index) in (NATIVE_BRIEF_V3, NATIVE_BRIEF_V4, NATIVE_BRIEF_V5, NATIVE_BRIEF_V6) and observation.get("review_options_hours"):
                         audit.add(prefix + ":review_default:" + tag,
-                                  observation.get("review_default_hours") == selection["step_hours"])
+                                  observation.get("review_default_hours") == review_default(config["show"], selection))
                     own = dict(observation); observation_id = own.pop("observation_id")
                     check_history(observation.get("recent_history", []), tag)
                     audit.add(prefix + ":observation_identity_hash:" + tag, observation_id == observation_digest(own)
@@ -1868,6 +2851,18 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
                     if native_projection_version(projection_schedule or [], index) == NATIVE_BRIEF_V6:
                         from native_proposal_audit import audit_proposal_revision
                         base_observation = audit_proposal_revision(audit, trial, observation, snap, journals, identity, prefix + ':' + tag)
+                    from player_change_review import MANEUVER_ORDERS, maneuver_only
+                    if battle_v2:
+                        from battle_review_brief import CONTROL_KEY, frozen_controls
+                        audit.add(prefix + ":frozen_battle_province_control:" + tag,
+                                  base_observation.get(CONTROL_KEY) == frozen_controls(base_observation, before["world"])
+                                  and observation.get(CONTROL_KEY) == base_observation.get(CONTROL_KEY))
+                    if maneuver_only(config["show"]):
+                        audit.add(prefix + ":maneuver_only:" + tag, set(observation["action_options"]) <= MANEUVER_ORDERS
+                                  and not observation.get("proposal_revision") and "management_native" not in snap)
+                    if config["show"].get("battle_stop_selection"):
+                        import battle_stop_selection as stop
+                        audit.add(prefix + ":bound_stop_roster:" + tag, observation.get(stop.KEY, []) == stop.roster(base_observation))
                     audit_full_stop_candidates(audit, base_observation, snap, config["show"], prefix + ":" + tag)
                     management_config = {**config, 'enable_management_actions': True} if snap.get('management_native') else config
                     audit_management(audit, base_observation, snap, management_config, prefix + ":" + tag,
@@ -1907,6 +2902,13 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
                             except (ValueError,KeyError,TypeError):historical_ok=False
                             audit.add(prefix+':justification_own_historical_sources:'+tag,historical_ok)
                         audit.add(prefix+':justification_matches_frozen_snapshot:'+tag,justification.BLOCK in snap and observation.get(justification.BLOCK)==snap.get(justification.BLOCK))
+                    for cancellation in dict.fromkeys(DIPLOMATIC_RELATION_ACTIONS.values()):
+                        if cancellation is not access_revoke and (config.get(cancellation.FLAG) or cancellation.BLOCK in snap):
+                            scope = ('guarantee' if cancellation is guarantee else
+                                     'guarantee_create' if cancellation is guarantee_create else
+                                     'improve_relations' if cancellation is improve_relations else 'grantor_access')
+                            audit.add(prefix + ':' + scope + '_matches_frozen_snapshot:' + tag,
+                                cancellation.BLOCK in snap and observation.get(cancellation.BLOCK)==snap.get(cancellation.BLOCK))
                     if config.get(access_revoke.FLAG) or access_revoke.BLOCK in snap:
                         block=observation.get(access_revoke.BLOCK,{})
                         if 'own_target_index' in block:
@@ -1930,11 +2932,20 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
                     if "information_context" in snap.get("military", {}):
                         audit.add(prefix + ":information_matches_frozen_snapshot:" + tag,
                                   observation.get("information_context") == snap["military"]["information_context"])
+                    from native_campaign import compact_history
                     previous = directory / "trials" / f"turn_{index-1:03d}"
-                    expected_history = [] if index == 1 else own_history(previous, read(directory / "turns" / f"turn_{index-1:03d}" / "result.json"), tag)
-                    if expected_history and "clock_policy" in config:
-                        expected_history[-1]["public_events"] = read(directory / "turns" / f"turn_{index-1:03d}" / "result.json").get("public_events", [])
+                    previous_result = directory / "turns" / f"turn_{index-1:03d}" / "result.json"
+                    expected_history = [] if index == 1 else compact_history(previous, read(previous_result), (tag,))[tag]
                     audit.add(prefix + ":exact_own_history_carry:" + tag, observation.get("recent_history", []) == expected_history)
+                    from player_change_review import OFFER, OUTCOME, enabled_for, make_offer
+                    if config["show"].get(FLAG) or OFFER in observation or OUTCOME in observation:
+                        from native_turn import ARMY_KINDS
+                        permitted = enabled_for(config["show"], tag)
+                        prior_review = (expected_history or [{}])[-1].get(OUTCOME)
+                        audit.add(prefix + ":own_change_review:" + tag,
+                                  observation.get(OFFER) == (make_offer(base_observation, snap.get("military", {}),
+                                      before["world"], expected_history, ARMY_KINDS) if permitted else None)
+                                  and observation.get(OUTCOME) == (prior_review if permitted else None))
                 audit.add(prefix + ":compatibility_preserves_native_result", result.get("native_result") == native
                           and result.get("elapsed_game_hours") == elapsed)
                 decisions = read(trial / "decision_result.json")
@@ -1942,9 +2953,32 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
                 plan = to_native_plan(requests, observed, step_hours=selection["step_hours"], label=f"{name} turn {index}", save_basename=f"iron_{name}_t{index}")
                 if "policy" in selection:
                     plan.update(clock_policy=selection["policy"], clock_selection={"reason": selection["reason"], "shared_clock": True})
-                audit.add(prefix + ":unchanged_native_plan", plan == read(execution / "plan.json"))
-                audit_clock(audit, manifest["initial_date_raw"], plan["step_hours"], index, native, after["manifest"], entry, prefix, start_raw=start_raw)
-                audit_native_execution(audit, directory, execution, plan, native, result, journals, identity, prefix, skip_save_bytes=skip_save_bytes)
+                private_calls = []
+                if private_clock_enabled:
+                    action_count, post_count, private_calls, segment_effects = audit_private_clock(audit, directory, execution, trial,
+                        requests, observed, plan, selection, config, switch_steps, journals, identity, result,
+                        prefix, skip_save_bytes=skip_save_bytes)
+                    for key, value in segment_effects.items():
+                        effect_totals[key] += value
+                    total_actions += action_count
+                    total_native_posts += post_count
+                    total_private_decisions += sum(map(len, native["private_review_batches"].values()))
+                    audit.add(prefix + ":all_sealed_action_counts", entry.get("action_counts") == {
+                        tag: len(requests[tag]["actions"]) + sum(len(row["actions"]) for row in
+                            native["private_review_batches"].get(tag, [])) for tag in tags})
+                    audit_clock(audit, manifest["initial_date_raw"], selection["step_hours"], index, native,
+                                after["manifest"], entry, prefix, start_raw=start_raw)
+                else:
+                    audit.add(prefix + ":unchanged_native_plan", plan == read(execution / "plan.json"))
+                    audit_clock(audit, manifest["initial_date_raw"], plan["step_hours"], index, native, after["manifest"], entry, prefix, start_raw=start_raw)
+                    for key, value in audit_native_execution(audit, directory, execution, plan, native, result, journals, identity, prefix, skip_save_bytes=skip_save_bytes).items():
+                        effect_totals[key] += value
+                    total_actions += sum(len(row["actions"]) for row in requests.values())
+                    total_native_posts += sum(len(action_commands(country["tag"], action))
+                                              for country in plan["countries"] for action in country["actions"])
+                if ending_spec is not None:
+                    ending_endpoint = audit_native_ending_at_turn(audit, directory, turn, manifest, entry, result,
+                        native, after, ending_spec, deadline, prefix, last=entry is entries[-1])
                 audit_published_activity(audit, trial, result, tags, config.get("show", {}), prefix)
                 audience_config = config
                 for switch in manifest.get("model_switches", []):
@@ -1972,10 +3006,11 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
                 calls = audit_players(audit, trial, player_config, observed, decisions, prefix, switch_steps,
                                       audience_config=audience_config, completed_at=entry.get("completed_at"),
                                       projection_version=native_projection_version(projection_schedule or [], index))
-                usage = model_usage(trial)
+                from private_review_clock import model_usage as review_model_usage
+                usage = review_model_usage(trial, model_usage)
                 audit.add(prefix + ":actual_provider_usage_totals", usage == entry.get("usage") and usage["calls_without_usage"] == 0)
                 all_usage.update(usage)
-                returned_models.update(row["metadata"].get("returned_model") for row in calls.values()
+                returned_models.update(row["metadata"].get("returned_model") for row in [*calls.values(), *private_calls, *peace_calls]
                                        if row.get('actual_model_call') is not False)
                 for key in ("model_seconds", "native_seconds", "elapsed_seconds"):
                     audit.add(prefix + ":recorded_" + key, isinstance(entry.get(key), (int, float)) and entry[key] >= 0)
@@ -1994,34 +3029,66 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
                         effective = audience_config
                     audit_model(audit, call, effective["commentary_model"], prefix + ":commentary_API")
                 before = after
-                total_actions += sum(len(row["actions"]) for row in requests.values())
-                total_native_posts += sum(len(action_commands(country['tag'], action))
-                                          for country in plan['countries'] for action in country['actions'])
                 total_decisions += len(requests)
                 complete_turns += 1
 
             audit.section(prefix + ":record_structure", turn_audit)
+        if ending_enabled and ending_spec is not None and not entries and manifest.get("status") == "completed":
+            from native_campaign_ending import evaluate_ending
+            date_raw = manifest["initial_date_raw"]
+            expected = evaluate_ending(ending_spec, world=before["world"], date_raw=date_raw,
+                turn_index=0, turn_limit=turn_limit, scenario_deadline_raw=deadline)
+            ending_endpoint = (expected["finished"] is True and expected["world_same_date"] is True
+                and manifest.get("ending") == audit.read(directory / "ending.json", "opening_ending_sidecar") == expected)
+            audit.add("opening_ending_recomputed_from_frozen_rules", ending_endpoint)
+            if ending_spec.get("capitulations"):
+                saved = read(directory / "initial_checkpoint" / "checkpoint.json")
+                origin = (saved.get("file_verified") is True and saved.get("receipt", {}).get("ok") is True
+                          and all(saved.get(key) == value for key, value in initial_identity.items())
+                          and audit_capitulation_save(before["world"], date_raw, Path(saved["path"]), ending_spec))
+                audit.add("opening_ending_capitulations_match_save", origin)
+                ending_endpoint = ending_endpoint and origin
+        if len(entries) + 1 in epochs:
+            audit.section('ready_game_process_epoch', lambda: audit_game_epoch(
+                audit, directory, epochs[len(entries) + 1], tags, before,
+                information=information, skip_save_bytes=skip_save_bytes))
+        if ending_enabled:
+            endpoint = ending_endpoint
+        complete = manifest.get("status") == "completed" and endpoint and all(row.get("status") == "completed" for row in entries)
+        audit.add("campaign_committed_completion", True if complete else None)
         audit.add("campaign_provider_usage_totals", dict(all_usage) == manifest.get("usage"))
         audit.add("all_sealed_decisions", total_decisions == len(tags) * len(entries) if complete else None)
         index_path = directory / "index.html"
         committed_indices = [entry["index"] for entry in entries if entry.get("status") == "completed"]
-        audit.add("campaign_index_export", index_path.is_file() and all(
-            f'episodes/turn_{index:03d}/index.html' in index_path.read_text(encoding="utf-8")
-            and (directory / "episodes" / f"turn_{index:03d}" / "index.html").is_file() for index in
-            committed_indices) if committed_indices else None)
-        post_prefixes = NATIVE_POST_PREFIXES
-        committed_run_ids = {read(directory / "native_turns" / f"turn_{index:03d}" / "result.json")["run_id"] for index in committed_indices}
-        journal_posts = {rid for rid, row in journals.items() if row.get("intent", {}).get("payload", "").startswith(post_prefixes)}
-        paths = list((directory / "native_turns").glob("turn_*/audience_facts.jsonl")) if complete else [directory / "native_turns" / f"turn_{index:03d}" / "audience_facts.jsonl" for index in committed_indices]
+        if committed_indices or not complete:
+            audit.add("campaign_index_export", index_path.is_file() and all(
+                f'episodes/turn_{index:03d}/index.html' in index_path.read_text(encoding="utf-8")
+                and (directory / "episodes" / f"turn_{index:03d}" / "index.html").is_file() for index in
+                committed_indices) if committed_indices else None)
+
+        committed_dirs = [directory / "native_turns" / f"turn_{index:03d}" for index in committed_indices]
+        folders = list((directory / "native_turns").glob("turn_*")) if complete else committed_dirs
+        if private_clock_enabled:
+            folders += [path for folder in folders for path in (folder / "private_reviews").glob("review_*")]
+        paths = [folder / "audience_facts.jsonl" for folder in folders]
+        committed_run_ids = {read(folder / "result.json")["run_id"] for folder in folders}
+        journal_posts = {rid for rid, row in journals.items() if native_post_intent(row.get("intent", {}))}
         event_posts = [row["request_id"] for path in paths
                        for row in [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
-                       if row.get("event") == "intent" and row.get("payload", "").startswith(post_prefixes)]
+                       if row.get("event") == "intent" and native_post_intent(row)]
         if not complete:
             journal_posts = {rid for rid in journal_posts if rid.split(".", 1)[0] in committed_run_ids}
         actual_native_posts = len(event_posts)
         audit.add("committed_native_orders_once", len(event_posts) == len(set(event_posts))
                   and set(event_posts) == journal_posts and (not complete or len(event_posts) == total_native_posts))
         audit.add("no_unreferenced_or_replayed_native_orders", True if complete and len(event_posts) == len(set(event_posts)) and set(event_posts) == journal_posts and len(event_posts) == total_native_posts else None if not complete else False)
+        from native_campaign_peace import FLAG as peace_flag, MUTATIONS as peace_mutations
+        from native_peace_round import OPERATION as peace_operation
+        peace_journal_ids = {rid for rid, record in journals.items() if record.get("intent", {}).get("operation") == peace_operation
+                             and record["intent"]["payload"].partition(" ")[0] in peace_mutations}
+        if config.get(peace_flag) or peace_journal_ids:
+            audit.add("no_unreferenced_or_replayed_peace_orders", len(peace_orders) == len(set(peace_orders))
+                      and (set(peace_orders) == peace_journal_ids if complete else set(peace_orders) <= peace_journal_ids))
         ready_path = directory / "provider_check.json"
         if ready_path.exists():
             ready = read(ready_path)
@@ -2035,9 +3102,13 @@ def verify_native_campaign(name, root=ROOT, write=True, *, skip_save_bytes=False
     status = "failed" if counts["failed"] else "incomplete" if counts["missing"] or counts["unknown"] else "passed"
     report = {"schema": "iron.native-campaign-verification.v1", "name": name, "status": status,
               "checked_at": datetime.now(timezone.utc).isoformat(), "counts": dict(counts),
-              "turns": complete_turns, "sealed_decisions": total_decisions, "actions": total_actions,
+              "turns": complete_turns, "sealed_decisions": total_decisions,
+              **({"private_sealed_decisions": total_private_decisions} if manifest and private_clock_enabled else {}),
+              "actions": total_actions,
+              "effect_verification": dict(effect_totals),
               "native_posts": actual_native_posts, "expected_native_posts": total_native_posts,
               "scenario_posts": scenario_posts, "all_native_posts": actual_native_posts + scenario_posts,
+              **({"verified_peace_orders": len(peace_orders)} if manifest is not None and config.get("native_peace_review") else {}),
               "usage": dict(all_usage) if manifest is not None else {},
               "provider_readiness_usage": readiness_usage,
               "all_provider_usage": {key: all_usage.get(key, 0) + readiness_usage.get(key, 0)

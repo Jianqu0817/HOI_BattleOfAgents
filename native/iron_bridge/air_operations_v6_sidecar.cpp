@@ -9,85 +9,16 @@
 #include <iomanip>
 #include <sstream>
 #include <vector>
+#include "air_v6_inventory.hpp"
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 
 namespace {
-constexpr char game_hash[] = "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037";
 std::uintptr_t registered_image{};
-template<class T> bool read(std::uintptr_t p, T& value) {
-    SIZE_T got{};
-    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(p), &value, sizeof(value), &got) && got == sizeof(value);
-}
-std::string error(const char* message) { return std::string("{\"ok\":false,\"error\":\"") + message + "\"}"; }
-std::vector<std::string_view> words(std::string_view text) {
-    std::vector<std::string_view> out;
-    while (!text.empty()) {
-        const auto p = text.find_first_not_of(" \r\n\t"); if (p == text.npos) break;
-        text.remove_prefix(p); const auto n = text.find_first_of(" \r\n\t"); out.push_back(text.substr(0, n));
-        if (n == text.npos) break; text.remove_prefix(n);
-    }
-    return out;
-}
-bool number(std::string_view text, unsigned& out) {
-    const auto result = std::from_chars(text.data(), text.data() + text.size(), out);
-    return result.ec == std::errc{} && result.ptr == text.data() + text.size();
-}
-bool array(std::uintptr_t address, std::vector<std::uintptr_t>& out) {
-    std::uintptr_t data{}; int capacity{}, count{};
-    if (!read(address, data) || !read(address + 8, capacity) || !read(address + 12, count) || count < 0 ||
-        count > 200000 || capacity < count || capacity > 1000000 || (count && !data)) return false;
-    out.resize(count); SIZE_T got{};
-    return !count || (ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(data), out.data(), out.size() * 8, &got) && got == out.size() * 8);
-}
-bool typed(std::uintptr_t image, std::uintptr_t pointer, std::uintptr_t vtable) {
-    std::uintptr_t actual{}; return pointer && read(pointer, actual) && actual == image + vtable;
-}
-struct Country { std::uintptr_t state{}, pointer{}; int index{}, played{}; };
-bool country(std::uintptr_t image, std::string_view tag, Country& result) {
-    if (tag.size() != 3) return false;
-    for (char c : tag) if (c < 'A' || c > 'Z') return false;
-    struct NativeString { char text[16]; std::uint64_t size, capacity; } name{};
-    memcpy(name.text, tag.data(), 3); name.size = 3; name.capacity = 15;
-    alignas(8) std::array<unsigned char, 16> native_tag{};
-    using Parse = void* (__fastcall*)(void*, const NativeString*);
-    using Lookup = void* (__fastcall*)(const void*);
-    reinterpret_cast<Parse>(image + 0x1168ae0)(native_tag.data(), &name);
-    memcpy(&result.index, native_tag.data(), 4);
-    std::vector<std::uintptr_t> table;
-    if (result.index <= 0 || !read(image + 0x33dd6b0, result.state) || !result.state ||
-        !read(result.state + 0x520, result.played) || !array(result.state + 0x310, table) ||
-        static_cast<std::size_t>(result.index) >= table.size()) return false;
-    result.pointer = table[result.index];
-    const auto native = reinterpret_cast<std::uintptr_t>(reinterpret_cast<Lookup>(image + 0xc07690)(native_tag.data()));
-    int actual{};
-    return native == result.pointer && typed(image, native, 0x2864730) && read(native + 8, actual) && actual == result.index;
-}
-struct Wing { std::uintptr_t pointer{},pool{}; std::uint64_t handle{},base{},destination{}; unsigned day{},intensity{},count{}; };
-bool wings(std::uintptr_t image,const Country& owner,std::vector<Wing>& out) {
-    std::uintptr_t manager{}; std::vector<std::uintptr_t> countries,pools;
-    if (!read(owner.state+0x690,manager)||!typed(image,manager,0x29d5218)||!array(manager+0x30,countries)||static_cast<std::size_t>(owner.index)>=countries.size()) return false;
-    auto strategic=countries[owner.index]; if (!strategic) return true;
-    if (!typed(image,strategic,0x29d50f8)||!array(strategic+0x58,pools)) return false;
-    for(auto pool:pools) { std::uintptr_t actual{}; std::vector<std::uintptr_t> members; std::uint64_t base{};
-        if(!typed(image,pool,0x29f77d8)||!read(pool+0x40,actual)||actual!=strategic||!read(pool+0x18,base)||!array(pool+0x28,members))return false;
-        for(auto p:members) { Wing w;w.pointer=p;w.pool=pool;w.base=base; unsigned char day{};
-            if(!typed(image,p,0x29f7748)||!read(p+0x18,w.handle)||!w.handle||!read(p+0x38,actual)||actual!=pool||!read(p+0xa8,day)||!read(p+0xac,w.intensity)||!read(p+0x48,w.destination)||!read(p+0x7c,w.count))return false;
-            w.day=day;out.push_back(w);
-        }
-    }return true;
-}
-struct Base {std::uintptr_t pointer{};std::uint64_t handle{};unsigned region{},kind{};};
-bool bases(std::uintptr_t image,const Country& owner,std::vector<Base>& out) {
-    std::uintptr_t manager{};std::vector<std::uintptr_t> table;
-    if(!read(owner.state+0x690,manager)||!typed(image,manager,0x29d5218)||!array(manager+0x90,table))return false;
-    for(std::size_t i=0;i<table.size();++i) {auto p=table[i];if(!p)continue;Base b;b.pointer=p;std::uintptr_t region{};
-        if(!typed(image,p,0x29d50a0)||!read(p+8,b.handle)||!b.handle||!read(p+0x68,region)||!typed(image,region,0x29b4d58)||!read(region+0x58,b.region)||b.region!=i||!read(p+0x7c,b.kind)||b.kind!=0)return false;
-        out.push_back(b);
-    }return true;
-}
-bool handle(std::string_view s,std::uint64_t& n) {if(s.starts_with("0x"))s.remove_prefix(2);else return false;auto r=std::from_chars(s.data(),s.data()+s.size(),n,16);return !s.empty()&&r.ec==std::errc{}&&r.ptr==s.data()+s.size();}
-void wing_json(std::ostringstream& out,const Wing& w) {out<<"{\"handle\":\"0x"<<std::hex<<w.handle<<"\",\"base_handle\":\"0x"<<w.base<<"\",\"destination_handle\":\"0x"<<w.destination<<std::dec<<"\",\"daynight\":"<<w.day<<",\"intensity\":"<<w.intensity<<",\"aircraft_count\":"<<w.count<<'}';}
+using namespace iron::air_v6_inventory;
+bool stock_capacity_supported{};
+#include "air_base_load_impl.hpp"
 std::string base_diagnostic(std::uintptr_t image,const Country& owner) {
     std::uintptr_t manager{};std::vector<std::uintptr_t> table;if(!read(owner.state+0x690,manager)||!typed(image,manager,0x29d5218)||!array(manager+0x90,table))return error("base table unavailable");
     std::ostringstream out;out<<"{\"ok\":true,\"catalog_kind\":\"state_indexed_ground_air_bases\",\"rows\":[";bool first=true;
@@ -97,11 +28,16 @@ std::string base_diagnostic(std::uintptr_t image,const Country& owner) {
     }out<<"]}";return out.str();
 }
 std::string operation(std::uintptr_t image,std::string_view payload) {
-    auto a=words(payload);if(a.size()==1&&a[0]=="status")return "{\"ok\":true,\"operation\":\"native_air_operations_v6\",\"ready\":true,\"abi_ready\":true,\"live_validated\":true,\"experimental\":false,\"normal_command_queue\":true,\"air_period_set\":true,\"air_intensity_set\":false,\"air_base_transfer\":true,\"transfer_order_live_validated\":true,\"transfer_arrival_live_validated\":true,\"in_transit_cancel\":false}";if(a.size()<2)return error("expected list, bases, build_daynight, post_daynight, build_intensity, post_intensity, build_transfer or post_transfer");
+    auto a=words(payload);if(a.size()==1&&a[0]=="status")return std::string("{\"ok\":true,\"operation\":\"native_air_operations_v6\",\"ready\":true,\"abi_ready\":true,\"live_validated\":true,\"experimental\":false,\"normal_command_queue\":true,\"air_period_set\":true,\"air_intensity_set\":false,\"air_base_transfer\":true,\"transfer_order_live_validated\":true,\"transfer_arrival_live_validated\":true,\"in_transit_cancel\":false")+(stock_capacity_supported ? ",\"air_base_load\":true}" : "}");if(a.size()<2)return error("expected list, bases, build_daynight, post_daynight, build_intensity, post_intensity, build_transfer or post_transfer");
     Country owner;if(!country(image,a[1],owner))return error("country resolver failed");
     if(a[0]=="bases_diag") {if(a.size()!=2)return error("bases_diag takes only country");return base_diagnostic(image,owner);}
     if(a[0]=="bases") {if(a.size()!=2)return error("bases takes only country");std::vector<Base> rows;if(!bases(image,owner,rows))return error("ground air base catalog validation failed");std::ostringstream out;out<<"{\"ok\":true,\"bases\":[";for(std::size_t i=0;i<rows.size();++i){if(i)out<<',';out<<"{\"handle\":\"0x"<<std::hex<<rows[i].handle<<std::dec<<"\",\"state_id\":"<<rows[i].region<<",\"kind\":\"ground\"}";}out<<"]}";return out.str();}
     std::vector<Wing> rows;if(!wings(image,owner,rows))return error("owned air wing validation failed");
+    if (a[0]=="base_load") {
+        unsigned date{};
+        if (!stock_capacity_supported || a.size()!=3 || !number(a[2],date)) return error("original airport load unavailable");
+        return airport_catalogue(image,owner,a[1],date,rows);
+    }
     if(a[0]=="list") {unsigned date_raw{};std::uintptr_t clock{};unsigned char paused{};if(!read(owner.state+0x468,date_raw)||!read(image+0x33ddb10,clock)||!typed(image,clock,0x29e58d8)||!read(clock+0x6c1,paused)||paused!=1)return error("list requires paused native clock");if(a.size()!=2)return error("list takes only country");std::ostringstream out;out<<"{\"ok\":true,\"operation\":\"native_air_operations_v6\",\"country\":\""<<a[1]<<"\",\"date_raw\":"<<date_raw<<",\"paused\":true,\"played\":"<<(owner.index==owner.played?"true":"false")<<",\"wings\":[";for(std::size_t i=0;i<rows.size();++i){if(i)out<<',';wing_json(out,rows[i]);}out<<"]}";return out.str();}
     bool post=a[0].starts_with("post_");bool build=a[0].starts_with("build_");auto kind=a[0].substr(post?5:6);
     bool transfer=kind=="transfer",day=kind=="daynight",intensity=kind=="intensity";
@@ -113,9 +49,12 @@ std::string operation(std::uintptr_t image,std::string_view payload) {
     const Wing* selected{};for(auto& w:rows)if(w.handle==wing_handle){if(selected)return error("ambiguous wing handle");selected=&w;}
     if(!selected)return error("wing handle is not owned by country");if(selected->base!=expected_base)return error("wing base changed");
     const Base* destination{};std::vector<Base> catalog;
+    AirportLoad destination_load;
     if(transfer) {if(!handle(a[5],expected_destination)||!handle(a[6],target_base)||a[7]!="normal")return error("invalid transfer target or mode");
         if(selected->destination!=expected_destination)return error("wing destination changed");
         if(!bases(image,owner,catalog))return error("ground air base catalog validation failed");for(auto& b:catalog)if(b.handle==target_base){if(destination)return error("ambiguous base handle");destination=&b;}if(!destination)return error("target is not a registered ground air base");
+        if (stock_capacity_supported && !airport_load(image,owner,*destination,rows,destination_load))
+            return error("original target airport load changed");
     }else {if(!number(a[5],expected)||!number(a[6],target)||target>2)return error("invalid expected or target setting");if((day?selected->day:selected->intensity)!=expected)return error("wing setting changed");}
     std::uintptr_t idler{};unsigned char paused{};if(!read(image+0x33ddb10,idler)||!typed(image,idler,0x29e58d8)||!read(idler+0x6c1,paused)||paused!=1)return error("operation requires paused game");
     using Allocate=void*(__fastcall*)(std::size_t);using Queue=void*(__fastcall*)(void*);using Destroy=void*(__fastcall*)(void*,unsigned);using Can=bool(__fastcall*)(void*,void*);using Post=bool(__fastcall*)(void*,void*,unsigned char);
@@ -131,10 +70,54 @@ std::string operation(std::uintptr_t image,std::string_view payload) {
     bool can=reinterpret_cast<Can>(image+(transfer?0x19d4cc0:0x19d46d0))(command,nullptr),accepted=false;
     if(post&&can)accepted=reinterpret_cast<Post>(image+0x22c4250)(queue,command,0);else reinterpret_cast<Destroy>(destroy)(command,1);
     std::ostringstream out;out<<"{\"ok\":"<<(!post||accepted?"true":"false")<<",\"constructed_verified\":true,\"can_execute\":"<<(can?"true":"false")<<",\"posted\":"<<(post&&can?"true":"false")<<",\"queue_accepted\":"<<(accepted?"true":"false")<<",\"scope\":\"wing\",\"effect_status\":\"unknown\",\"cost_status\":\"unknown\",\"before\":";wing_json(out,*selected);
-    if(transfer)out<<",\"target_base_handle\":\"0x"<<std::hex<<target_base<<std::dec<<'\"';else out<<",\"target\":"<<target;out<<'}';return out.str();
+    if (transfer) {
+        out << ",\"target_base_handle\":\"0x" << std::hex << target_base << std::dec << '\"';
+        if (stock_capacity_supported && destination_load.controlled) {
+            out << ",\"target_airport_load\":";
+            airport_json(out,*destination,destination_load);
+        }
+    } else out << ",\"target\":" << target;
+    out << '}';
+    return out.str();
 }
 const char* __cdecl callback(std::uintptr_t image,const char* payload) {static thread_local std::string result;result=image==registered_image?operation(image,payload):error("image base mismatch");return result.c_str();}
-DWORD WINAPI initialize(void*) {registered_image=reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));auto bridge=GetModuleHandleW(L"iron_bridge.dll");auto add=bridge?reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge,"IronRegisterOperation")):nullptr;if(!add)return 11;wchar_t path[32768]{};if(!GetModuleFileNameW(nullptr,path,32768)||iron::sidecar::hash_file(path)!=game_hash)return 12;return add("native_air_operations_v6",callback);}
+bool air_abi_matches(std::uintptr_t image) {
+    using iron::sidecar::pin;
+    constexpr std::uintptr_t can_slot = 9 * sizeof(std::uintptr_t);
+    return pin(image, 0x1168ae0, "40534883ec50488bd9488d4c2430e8dd6efbfe90488d4c24")
+        && pin(image, 0xc07690, "48895c2410574883ec30803d707fa80200488bd90f84dd00")
+        && pin(image, 0xb8e400, "488b8930050000488b0148ffa0880000")
+        && pin(image, 0x25a01dc, "40534883ec20488bd9eb0f488bcbe89dea040085c0741348")
+        && pin(image, 0x22c4250, "48895c2408555657488dac2470ffffff4881ec9001000048")
+        && pin(image, 0x19cccf0, "48895c241048894c24085556574883ec30410fb6e9498bf0")
+        && pin(image, 0x19d4cc0, "48895c24084889742410574883ec20488bf14883c128e835")
+        && pin(image, 0xe220c0, "40534883ec20488d05d3d39701488bd9488901f6c201740a")
+        && pin(image, 0x19cc880, "48895c241048894c2408574883ec20418bd8488bf9c64108")
+        && pin(image, 0x19cc7a0, "48895c241048894c2408574883ec20418bd8488bf9c64108")
+        && pin(image, 0x19d46d0, "4883ec284883c128e8338081ff84c00f95c04883c428c3cc")
+        && pin(image, 0xe220f0, "40534883ec20488d05a3d39701488bd9488901f6c201740a")
+        && typed(image, image + 0x2a96ca8, 0xe220c0)
+        && typed(image, image + 0x2a96ca8 + can_slot, 0x19d4cc0)
+        && typed(image, image + 0x2a97128, 0xe220f0)
+        && typed(image, image + 0x2a97128 + can_slot, 0x19d46d0)
+        && typed(image, image + 0x2a971e8, 0xe220f0)
+        && typed(image, image + 0x2a971e8 + can_slot, 0x19d46d0);
+}
+DWORD WINAPI initialize(void*) {
+    registered_image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const auto bridge = GetModuleHandleW(L"iron_bridge.dll");
+    const auto add = bridge ? reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
+    if (!add) return 11;
+    wchar_t path[32768]{};
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto build = iron::game_build::identify(iron::sidecar::hash_file(path));
+    if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
+    if (build == &iron::game_build::v1_19_5_0) {
+        if (!air_abi_matches(registered_image) || !air_capacity_pins(registered_image)) return 13;
+        stock_capacity_supported = true;
+    }
+    return add("native_air_operations_v6", callback);
+}
 }
 #ifndef IRON_AIR_OPERATIONS_TEST_HOST
 BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID) {if(reason==DLL_PROCESS_ATTACH){DisableThreadLibraryCalls(module);auto thread=CreateThread(nullptr,0,initialize,nullptr,0,nullptr);if(!thread)return FALSE;CloseHandle(thread);}return TRUE;}

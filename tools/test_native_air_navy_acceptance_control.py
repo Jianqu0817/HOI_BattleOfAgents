@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 from test_native_army_ef_acceptance import Game
 from native_air_navy_acceptance import run_fixture
+import native_proposal_audit  # Import the real builder before this test patches it.
 
 
 class AirNavyFixtureControlTests(unittest.TestCase):

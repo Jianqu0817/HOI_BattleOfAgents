@@ -92,6 +92,17 @@ class ModelClientTests(unittest.TestCase):
                     recorded_complete(root, 'player_tools_ITA_1', CONFIG, messages, 'player_tools', 'ITA', True)
             self.assertFalse((root/'model_calls/player_tools_ITA_1.json').exists())
 
+    def test_one_complete_speech_and_dangling_closer_preserves_text(self):
+        raw = '<invoke name="noop">\n</invoke>\n{"country":"ITA","message":"原话","commitments":[]}\n```'
+        value, receipt = parse_json_content(raw)
+        self.assertEqual(value, {"country":"ITA","message":"原话","commitments":[]})
+        self.assertEqual(receipt["raw_content"], raw)
+        self.assertEqual(receipt["json_normalization"]["method"], "json_with_closing_fence.v1")
+        for bad in (raw + " trailing words", raw.replace('\n```', '\n{"country":"GER"}\n```'),
+                    raw.replace('</invoke>', 'do something</invoke>')):
+            with self.assertRaises(ValueError):
+                parse_json_content(bad)
+
     def test_empty_gateway_no_tool_marker_keeps_only_complete_json(self):
         raw = '\n<invoke name="none">\n</invoke>\n{"queries":[]}'
         value, receipt = parse_json_content(raw)
@@ -458,6 +469,8 @@ class ModelClientTests(unittest.TestCase):
 
     def test_optional_parameters_fingerprint_preserves_legacy_and_rejects_changes(self):
         self.assertEqual(model_settings(CONFIG), {key: CONFIG[key] for key in MODEL_FIELDS})
+        without = {key: value for key, value in CONFIG.items() if key != "enable_thinking"}
+        self.assertEqual(model_settings(without), model_settings({**without, "enable_thinking": False}))
         metadata = {"requested_model": "test-model", "response_id": "once"}
         with tempfile.TemporaryDirectory() as path, patch("model_trial.complete", return_value=({"ok": True}, metadata)) as mocked:
             root = Path(path)

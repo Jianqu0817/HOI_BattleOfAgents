@@ -11,10 +11,11 @@
 #include <sstream>
 #include <unordered_map>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "diplomacy.hpp"
 #include "sidecar_pins.hpp"
 namespace {
-constexpr char hash_pin[] = "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037";
+bool allow_declarations{};
 struct NativeString { char text[16]; std::uint64_t size{}, capacity{15}; };
 struct NativeContext {
     std::uintptr_t image{}, state{}, idler{}, queue{}, actor{}, recipient{};
@@ -145,7 +146,7 @@ bool native_declare(void*, std::uint64_t handle, bool post, iron::DeclareResult&
 const char* __cdecl callback(std::uintptr_t image, const char* payload) {
     static thread_local std::string result;
     if (image != context.image) { result = "{\"ok\":false,\"error\":\"image base mismatch\"}"; return result.c_str(); }
-    const iron::DiplomacyApi api{nullptr, native_read, native_declare};
+    const iron::DiplomacyApi api{nullptr, native_read, allow_declarations ? native_declare : nullptr};
     result = iron::diplomacy_command(api, payload);
     return result.c_str();
 }
@@ -155,7 +156,10 @@ DWORD WINAPI initialize(void*) {
     const auto add = bridge ? reinterpret_cast<IronRegisterOperationFn>(GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
     if (!add) return 11;
     wchar_t path[32768]{};
-    if (!GetModuleFileNameW(nullptr, path, 32768) || iron::sidecar::hash_file(path) != hash_pin) return 12;
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto* build = iron::game_build::identify(iron::sidecar::hash_file(path));
+    if (!build) return 12;
+    allow_declarations = build == &iron::game_build::v1_19_4_2;
     const auto pin = [](std::uintptr_t rva, std::string_view hex) { return iron::sidecar::pin(context.image, rva, hex); };
     if (!pin(0x1180B70,"4c8bdc49895b104989731849894b08574883ec60498bf948") ||
         !pin(0x1180EE0,"48894c2408534883ec30488bd9c6410800c7410cffffffff") ||

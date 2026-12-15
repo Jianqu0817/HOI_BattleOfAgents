@@ -5,8 +5,49 @@ import os
 from pathlib import Path
 import subprocess
 import time
+import unittest
+from unittest.mock import patch
 
 from native_rpc import NativeRpcError, request
+
+
+class FakeKernel:
+    """Serves one fixed receipt line through the request() protocol.
+
+    Attributes are plain functions so request() can set .argtypes on them.
+    """
+
+    def __init__(self, receipt: bytes):
+        self.receipt = receipt
+        self.CreateFileW = lambda *args: 7
+        self.WaitNamedPipeW = lambda *args: True
+
+        def write(handle, data, size, count, overlap):
+            count._obj.value = size
+            return True
+
+        def peek(handle, *rest):
+            rest[3]._obj.value = len(self.receipt)
+            return True
+
+        def read(handle, buffer, size, count, overlap):
+            buffer[:] = self.receipt
+            count._obj.value = len(self.receipt)
+            return True
+
+        self.WriteFile = write
+        self.PeekNamedPipe = peek
+        self.ReadFile = read
+        self.CloseHandle = lambda handle: True
+
+
+class CorruptReceiptTests(unittest.TestCase):
+    def test_corrupt_receipt_wraps_unknown_outcome(self):
+        with patch("native_rpc.ctypes.WinDLL", return_value=FakeKernel(b"{not-json\n")):
+            with self.assertRaisesRegex(NativeRpcError, "receipt is not valid JSON") as caught:
+                request(123, "ping", request_id="corrupt1", timeout=1)
+        self.assertEqual(caught.exception.request_id, "corrupt1")
+        self.assertEqual(caught.exception.outcome, "unknown")
 
 
 def exercise(build: Path, delay: bool = False) -> dict:

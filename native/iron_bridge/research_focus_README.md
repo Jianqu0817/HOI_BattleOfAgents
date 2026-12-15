@@ -5,10 +5,12 @@
 - 正式 DLL：`runs/native-research-focus-v1-release-v2/iron_research_focus_v2.dll`。
 - 注册操作：`native_research_focus_v2`。仅主桥主线程调度；与已加载的实验 v1 共存，不覆盖同名注册。
 - `status` 顶层字段：`ready:true, abi_ready:true, live_validated:true, normal_command_queue:true, research_select:true, focus_select:true`。
-- Windows 固定版本：`build6ae9f874_35ea878`。初始化复用 `sidecar_pins.hpp` 校验已约定 exe SHA 和本模块17个代码 witness；不接受测试宿主 marker 绕过版本验证。
+- Windows 固定版本：`6ae9f874_35ea878`（1.19.4.2）和 `6aec984b_35ea878`（1.19.5.0）。新版运行普通写动作时，用 `build-research-focus.ps1 -InterfaceVersion 2 -FocusLiveValidated -Enable1195Writes` 构建；不加新版开关时只读。新版写入还检查两类命令的析构、CanExecute 与 Execute 虚表入口和代码签名。
 - 独立测试进程 PID 7232 在 `date_raw=60793429` 已验收普通科研选择、引擎拒绝非法前置、正常国策替换和独立读回。具体实机操作由父代理执行；本开发线只离线逆向、实现、编译和运行自有 synthetic host。
 
 ### 已核对的实机效果
+
+1.19.5.0 从既有意大利存档接续，按正常玩家回合将 `construction2` 加入空槽 2，再从空的普通国策位启动 `ITA_expand_foggia_farm_fields`。两次由原版执行，分别读回、推进 1 小时并正常保存；未改变占用槽位的科研。占用槽替换和持续国策仍是其他后端。
 
 | 动作 | 实机结果 | 证据 |
 |---|---|---|

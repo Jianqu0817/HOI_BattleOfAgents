@@ -6,7 +6,7 @@
 {"type":"supply.motorization.set","args":{"node_key":[9904,2],"target":1}}
 ```
 
-`node_key` 必须来自 fresh `native_supply_motorization` 查询；target 仅 0/1/2。软件绑定 played、暂停日期、完整当前 own override（含缺项）与 effective 值，不接收玩家自填守卫。仅支持本国 context、本国控制、真实登记且活动的 hub；不开放港口 mode、盟友或其他 viewer。
+`node_key` 必须来自 fresh `native_supply_motorization` 查询；target 仅 0/1/2。软件绑定 played、暂停日期、完整当前 own override（含缺项）与 effective 值，不接收玩家自填守卫。这个旧 v2 入口保留本国、本国控制且真实登记的原验证范围。其 +0xC 守卫实际是首都节点标志（见原版首都节点面板 0x16d6283），因此只列旧已验的首都 hub，不能当作所有活动 hub。盟友供给是独立的 `-AlliedAccess` 构建，不改变此入口的范围。
 
 ## 新后端与实证范围
 

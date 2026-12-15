@@ -2,6 +2,10 @@ import native_air_navy_actions as sea_air
 """One bounded trial: five isolated countries, public diplomacy, sealed orders and a referee."""
 import copy
 import native_military_access_revoke_actions as access_revoke
+import native_military_access_granted_revoke as granted_revoke
+import native_diplomatic_guarantee_revoke as guarantee
+import native_diplomatic_guarantee_create as guarantee_create
+import native_diplomatic_improve_relations as improve_relations
 import native_justification_actions as justification
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -114,7 +118,9 @@ def digest(value):
 def normalize_request(value, *, allow_review=False, observed=None):
     """Flatten identity; optionally remove whitespace that recovers the exact observation identity."""
     if isinstance(value, dict) and "identity" in value:
-        optional = {"review_after_hours"} if allow_review else set()
+        optional = {"wait_condition", "review_on"}
+        if allow_review:
+            optional.add("review_after_hours")
         if set(value) - optional != {"identity", "actions", "reason"} or not isinstance(value["identity"], dict) or set(value["identity"]) != set(IDENTITY):
             raise ValueError("Identity envelope has conflicting or unexpected fields")
         value = {**value["identity"], **{key: item for key, item in value.items() if key != "identity"}}
@@ -130,6 +136,20 @@ def normalize_request(value, *, allow_review=False, observed=None):
 def match_identity_repair_messages(value, observed):
     return [{"role": "system", "content": "你原先提交的密封决定中，只有match_id与本次观察不符。其余四项身份已与本次观察完全一致。只确认并修正场次标识，不重新决策：actions、reason、其他身份和可选字段必须逐字保留。返回原请求JSON，仅将match_id替换为给定原值。"},
             {"role": "user", "content": json.dumps({"original_request": value, "expected_match_id": observed["match_id"]}, ensure_ascii=False)}]
+
+
+def identity_envelope_error(value):
+    """True when the sealed-decision envelope shape itself violates the contract."""
+    if not isinstance(value, dict) or "identity" not in value:
+        return False
+    return (set(value) - {"review_after_hours", "wait_condition", "review_on"} != {"identity", "actions", "reason"}
+            or not isinstance(value["identity"], dict)
+            or set(value["identity"]) != set(IDENTITY))
+
+
+def identity_envelope_repair_messages(value, observed):
+    return [{"role": "system", "content": "你原先提交的密封决定里，identity 信封不符合合同：顶层保留 identity/actions/reason 及原有的可选计时或变化提醒字段，identity 必须是恰好含 match_id/turn_id/country/date/observation_id 五键的对象。只把 identity 信封替换为给定的期望对象：actions、reason 和所有可选字段必须逐字保留，不重新决策。返回完整的原请求 JSON：一个裸 JSON 对象，不要代码围栏，不要任何解释或围栏外的文字。"},
+            {"role": "user", "content": json.dumps({"original_request": value, "expected_identity": {key: observed[key] for key in IDENTITY}}, ensure_ascii=False)}]
 
 
 def observation_id_copy_error(value, observed):
@@ -282,6 +302,26 @@ def native_proposal_targets(observed, *, row_limit=32):
                "laws": None, "construction_lines": None}
     if justification.BLOCK in observed:
         targets["war_goal_justification"]={"query":"native_justifications","proposals":[{"type":justification.CREATE,"args":{"recipient":"TAG","cb_type_index":"native index","state_id":"native state ID"}},{"type":justification.CANCEL,"args":{"recipient":"TAG","handle":"fresh own instance"}}],"meaning":"正常单州正当化创建或取消本国唯一目标实例；目标不要求参赛国，先公开补读和正常报价"}
+    if granted_revoke.BLOCK in observed:
+        targets["military_access_granted_revoke"] = {
+            "query": granted_revoke.FLAG,
+            "proposal": {"type": granted_revoke.KIND, "args": {"recipient": "TAG"}},
+            "meaning": "撤回对方进入本国的现有通行许可，不放弃本国进入对方的许可。"}
+    if guarantee.BLOCK in observed:
+        targets["diplomatic_guarantee_revoke"] = {
+            "query": guarantee.FLAG,
+            "proposal": {"type": guarantee.KIND, "args": {"recipient": "TAG"}},
+            "meaning": "仅撤回本国已向同桌国家提供的独立保障。原版报价；必须单独密封一轮。"}
+    if guarantee_create.BLOCK in observed:
+        targets["diplomatic_guarantee_create"] = {
+            "query": guarantee_create.FLAG,
+            "proposal": {"type": guarantee_create.KIND, "args": {"recipient": "TAG"}},
+            "meaning": "按原版资格向同桌国家提供新的独立保障，费用随本国已有保障改变，不自动参战。"}
+    if improve_relations.BLOCK in observed:
+        targets["diplomatic_improve_relations"] = {
+            "query": improve_relations.FLAG,
+            "proposals": [{"type": kind, "args": {"recipient": "TAG"}} for kind in improve_relations.KINDS],
+            "meaning": "按原版资格开始或停止本国对同桌国家的改善关系；分开看即时费用和生效后每日报价。"}
     if access_revoke.BLOCK in observed:
         targets["military_access_renounce"]={"query":access_revoke.FLAG,"proposal":{"type":access_revoke.KIND,"args":{"recipient":"TAG"}},"meaning":"放弃本国进入对方的许可，费用与冷却未知"}
     if 'diplomacy_actions_native' in observed:
@@ -292,7 +332,7 @@ def native_proposal_targets(observed, *, row_limit=32):
             'query_pending':'native_diplomacy_pending','query_outgoing':'native_diplomacy_outgoing',
             'cost_raw':None,'cooldown_raw':None,'delivery_status':'unknown','recipient_decision':'unknown'}
     from native_game import management_snapshot
-    for module in ("research_focus", "production", "politics", "construction", "decisions", "progression", "construction_add", "research_replace", "production_lifecycle", "production_active_naval"):
+    for module in ("research_focus", "production", "politics", "construction", "decisions", "progression", "construction_add", "research_replace", "production_lifecycle", "production_active_naval", "occupation", "garrison_support", "conditional_peace"):
         block = blocks.get(module)
         if block is None:
             continue
@@ -303,7 +343,70 @@ def native_proposal_targets(observed, *, row_limit=32):
             continue
         if state.get("country") != tag or state.get("date_raw") != date_raw or state.get("paused") is not True:
             raise ValueError("v6 proposal targets do not match the current own-country date")
-        if module == "research_replace":
+        if module == "conditional_peace":
+            targets[module] = {
+                "queries": ["native_conditional_peace_state"],
+                "peers": list(state["pairs"]),
+                "proposals": [
+                    {"type": "conditional_peace.send", "args": {"peer": "允许提出投降的对手政府标签"}},
+                    {"type": "conditional_peace.reply", "args": {"peer": "对方向本国提出投降的政府标签",
+                         "request_key": "本人待处理来件的原生键", "decision": "accept 或 reject"}},
+                ],
+                "meaning": "recipient_fraction_raw 以 100000 为满值，是引擎当前报价而非最终分。接受单独占用一回合，会开启真实参战方和会，尚不结束战争；拒绝保留原战争。",
+            }
+        elif module == "garrison_support":
+            targets[module] = {
+                "queries": ["native_garrison_support_state"],
+                "peers": list(state["pairs"]),
+                "proposals": [
+                    {"type": "garrison_support.request", "args": {"peer": "本国有报价的支援国标签"}},
+                    {"type": "garrison_support.amend", "args": {"peer": "来函国标签", "request_key": "本人收件箱请求键",
+                         "manpower": ("不超过本人 amendment_max、以 1000 为步长的正整数"
+                                      if "amendment_max" in state else "小于原数量的正整数")}},
+                    {"type": "garrison_support.reply", "args": {"peer": "来函国标签", "request_key": "本人收件箱请求键", "decision": "accept 或 reject"}},
+                    {"type": "garrison_support.cancel", "args": {"peer": "当前接受本国人力的国家标签"}},
+                ],
+                "meaning": "申请只确认已提交；回复或取消后才验证驻军合同。待处理请求只对收件方可见。",
+            }
+        elif module == "occupation":
+            targets["occupation"] = section = {"queries": [], "proposals": []}
+            if not state.get("subject_only"):
+                section.update(
+                    garrison_priority=state["garrison_priority"],
+                    occupied_tags=[peer for peer, row in state["targets"].items() if row["active_states"] > 0],
+                    queries=["native_occupation_targets", "native_occupation_policy_keys"],
+                    policy_keys_meaning="游戏定义全集；合法性以针对占领国的原生构造和 CanExecute 为准",
+                    proposals=[{"type": "occupation.country_law", "args": {"target": "TAG", "law": "原生政策键"}},
+                               {"type": "occupation.garrison_priority", "args": {"priority": "0|1|2（整数）"}}],
+                )
+            if not state.get("subject_only") and block["capabilities"].get("occupied_state_override"):
+                targets["occupation"]["queries"].append("native_occupation_states")
+                targets["occupation"]["proposals"].append({"type": "occupation.state_law",
+                    "args": {"target": "原占领国标签", "state_id": "州 ID（整数）", "law": "原生政策键或 null（清除）"}})
+            if block["capabilities"].get("garrison_template") and "template_ids" in state:
+                targets["occupation"].update(main_garrison_template=state["main_template"])
+                targets["occupation"]["queries"].append("native_garrison_template_candidates")
+                targets["occupation"]["proposals"].append({"type": "occupation.garrison_template",
+                    "args": {"target": "占领国标签或 null（本国默认）", "state_id": "州 ID；0 为上一级（整数）",
+                             "template": "原生 {type:52,id}，或 null 清除占领国／州覆盖"}})
+            subjects = state.get("subjects", {})
+            if subjects.get("release"):
+                section["queries"].append("native_release_targets")
+                section["release_targets"] = [peer for peer, row in subjects["release"].items() if row["state_ids"]]
+                section["proposals"].append({"type": "occupation.release_country",
+                    "args": {"target": "获释国标签", "puppet": "布尔值：释放为本国附庸", "retain_cores": "布尔值：保留本国共同核心州"}})
+            if "promotion" in subjects:
+                section["queries"].append("native_own_autonomy_promotion")
+                promotion = {"type": "occupation.promote_autonomy", "args": {"overlord": "自己当前的宗主国标签"}}
+                if subjects["promotion"].get("next_level") == "independent":
+                    promotion["effect"] = "升到终点：脱离当前宗主国成为独立国家。"
+                section["proposals"].append(promotion)
+            if subjects.get("reduction"):
+                section["queries"].append("native_overlord_autonomy_reduction")
+                section["proposals"].append({"type": "occupation.reduce_autonomy",
+                    "args": {"subject": "当前自己的附庸标签",
+                             "annex": "布尔值：只有下一步为 annexed 并确实要并吞该国时才填 true"}})
+        elif module == "research_replace":
             targets["research_replace_slots"] = {"total":len(state.get("slots", [])),
                 "preview":[{"slot_id":r.get("slot_id"),"current_technology":r.get("technology")} for r in state.get("slots", [])[:row_limit]]}
         elif module == "research_focus":
@@ -403,20 +506,65 @@ def native_proposal_targets(observed, *, row_limit=32):
     for domain_name,d in sea_air.DOMAINS.items():
         if d['block']in observed:
             block=observed[d['block']];rows=sea_air.collections(block,tag,date_raw)
+            if isinstance(rows,dict):
+                notice = ('Only currently legal blank folder or track slots. Exact price and experience pool come from the original engine.'
+                          if domain_name == 'doctrine_actions'
+                          else 'Queue and built level are different. Enqueue adds one level; stock Can decides the selected target.')
+                if domain_name=='air_transfer_cancel':
+                    notice='只取消已经在途、未附属陆军的本国联队。处理中保持原目标；仅 cancelled_at_source 表示联队已留在原机场。'
+                if domain_name=='air_army_attachment':
+                    notice='选本国已落地的联队和本国普通军。附属和解除只确认双向关系，不表示转场、出击或已支援。'
+                targets[domain_name]={'queries':list(rows),
+                    'collections':{key:{'total':len(value),'preview':value[:row_limit]} for key,value in rows.items()},
+                    'enabled_actions':[kind for kind in d['features'] if sea_air.ready(block['capabilities'],kind)],
+                    'proposal_fields':{kind:sorted(sea_air.PROPOSALS[kind]) for kind in d['features']},
+                    'notice':notice}
+                continue
             targets[domain_name]={'total':len(rows),'preview':rows[:row_limit],
                 'enabled_actions':[kind for kind in d['features']if sea_air.ready(block['capabilities'],kind)],
                 'notice':('Own controlled active-hub setting only; full node_key and target 0/1/2. Setting/effective readback is not actual supply gain; vehicle costs unknown.'if domain_name=='supply_motorization'else'Fleet home setting only, not relocation; ports are known controlled structures, normal per-fleet gate runs at proposal. Cache -1 means invalidated, not actual range; costs unknown.'if domain_name=='navy_home'else'Policies and own same-pool split/consolidation only; queue is not arrival/support. Lifecycle inventory evidence stays private.')}
             if domain_name=='navy_home':targets[domain_name]['ports']={'total':len(block.get('ports',[])),'preview':copy.deepcopy(block.get('ports',[])[:row_limit]),'discovery':copy.deepcopy(block.get('port_discovery'))}
+            if domain_name == 'air_operations':
+                air=targets[domain_name]
+                air['proposal_fields']={kind:sorted(sea_air.PROPOSALS[kind]) for kind in air['enabled_actions']}
+                air['notice']='时段 0 白天、1 夜间、2 昼夜；强度 0 不撤退、1 正常作战、2 低强度。只改联队当前设置，不代表已完成作战。'
+            if domain_name == 'air_reinforcement':
+                wings = targets[domain_name]
+                wings['queries'] = ['native_air_reinforcement']
+                wings['proposal_fields'] = {kind: sorted(sea_air.PROPOSALS[kind]) for kind in wings['enabled_actions']}
+                wings['notice'] = '改本国联队的补充顺序或可接受的机型；从候选选不同设置，每批只提一项。确认配置，不等于飞机已经补入。'
+            if domain_name == 'air_lifecycle':
+                lifecycle=targets[domain_name]
+                lifecycle['proposal_fields']={kind:sorted(sea_air.PROPOSALS[kind]) for kind in lifecycle['enabled_actions']}
+                if 'deployment' in block:
+                    lifecycle['queries']=['native_air_lifecycle','native_air_deployment_bases','native_air_deployment_aircraft']
+                    lifecycle['notice']='在本国机场从库存新建联队。所选库存机型用于确定原版部署类别；实际补入机型及数量由原版分配。解散地面联队时核对飞机返库。'
             if domain_name in ('air_transfer','navy_home','supply_motorization'):
                 targets[domain_name]['proposal_fields']={kind:sorted(sea_air.PROPOSALS[kind]) for kind in d['features']}
+            if domain_name=='army_exercise':
+                targets[domain_name]['notice']='Start or stop ordinary training on an independent own army with no assigned or moving divisions. No set-until-trained mode or claim of XP and progress.'
+            if domain_name=='navy_repair_port':
+                targets[domain_name]['notice']='Explicit alternative naval base for a damaged own independent task force without a mission. The stock probe checks province control and reachability; queue and route retention are not repair completion.'
+            if domain_name=='navy_dock_return':
+                targets[domain_name]['notice']='Return one still-damaged detached ship while it and its idle parent are at the same own dock. Immediate effect removes it from the queue and stops its repairs; it does not heal. The original parent automatic repair mode becomes zero.'
             if domain_name=='air_transfer':
                 targets[domain_name]['notice']='Own known healthy airfields only; query native_air_transfer_bases. Accepted transfer is not arrival; inspect arrival_status. Allied bases and in-transit cancellation are not open.'
     import native_army_ef_actions as army_ef
     for name,d in army_ef.DOMAINS.items():
         if d['block']in observed:
             rows=army_ef.collections(d,observed[d['block']],tag,date_raw)
-            targets['army_'+name]={'collections':{k:{'total':len(v),'preview':v[:row_limit]}for k,v in rows.items()},'enabled_actions':list(d['module'].PROPOSALS)if d['module'].ready(observed[d['block']]['capabilities'])else []}
-            if name=='plan_chain_assignment':targets['army_'+name]['proposal_fields']={kind:sorted(fields) for kind,fields in d['module'].PROPOSALS.items()}
+            targets['army_'+name]={'collections':{k:{'total':len(v),'preview':v[:row_limit]}for k,v in rows.items()},'enabled_actions':[kind for kind in d['module'].PROPOSALS if army_ef.ready(observed[d['block']]['capabilities'],kind)]}
+            if name in ('plan_chain_assignment', 'paradrop', 'template_assignment', 'amphibious', 'fallback', 'ability'):targets['army_'+name]['proposal_fields']={kind:sorted(d['module'].PROPOSALS[kind]) for kind in targets['army_'+name]['enabled_actions']}
+            if name == 'template_assignment':
+                targets['army_template_assignment']['notice'] = '从本国师和已有模板目录选单位及一个新模板。只更换现役师所用编制，不编辑模板；装备与人力仍由原版补充。'
+            if name == 'ability':
+                targets['army_ability']['notice'] = '选择已有将领的本国普通军。提出能力后由原版核费用和可用性；已生效可查精确将领和剩余小时。'
+            if name == 'fallback':
+                targets['army_fallback']['notice'] = '后撤线按地图相邻的本国控制陆地省份顺序绘制，也可不分配部队。取消用整条线的根 ID；原版替换要求明确列出整支军队的全部旧后撤线，不会清除其他类别计划。下达后撤线不代表部队已抵达。'
+            if name == 'amphibious':
+                targets['army_amphibious']['notice'] = '从原版目录选出发港和本军师。新计划确认 ID 后，再添加或移除具体落点；启停只改计划状态。若提供 native_amphibious_readiness，以原版准备时数、预留运输船、到港及海区判定区分待命和可出航。'
+            if name == 'paradrop':
+                targets['army_paradrop']['notice'] = '从本国候选选择军队、伞兵和起飞机场。新计划确认 ID 后，另提目标或取消。只在启用动作列表提供时用执行开关；设置计划或启动开关都不等于起飞或落地。'
     # Discover targets without copying complete private ledgers into the prompt.
     # These are schema hints, not prebuilt executable candidates.
     import native_division_template_in_use_actions as in_use
@@ -644,6 +792,9 @@ def own_history(previous_trial, previous_turn, tag):
                                for item in previous_turn.get("public_notices", []) if item.get("proof", {}).get("major") == "yes"]
     record["factual_feedback"] = factual_notes(decision, old)
     previous_result = read(previous_trial / "decision_result.json")
+    from command_review import FIELD, VERSION, own_review
+    if previous_result.get("show", {}).get("command_review_version") == VERSION:
+        record[FIELD] = own_review(previous_turn, decision, old.get("date_raw"))
     referee = previous_result.get("referee", {})
     record["referee_feedback"] = [private_feedback(row, tag) if previous_result.get("show", {}).get("strict_public_context") else row
                                    for row in referee.get("reviews", []) if row.get("country") == tag]
@@ -672,6 +823,27 @@ def own_history(previous_trial, previous_turn, tag):
     choices = confirmed_event_choices(previous_trial / "native_event_reviews", tag)
     if choices:
         record["own_event_choices"] = choices
+    if previous_result.get("show", {}).get("player_change_review"):
+        from player_change_review import OUTCOME, own_result
+        outcome = own_result(previous_turn.get("native_result", {}), tag)
+        if outcome is not None:
+            record[OUTCOME] = outcome
+    own_reviews = previous_turn.get("native_result", {}).get("private_review_batches", {}).get(tag, [])
+    if own_reviews:
+        if any(row["decision"]["country"] != tag or any(e["country"] != tag for e in row["actions"])
+               for row in own_reviews):
+            raise ValueError("Private review history belongs to another country")
+        record["own_private_reviews"] = copy.deepcopy(own_reviews)
+    if previous_result.get("show", {}).get("maneuver_review"):
+        from maneuver_review import sealed_anchor, last_anchor
+        # A hold never erases the most recent real order.
+        anchor = next((candidate for review in reversed(own_reviews)
+                       if (candidate := sealed_anchor({"private_decision": review["decision"],
+                                                       "turn_id": old["turn_id"]}, review["actions"])) is not None), None)
+        anchor = anchor or sealed_anchor(record, [e for e in previous_turn["actions"] if e["country"] == tag])
+        anchor = anchor or last_anchor(old.get("recent_history", []), tag)
+        if anchor:
+            record["maneuver_anchor"] = anchor
     check_history([record], tag)
     return (old.get("recent_history", []) + [record])[-2:]
 
@@ -999,20 +1171,18 @@ def optional_query_complete(directory, label, config, messages, phase, observed,
 def optional_native_request_complete(directory, label, config, messages, observed, show_config,
                                      proposal_handler, observation_sink, *, project=None):
     """Run one opt-in v6 query/proposal pass, then ask once for the final decision."""
-    from native_information import query_bundle
+    from native_information import native_request_queries
     from native_proposals import validate_proposals
 
     tag = observed["country"]
     request_label = "native_request_" + tag
     request_path = directory / "model_calls" / (request_label + ".json")
     decision_path = directory / "model_calls" / (label + ".json")
-    if request_path.exists():
-        request_record = recorded_complete(directory, request_label, config, messages, "native_request", tag, True)
-    else:
-        request_record = recorded_complete(directory, request_label, config, messages, "native_request", tag, True)
-    request_record["record_kind"] = "actual_model_call"
-    request_record["actual_model_call"] = True
-    write_json(request_path, request_record)
+    request_record = recorded_complete(directory, request_label, config, messages, "native_request", tag, True)
+    if request_record.get("record_kind") != "actual_model_call" or request_record.get("actual_model_call") is not True:
+        request_record["record_kind"] = "actual_model_call"
+        request_record["actual_model_call"] = True
+        write_json(request_path, request_record)
     request = request_record.get("response")
     if not isinstance(request, dict) or not ({"queries", "proposals"} & set(request)):
         direct = copy.deepcopy(request_record)
@@ -1029,7 +1199,7 @@ def optional_native_request_complete(directory, label, config, messages, observe
 
     query_results = None
     if "queries" in request:
-        query_results = query_bundle(observed, request["queries"])
+        query_results = native_request_queries(observed, request["queries"], show_config)
         query_label = "query_decision_" + tag
         query_path = directory / "model_calls" / (query_label + ".json")
         query_record = {"schema": "iron.frozen-query-record.v1", "phase": "frozen_query", "country": tag,
@@ -1047,6 +1217,9 @@ def optional_native_request_complete(directory, label, config, messages, observe
 
     proposal_results = None
     proposed = observed
+    from player_change_review import maneuver_only
+    if "proposals" in request and maneuver_only(show_config):
+        raise ValueError("maneuver-only field does not build proposals")
     if "proposals" in request:
         targets = validate_proposals(request["proposals"])
         if targets:
@@ -1067,13 +1240,19 @@ def optional_native_request_complete(directory, label, config, messages, observe
     payload = json.loads(continuation[1]["content"])
     from native_information import information_brief
     payload["own_observation"] = (project or information_brief)(proposed, "decision")
-    payload["own_observation"]["proposal_targets"] = native_proposal_targets(proposed)
+    if not maneuver_only(show_config):
+        payload["own_observation"]["proposal_targets"] = native_proposal_targets(proposed)
     if query_results is not None:
         payload["own_query_results"] = query_results
     if proposal_results is not None:
         payload["own_proposal_results"] = proposal_results
+    from battle_review_brief import KEY as battle_review_key
+    import battle_stop_selection as battle_stop
+    sources = "当前action_options或own_proposal_results.accepted_candidates"
+    if battle_review_key in payload["own_observation"]:
+        sources += "、本轮actions查询返回的候选或own_observation.battle_review.related_actions"
     payload["task"] += (" 软件已处理本轮唯一的查询／提议请求。现在提交最终密封决定，使用own_observation中的新identity；"
-                        "actions只能逐字复制当前action_options或own_proposal_results.accepted_candidates中的完整候选。"
+                        f"{'普通动作' if battle_stop.KEY in proposed else 'actions'}只能逐字复制{sources}中的完整候选。"
                         "不要再次返回queries或proposals，不可修改候选参数。")
     continuation[1]["content"] = json.dumps(payload, ensure_ascii=False)
     if show_config.get("player_prompt_bytes"):
@@ -1093,6 +1272,8 @@ def optional_native_request_complete(directory, label, config, messages, observe
 
 def call_country(directory, config, observed, phase, public, private=None, public_round=1, tags=None,
                  show_config=None, intent=None, proposal_handler=None, observation_sink=None):
+    from player_change_review import maneuver_only
+    field_only = maneuver_only(show_config)
     frozen_input = observed
     tag = frozen_input["country"]
     if show_config:
@@ -1122,12 +1303,14 @@ def call_country(directory, config, observed, phase, public, private=None, publi
             and (show_config or {}).get("native_projection_version") in (NATIVE_BRIEF_V5, NATIVE_BRIEF_V6)):
         from native_information import information_brief
         payload = json.loads(messages[1]["content"])
-        payload["own_observation"] = information_brief(observed, phase)
-        if ((show_config or {}).get("native_projection_version") == NATIVE_BRIEF_V6 and phase == "decision"):
+        payload["own_observation"] = information_brief(observed, phase, maneuver_review=show_config.get("maneuver_review", False))
+        if ((show_config or {}).get("native_projection_version") == NATIVE_BRIEF_V6 and phase == "decision" and not field_only):
             payload["own_observation"]["proposal_targets"] = native_proposal_targets(observed)
         messages[1]["content"] = json.dumps(payload, ensure_ascii=False)
     tactical = (show_config or {}).get("review_mode") == "tactical"
     briefing = tactical and (show_config or {}).get("tactical_briefings") is True
+    private_review = (show_config or {}).get("own_private_review")
+    battle_policy = {}
     if observed.get("execution_backend") == "native":
         payload = json.loads(messages[1]["content"])
         if show_config and show_config.get("table_host") and phase in ("private", "reply", "decision"):
@@ -1151,6 +1334,14 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                                "不要改写为旧版army.move/air.assign接口。只控制本国，不能新增目标或参数。"
                                "输出{identity:原样复制本国identity,actions:[候选项],reason:简短中文理由}。"
                                "对外发言和承诺不会自动执行；不能看到他国密封决定。理由不超过100字。")
+            if private_review is not None:
+                if private_review.get("country") != tag:
+                    raise ValueError("Private review context belongs to another country")
+                payload["own_private_review"] = copy.deepcopy(private_review)
+                payload["task"] = payload["task"].replace("外交结束。", "本国私人复议。")
+                payload["task"] += (" 这次只请你复议：不发言、不修改台面既有承诺。"
+                                    "先看触发原因、昔日命令回执与此刻实际路径。有效军令不用重发，"
+                                    "没有调整就交actions=[]；你的新期限不会覆盖其他国家的期限。")
             if tactical:
                 payload["task"] = payload["task"].replace("外交结束。", "战术复议。")
                 payload["task"] += " 延续own_operation_plan的战役任务，以sealed_decision为外交协商后本国最终密封决定、goal与plan为会前摘要；按新实证可调整，不是不可改的硬命令。有效作战应继续，只有本国观察支持调整时才改令，不必每轮产生新动作。"
@@ -1161,9 +1352,15 @@ def call_country(directory, config, observed, phase, public, private=None, publi
             if observed.get("review_options_hours"):
                 choices = observed["review_options_hours"]
                 default_review = observed.get("review_default_hours", choices[0]) if current_military_contract else choices[0]
-                payload["task"] += (f" 可在顶层填review_after_hours，从{choices}中选多久后需要再次决策。"
-                                    f"若部署稳定，可授权已有命令持续到下次复议。省略按{default_review}小时，"
-                                    "全场按最早请求或新局势提前暂停。")
+                selection_text = (f"在1至{choices[-1]}之间选一个整数作为最晚复议小时数。"
+                                  if (show_config or {}).get("player_change_review")
+                                  and choices == list(range(1, choices[-1] + 1)) else f"从{choices}中选多久后需要再次决策。")
+                payload["task"] += (f" 可在顶层填review_after_hours，{selection_text}"
+                                    + (f"按时复核时，省略按{default_review}小时，" if observed.get("review_policy_options")
+                                       else f"若部署稳定，可授权已有命令持续到下次复议。省略按{default_review}小时，")
+                                    + ("只唤醒你，不改变其他玩家的时限；重大公开变化仍召开全桌。"
+                                       if (show_config or {}).get("private_player_reviews")
+                                       else "全场按最早请求或新局势提前暂停。"))
             if current_military_contract:
                 payload["task"] += (
                     " 先区分正在进攻、正在防守、行军、已结束战斗和状态未知；位置未变不代表没有作战。"
@@ -1174,7 +1371,20 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                     "菜单没有停止、改令或远程调兵时，说明能力缺口，勿承诺已经撤退或已经到达。")
             elif show_config and show_config.get("move_candidate_limit"):
                 payload["task"] += " 若上次调动仍在途中或生效未知，先看本国读回；没有新目的可以按兵不动。"
-            if (show_config or {}).get("native_projection_version") == NATIVE_BRIEF_V6:
+            from player_change_review import OFFER, PROMPT, POLICIES, policy_prompt
+            if observed.get(POLICIES):
+                payload["task"] += policy_prompt(observed[POLICIES])
+            if OFFER in observed:
+                payload["task"] += PROMPT
+            if (show_config or {}).get("maneuver_review"):
+                payload["task"] += (" move_context按action_id说明候选的起点、目的地、控制方与作用；move_units是这些师现在的位置、路径和交战状态。"
+                                    "actions查询也按页返回这些资料；只复制原动作，不复制旁注。"
+                                    "复议时看maneuver_review中的本人方针、上次密令和对应部队现状。回执ordered不等于抵达，抵达不等于占领。"
+                                    "自行决定延续、调整或另作打算，不为复议而重发军令。")
+            if field_only:
+                payload["task"] += (" 本场只开放本国机动候选。需更多明细时单独返回 {queries:[{collection,ids?,province_id?,action_type?,offset?,limit?}]}，等回执再决定；"
+                                    "不自建命令。信息足够时直接提交一个密封决定，不和查询拼在一起。")
+            elif (show_config or {}).get("native_projection_version") == NATIVE_BRIEF_V6:
                 payload["task"] += (
                     " 若现有action_options不足，可在最终决定前提出一份可选的只读查询和／或原生候选提议。"
                     "查询最多3项，字段为{collection,ids?,province_id?,action_type?,offset?,limit?}；"
@@ -1203,8 +1413,32 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                 if show_config.get('native_division_template_in_use')is True:payload['task']+=' 可查native_division_template_in_use与native_division_template_in_use_candidates；提议division_template.in_use.regiment.remove/add或support.add/replace/remove。remove仅{template_handle,x,y}，add/replace再含真实offered的definition_id,key；营仅已有列同组。完整三grid/单位关联/XP守卫软件填写；正常Save/Can与真实XP费用，资源退还和人力需求变化另记ledger，freepool未知不说已全部守恒。'
                 if show_config.get('native_division_template_edit')is True:payload['task']+=' 可查native_division_template_edit并仅提议division_template.support.remove {template_handle,x,y}；当前只覆盖normally-deletable unused模板的实际支援槽移除，正常Save/Update真实报价，目标同ID更新；原模板和全部兵力/库存/人力/征募及精确XP须同日独立保存验收。正费用不补回，不把scope当引擎全部编辑资格。'
                 if show_config.get('native_recruitment')is True:payload['task']+=' 可查native_recruitment_templates与native_recruitment本国队列概览；训练、装备、人力明细查native_recruitment_lines。概览的lines_offset/line_count用于详情查询的offset/limit（limit最多50，余页用next_offset），不是查询参数名。提议recruitment.create {template_handle}创建一条训练线，recruitment.location.set {conveyor_handle,province_id}选正常合法位置，recruitment.remove {conveyor_handle}停止队列，recruitment.deploy {conveyor_handle}只选所有line正常门均通过者。日期、数量、完整native/saved身份和quote由软件绑定；amount仅raw不解释循环次数。训练、装备与人力按matching-save原始字段查询，未知不说0；Deploy以实际新师ID/模板/位置独立读回。'
+                if show_config.get('native_scientist_assignment') is True:payload['task']+=' 查 native_scientist_assignment；用 research.facility.scientist.assign 或 .remove {program_handle,scientist_handle} 在本国完好空闲设施任命或撤任；任命限原版候选。这不会开启项目或增加研究进度。'
+                if show_config.get('native_doctrine_actions') is True:payload['task']+=' 查 native_doctrine_status 和 native_doctrine_choices；从引擎当前可买的候选提议 doctrine.grand.unlock {doctrine_key} 或 doctrine.sub.unlock {folder,track_key,doctrine_key}。只解锁空位，不覆盖现有学说；原版费用和经验类别以同日证据为准。'
+                if show_config.get('native_army_area_defense') is True:payload['task']+=' 查 native_army_area_defense。用 army.plan.area_defense.create {group_handle,state_id} 给空闲独立军创建单州区域防御；用 army.plan.area_defense.cancel {group_handle,state_id,order_id} 取消确切普通计划。计划与成员不代表部队已移动到位。'
+                if show_config.get('native_army_exercise') is True:payload['task']+=' 查 native_army_exercise，提议 army.exercise.set {group_handle,enabled} 开始或停止独立本国军队的普通演习。只选未领作战命令且成员静止的军队；开关不代表已有练度或经验收益。'
+                if show_config.get('native_repair_priority') is True:payload['task']+=' 查 native_building_repairs 和 native_repair_priority_order。选确切受损建筑行 construction.repair_priority.add {line_handle} 将其建筑类型加进全国维修优先级；用 construction.repair_priority.remove {building_type_id} 移除该类型。不取消维修或改变建筑损伤。'
+                if show_config.get('native_production_naval_amount') is True:payload['task']+=' 查 native_naval_production_amount_lines；用 production.naval_amount.set {line_handle,amount} 给普通本国舰线按原版单击调整生产数量，从该行的可选值选，-1 表无限量，不能用 0 删线。'
+                if show_config.get('native_production_equipment_conversion') is True:payload['task']+=' 查 native_production_equipment_conversion_lines；用 production.equipment_conversion.set {line_handle,enabled} 启停本国合格军工线的库存改装。源型号由原版按库存候选选择，不能指定；设置不等于已经消耗或产出装备。'
+                if show_config.get('native_factory_conversion') is True:payload['task']+=' 查 native_factory_conversion_choices 和 native_factory_conversion_queue；用 construction.factory.convert {state_id,direction}（civ_to_mil 或 mil_to_civ）排一个工厂转换，用 construction.factory.convert.cancel {line_handle} 取消确切转换。排队不代表已转换。'
+                if show_config.get('native_supply_node_construction') is True:payload['task']+=' 查 native_supply_node_construction_queue；用 logistics.supply_node.enqueue {province_id} 新排一个本国补给中心，logistics.supply_node.cancel {line_handle} 取消确切队列。原版检查位置，排队不代表已建成或有补给。'
+                if show_config.get('native_province_construction') is True:payload['task']+=' 查 native_province_construction_types 和 native_province_construction_queue；提议 construction.province.enqueue {province_id,building_type_id} 加一级、construction.province.reduce {line_handle,amount} 减少但保留、construction.province.cancel {line_handle} 删除整行。同一冻结队列只做一项；原版资格在提交前核对，入队不等于建成。'
                 if show_config.get('native_logistics_construction')is True:payload['task']+=' 可查native_logistics_ports、native_logistics_queue、native_logistics_railways。提议logistics.port.upgrade {province_id,building_type_id}或logistics.port.cancel {line_handle}，logistics.railway.upgrade {province_a,province_b}仅真实既有本国铁路边+1，logistics.railway.cancel {line_handle}只取消真实单级队列。日期、完整队列守卫与等级由软件绑定；铁路mode0正常插队，费用/进度未知不编造，排队不等于建成。'
                 if show_config.get('native_division_templates')is True:payload['task']+=' 可查native_division_templates和division_templates，只提议division_template.duplicate/delete {template_handle}；Duplicate由正常引擎按需报价并用默认中文名，Delete只按正常资格删unused模板。未知XP费用不是0；原模板、全部单位链接/库存/人力/征募及精确XP须同日保存核对，不重发未知结果。'
+                if show_config.get('native_division_template_assignment') is True:
+                    payload['task'] += ' 查 native_division_assignment_units 和 native_division_assignment_templates，提议 division.template.assign {unit_handles,template_handle}；现役师改用本国已有模板，不承诺补满装备或人员。'
+                if show_config.get('native_air_merge_experience') is True:
+                    payload['task'] += ' 不同经验仅可整并两支同机场、同装备库的普通联队；查 native_air_lifecycle 的 stock_merge。wing_handles 第一支是保留联队，两队总数不能超过它的原版 capacity。'
+                if show_config.get('native_army_command_ability') is True:
+                    payload['task'] += ' 查 native_army_command_ability_armies 和 native_army_command_ability_catalog，提议 army.command_ability.activate {group_handle,ability}；原版会先报价。'
+                if show_config.get('native_army_fallback') is True:
+                    payload['task'] += ' 查 native_fallback_candidates / native_fallback_plans；可提议 army.plan.fallback.create、replace_group 或 delete。绘制按本国控制陆地地图相邻省份顺序给出 province_ids，空 unit_handles 表示只画线。'
+                if show_config.get('native_army_amphibious') is True:
+                    payload['task'] += ' 查 native_amphibious_candidates / native_amphibious_plans / native_amphibious_targets 后提议 army.plan.amphibious.create、source.set、target.add、target.remove、execution.set 或 delete；按启用动作的字段选一项。执行开关不代表出航或登陆。'
+                if show_config.get('native_army_amphibious_readiness') is True:
+                    payload['task'] += ' 查 native_amphibious_readiness 了解已准备/所需时数、运输船预留、部队到港和原版海区门。出航和登陆由真实运输对象及同师位置证明。'
+                if show_config.get('native_army_paradrop') is True:
+                    payload['task'] += ' 查 native_paradrop_candidates 和 native_paradrop_plans。可提议 army.plan.paradrop.create {group_handle,source_province_id,unit_handles}、army.plan.paradrop.target.set {group_handle,order_id,target_province_id}（0 清目标）或 army.plan.paradrop.delete {group_handle,order_id}。若启用动作列出 army.plan.paradrop.execution.set，可用 {group_handle,order_id,enabled} 开关原版执行；开关不证明起飞。没有机场时查 native_paradrop_readiness。'
                 if show_config.get('native_army_plan_lifecycle')is True:payload['task']+=' 可提议army.plan.front.create {group_handle,front_handle,section_id}，仅普通顶层army无旧plan、全成员、正常同战区front整section；army.plan.front.delete {group_handle,order_id}仅单个停止type2叶front，须全成员绑定。查native_army_fronts/native_army_plan_lifecycle。独立读回定位新ID，队列回执effect=false不重发，未含进攻线或推进。'
                 if show_config.get('native_army_plan_management')is True:payload['task']+=' 可提议army.plan.assignment.set {group_handle,root_order_id,unit_handles:[本army成员handle],assigned:bool}：仅唯一停止leaf front，false撤分配、true正常分配回；army.plan.graph.execution.set {group_handle,root_order_id,enabled:bool}正常执行/停止sole front或source+offensive子图。查询native_army_plan_management/native_army_plan_management_targets；结构候选不代表已通过正常Ctor/Can。首次enable保留原Post的activation date，Stop不回滚，不代表部队推进。'
                 if show_config.get('native_army_offensive')is True:payload['task']+=' 可提议army.plan.offensive.create {group_handle,parent_order_id,province_ids:[一个合格ID]}，仅普通顶层army唯一停止front全成员且无旧child，目标从native_army_offensive_targets读取；army.plan.offensive.delete {group_handle,parent_order_id,auxiliary_order_id}正常删除同新aux/arrow/endpoint子图，保留source front。查native_army_offensive。三新ID依独立图定位并跟踪，队列回执effect=false不重发，不代表单位推进。'
@@ -1226,9 +1460,24 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                     payload['task'] += ' 可提议diplomacy.access.reply {incoming_handle,decision:accept|reject}，只从native_diplomacy_pending选择本国真实来件。软件绑定精确wrapper/action/双方/date；接受须请求方向actor-owned关系生效，拒绝须来件处理且关系不变。'
                 if show_config.get('native_advisors') is True:
                     payload['task'] += ' 可提议advisor.change {role,old,new}，仅当前冻结采集的runtime角色；移除new="-"，新增old="-"，替换给两人ID。查native_advisor_candidates/native_advisor_roles。软件取原生完整PP/CP生命周期报价并冻结守卫，不提交费用字段；脚本或资源相关/动态traits未支持时拒绝。'
-                if any(show_config.get(flag)is True for flag in sea_air.FLAGS if flag not in ('native_air_transfer','native_navy_home','native_supply_motorization')):
-                    payload['task']+=' 可提议air.period.set {wing_handle,period:0白天/1夜间/2昼夜}；navy.reinforcement.set {task_force_handle,enabled:true/false}；navy.repair.mode {task_force_handle,mode:0不修/1低/2中/3高}；navy.repair.split {task_force_handle,enabled:true/false}；air.wing.split {wing_handle}均分或air.wings.consolidate {wing_handles}同池同经验合并。只用已启用native_air_operations/native_air_lifecycle/native_navy_operations查询句柄；不是到达/支援/已修好证明。'
+                if any(show_config.get(sea_air.DOMAINS[name]['flag']) is True for name in ('air_operations','air_lifecycle','navy_operations')):
+                    payload['task']+=' 可提议air.period.set {wing_handle,period:0白天/1夜间/2昼夜}；navy.reinforcement.set {task_force_handle,enabled:true/false}；navy.repair.mode {task_force_handle,mode:0不修/1低/2中/3高}；navy.repair.split {task_force_handle,enabled:true/false}；air.wing.split {wing_handle}均分或air.wings.consolidate {wing_handles}同库联队合并。只用已启用native_air_operations/native_air_lifecycle/native_navy_operations查询句柄；不是到达/支援/已修好证明。'
+                if show_config.get('native_air_reinforcement') is True:
+                    payload['task'] += ' 查询 native_air_reinforcement 后，可提议 air.reinforcement.priority.set {wing_handle,priority} 或 air.reinforcement.preference.set {wing_handle,preference}；按对应 options 选一个新值，空军动作单独冻结。不代表已经补入飞机。'
                 if show_config.get('native_supply_motorization')is True:payload['task']+=' 可提议supply.motorization.set {node_key,target}：从native_supply_motorization查询完整二元node_key，target仅0/1/2；软件绑定日期、played、本国活动hub与当前值。只设置本国节点机动化，不代表实际供给改善，cost和全国卡车需求分别查询，不编造缺项为0。'
+                if show_config.get('native_supply_allies') is True:payload['task']+=' 可提议 supply.allies.set {node_key,enabled}，从 native_supply_allies 查询本国补给中心／港口完整键。只改盟友供给许可，不代表实际供给已经改变。'
+                if show_config.get('native_supply_transport_priority') is True:payload['task']+=' 可提议 supply.transport.priority.set {priority}：0 低、1 中、2 高。查 native_supply_transport_priority 查看本国卡车补充优先级；它不是铁路或节点火车优先级。'
+                if show_config.get('native_country_equipment_priorities') is True:payload['task']+=' 可提议 equipment.priority.set {setting,priority}：setting 仅 reinforcement（前线补充）或 upgrades（替换升级），priority 0低／1中／2高。先查 native_country_equipment_priorities，同一冻结批次只改一项。'
+                if show_config.get('native_land_equipment_priorities') is True:payload['task']+=' 查 native_land_equipment_priorities，提议 land.equipment.priority.set {setting,handle,priority}；setting 仅 recruitment（征募项目）或 theater（陆军战区），priority 0低／1中／2高。只改配置，不代表装备已分配。'
+                if show_config.get('native_army_motorization') is True:payload['task']+=' 可提议 army.motorization.set {group_handle,level}：查 native_army_motorization 选择现有军队／集团军，0/1/2；集团军同步影响查询所列直接下辖，不改变部队编制。'
+                if show_config.get('native_navy_dock_queue') is True:payload['task']+=' 查 native_navy_dock_queue，提议 navy.ship.repair.queue.set {task_force_handle,ship_handle,enabled}。只改在本国当前维修基地、整队维修中的所选舰；撤下时须同队另有舰在队列，撤下会把该整队的自动维修策略置 0。当前已分离队及最后一舰不在此入口。'
+                if show_config.get('native_navy_repair_port') is True:payload['task']+=' 查 native_navy_repair_port，提议 navy.repair.order.start_at_port {task_force_handle,port_province}。独立受损且未分配任务的本国舰队可选择不同军港；原版先核港口控制和能否抵达，接受指令不等于抵港或修毕。'
+                if show_config.get('native_navy_dock_return') is True:payload['task']+=' 查 native_navy_dock_return，提议 navy.ship.repair.dock.return {task_force_handle,ship_handle}。选择同港的分离维修子队与其中唯一受损舰；撤出维修队列后原版返原父队，但不恢复强度。父队自动维修档位归零。'
+                if show_config.get('native_navy_dock_last') is True:payload['task']+=' 查 native_navy_dock_last，提议 navy.ship.repair.queue.remove_last {task_force_handle,ship_handle}。只撤下本国港口的一支整队手动维修的最后一舰；原版同时结束本队当前维修，不代表损伤已修复。'
+                if show_config.get('native_navy_ship_repair') is True:payload['task']+=' 查 native_navy_ship_repair 的原版单舰分离维修候选，提议 navy.ship.repair.detach {task_force_handle,ship_handle}；从当前本国父队只分离所选受损舰，原版选邻近维修港。新子队和同日舰艇守恒必须实际核对；分离不等于已修好或返队。'
+                if show_config.get('native_navy_movement') is True:payload['task']+=' 查 native_navy_movement，提议 navy.task_force.route {task_force_handle,mode,destination_province_id}。mode 用 replace（新建或替换）、append（加入现有路线之外的航点）或 stop（清除路线，目的地 null）。只限一支未分离、非维修状态的特遣队；目的地须通过原版 Can。设置路线不等于到达。'
+                if show_config.get('native_navy_repair_order') is True:payload['task']+=' 查 native_navy_repair_order，提议 navy.repair.order {task_force_handle,command}，command 用当前候选的 start 或 cancel。start 只用于没有现有移动路径且需维修的本国独立特遣队，前往原版选择的最近港口；不是已经抵达或修好。取消时如果仍需维修，原版会关闭该队自动维修。'
+                if show_config.get('native_navy_engagement') is True:payload['task']+=' 查 native_navy_engagement，提议 navy.engagement.set {task_force_handle,rule}，只用该任务的 selectable_rules；0不接战、1低风险、2中风险、3高风险、4总是接战。改变规则不等于实际接战。'
                 if show_config.get('native_navy_home')is True:payload['task']+=' 可提议navy.home.set {fleet_handle,target_province_id}：从native_navy_home选本国舰队，native_navy_home_ports是本国已知港口结构，不保证该fleet可用；提议时正常门禁判定。只设置母港，不代表移泊；正常range缓存失效为-1，不是实际航程，费用未知。'
                 if show_config.get('native_air_transfer')is True:payload['task']+=' 可提议air.base.transfer {wing_handle,target_state_id}，从native_air_transfer选本国联队、native_air_transfer_bases选已知本国机场；软件填基地handle和状态守卫。正常命令接受只表示调动已设置，arrival_status区分in_transit和arrived，不等于已执行支援任务；在途取消回当前源机场未开放。'
                 if show_config.get('native_resource_trade_all_resources') is True:
@@ -1269,7 +1518,20 @@ def call_country(directory, config, observed, phase, public, private=None, publi
             payload['task'] += ' 组织度、strength_raw与supply_ratio_raw均为存档原始量；只能说“原始值5.3”等，不得改写成5.3%或低于10%，未给出归一化上限时不造百分比。'
             if phase == 'decision':
                 payload['task'] += ' 同一师、联队或特遣队本轮只选一条候选命令；查看order_context的影响范围，地区分配不自动开启任务。'
-                payload['task'] += ' army.redeploy是一条包含明确名单的高层命令；整项复制，不拆成多条顶层动作，也不要给组内成员再选单师命令。'
+                payload['task'] += ' army.redeploy是一条包含明确名单的普通移动命令；整项复制，不拆成多条顶层动作，也不要给组内成员再选单师命令。'
+                if observed.get('army',{}).get('native_order_capabilities',{}).get('strategic_full_route_guard') is True:
+                    payload['task'] += ' 战略调动用 division.strategic_redeploy {unit_id,target}；原版 Can 判断本国路线，观察战略模式、路线和真正抵达。'
+        from battle_review_brief import KEY as battle_review_key, TASK as battle_task, ACTION_TASK, enabled as battle_enabled, project as battle_project
+        if battle_enabled(show_config or {}, phase, private_review):
+            battle_policy = {"private": private_review, "intent": payload.get("own_pre_diplomacy_intent"),
+                             "operation": payload.get("own_operation_plan"),
+                             "previous": show_config.get("previous_own_battle_observation")}
+            payload["own_observation"] = battle_project(payload["own_observation"], observed, phase, show_config, **battle_policy)
+            if battle_review_key in payload["own_observation"]:
+                payload["task"] = battle_task + (ACTION_TASK if phase == "decision" else "") + " " + payload["task"]
+        from battle_stop_selection import KEY as stop_options, TASK as stop_task
+        if phase == "decision" and stop_options in observed:
+            payload["task"] += " " + stop_task
         if show_config and show_config.get("compact_native_context", False):
             payload = compact_native_context(payload)
         messages[1]["content"] = json.dumps(payload, ensure_ascii=False)
@@ -1345,7 +1607,11 @@ def call_country(directory, config, observed, phase, public, private=None, publi
         from show_context import with_show_events
         # Derived program facts render in prompts without changing the object
         # whose identity guards queries, native builds and sealed execution.
-        return information_brief(with_show_events(current, show_config or {}, public), current_phase)
+        projected = with_show_events(current, show_config or {}, public)
+        result = information_brief(projected, current_phase, maneuver_review=(show_config or {}).get("maneuver_review", False))
+        if battle_policy:
+            return battle_project(result, projected, current_phase, show_config, **battle_policy)
+        return result
 
     if ((show_config or {}).get("native_projection_version") == NATIVE_BRIEF_V5
             and phase in ("intent", "decision")):
@@ -1558,7 +1824,23 @@ def call_country(directory, config, observed, phase, public, private=None, publi
     elif phase == "private":
         validate_private(value, tag, tags)
     else:
-        value = normalize_request(value, allow_review=bool(observed.get("review_options_hours")))
+        try:
+            value = normalize_request(value, allow_review=bool(observed.get("review_options_hours")))
+        except ValueError as error:
+            # One formal re-answer for a mis-shaped identity envelope (e.g. the
+            # model collapsing the identity object to a country tag). The sealed
+            # actions and reason are echoed back verbatim and verified.
+            if not identity_envelope_error(value) or observed.get("execution_backend") != "native":
+                raise
+            repair_label = label + "_" + tag + "_identity_envelope_repair1"
+            repair = recorded_complete(directory, repair_label, {**config, "max_tokens": min(config["max_tokens"], 900)},
+                                       identity_envelope_repair_messages(value, observed), "decision_identity_repair", tag, bool(show_config))
+            confirmed = normalize_request(repair["response"], allow_review=bool(observed.get("review_options_hours")))
+            if ({k: v for k, v in confirmed.items() if k not in IDENTITY}
+                    != {k: v for k, v in value.items() if k != "identity"}):
+                raise ValueError("Identity envelope repair changed sealed actions, reason or review") from error
+            value = confirmed
+            record["identity_envelope_repair"] = repair_label
         if observed.get("execution_backend") == "native":
             normalized = normalize_request(value, allow_review=bool(observed.get("review_options_hours")), observed=observed)
             fields = [key for key in IDENTITY if value.get(key) != normalized.get(key)]
@@ -1582,6 +1864,9 @@ def call_country(directory, config, observed, phase, public, private=None, publi
                     raise ValueError('Player did not confirm the exact observation-ID-only correction')
                 value = {**value, 'observation_id': observed['observation_id']}
                 record['observation_id_confirmation'] = repair_label
+        if observed.get("execution_backend") == "native":
+            from battle_stop_selection import bind
+            value = bind(value, observed)
         validate_trial_request(value, observed, show_config["action_limit"] if show_config else 1)
         record["validated_request"] = value
         record["factual_notes"] = factual_notes(value, observed)
@@ -1674,7 +1959,7 @@ def decide(directory, config, tags, resume=False, communication_rounds=1, privat
                                   "previous_error": previous_result.get("error")}
     if show_config:
         result["show"] = {key: show_config[key] for key in ("intents", "private_replies", "action_limit", "step_hours")}
-        for key in ("strict_public_context", "performance", "game_time_commitments", "review_mode", "operation_window_hours", "operation_anchor_turn", "tactical_briefings", "micro_diplomacy", "optional_public_speech", "meeting_prompt_version", "audience_asides"):
+        for key in ("strict_public_context", "performance", "game_time_commitments", "review_mode", "operation_window_hours", "operation_anchor_turn", "tactical_briefings", "micro_diplomacy", "optional_public_speech", "meeting_prompt_version", "audience_asides", "maneuver_review", "player_change_review", "player_change_review_countries", "command_review_version"):
             if key in show_config:
                 result["show"][key] = show_config[key]
         result["player_models"] = {tag: model_settings(model) for tag, model in models.items()}
@@ -1808,6 +2093,11 @@ def decide(directory, config, tags, resume=False, communication_rounds=1, privat
                                                             "government": observed[tag]["government"]},
                                          "factual_notes": factual_notes(decisions[tag], observed[tag]),
                                          "action_options": options(observed[tag])} for tag in tags]}
+        from battle_stop_selection import KIND as stop_kind
+        for row in referee_prompt["countries"]:
+            groups = [a for a in row["request"]["actions"] if a["type"] == stop_kind]
+            if groups:  # These exact subset bindings already passed native observation validation.
+                row["action_options"] = {**row["action_options"], stop_kind: groups}
         messages = [{"role": "system", "content": "你是IRON比赛裁判，只检查规则和执行接口，不参与国家决策。只输出JSON。"},
                     {"role": "user", "content": json.dumps(referee_prompt, ensure_ascii=False)}]
         record = recorded_complete(directory, "referee", judge, messages, "referee", require_settings=bool(show_config))

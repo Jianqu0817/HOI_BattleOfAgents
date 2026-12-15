@@ -144,6 +144,17 @@ class RecordingSessionTests(unittest.TestCase):
             self.assertNotIn("StartRecord", client.calls)
             self.assertNotIn("StopRecord", client.calls)
 
+    def test_obs_connect_failure_writes_start_error_receipt(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch("record_session.ROOT", Path(folder)), patch("record_session.OBS", side_effect=RuntimeError("OBS websocket refused")):
+                with self.assertRaisesRegex(RuntimeError, "websocket refused"):
+                    record("match", "config", 1, Path(folder), "obs")
+            receipt = json.loads((Path(folder) / "runs/campaigns/match/recording_start_error.json").read_text(encoding="utf-8"))
+            self.assertFalse(receipt["active"])
+            self.assertEqual(receipt["error"], "OBS websocket refused")
+            self.assertIn("prepared_at", receipt)
+            self.assertFalse((Path(folder) / "runs/campaigns/match/recording.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

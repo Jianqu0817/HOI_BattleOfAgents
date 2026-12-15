@@ -25,6 +25,6 @@ struct ArmyOrganizationExpApi {
 };
 
 std::string army_reassignment_v7_command(const ArmyOrganizationExpApi&,
-                                             std::string_view payload);
+                                         std::string_view payload, bool roster_only = false);
 
 }  // namespace iron

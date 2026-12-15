@@ -64,6 +64,16 @@ class AgendaTests(unittest.TestCase):
             for e in row['evidence']:self.assertEqual(_at(source,e['pointer']),e['value'])
         self.assertIn('production.shortages',[g['id'] for g in result['information_gaps']])
 
+    def test_air_alert_uses_current_own_scope_and_real_denominator(self):
+        source = observed()
+        source['information_context']['native_air_superiority'] = [
+            {'region_id': 21, 'country': 'GER', 'date_raw': 200, 'friendly_share_percent': 42.366},
+            {'region_id': 1, 'country': 'GER', 'date_raw': 200, 'friendly_share_percent': None},
+            {'region_id': 11, 'country': 'ITA', 'date_raw': 200, 'friendly_share_percent': 9.0}]
+        agenda = build_turn_agenda(source)
+        self.assertEqual([r['id'] for r in agenda['alerts'] if r['domain'] == 'air'], ['air.superiority.21'])
+        self.assertNotIn('air.superiority_percent', {r['id'] for r in agenda['information_gaps']})
+
     def test_phases_not_completion(self):
         for turn,phase in [(1,'deployment_review'),(2,'deployment_review'),(3,'readiness_review'),(4,'readiness_review'),(5,'bottleneck_and_results_review')]:
             source=observed(); source['turn_id']=turn

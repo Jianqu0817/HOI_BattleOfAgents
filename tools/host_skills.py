@@ -12,10 +12,14 @@ READINGS = {
 def load_host_readings(names):
     readings = {}
     for name in names:
+        if name not in READINGS:
+            raise ValueError("unknown host skill: " + str(name))
         file, headings = READINGS[name]
         lines = (LIBRARY / name / file).read_text(encoding="utf-8-sig").splitlines()
         sections = []
         for heading in headings:
+            if heading not in lines:
+                raise ValueError("host reading drifted: " + str(name) + " is missing " + heading)
             start = lines.index(heading)
             end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("#")), len(lines))
             sections.append("\n".join(lines[start:end]).strip())

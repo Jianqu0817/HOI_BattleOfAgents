@@ -3,6 +3,7 @@ import copy
 import json
 from pathlib import Path
 
+from m0_probe import write_json
 from player_incidents import record_issue, write_program_notes
 
 
@@ -110,8 +111,7 @@ def complete_active_turn(directory, label, config, messages, observed, show, pro
     question_count = 0
 
     def save(path, value):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(path, value)
 
     def report(stage, message, key, **kwargs):
         row = record_issue(directory, tag, stage, message, key=key, **kwargs)
@@ -200,7 +200,7 @@ def complete_active_turn(directory, label, config, messages, observed, show, pro
                 report("strategy_coach", str(error), f"round{number + 1}.quota")
         if "queries" in response:
             try:
-                entry["results"]["queries"] = query_bundle(current, response["queries"])
+                entry["results"]["queries"] = query_bundle(current, response["queries"], maneuver_review=show.get("maneuver_review", False))
             except (ValueError, KeyError, TypeError) as error:
                 report("query", str(error), f"round{number + 1}.query")
         if "proposals" in response:

@@ -350,6 +350,19 @@ int main() {
     require(no_op.find("already belongs to the target") != std::string::npos,
             "no-op target membership is rejected before native command construction");
 
+    const int before_roster = post_calls;
+    roster_only = true;
+    const auto status_only = run("status");
+    const auto list_only = run("list GER");
+    require(status_only.find("\"reassign_existing_army_members\":false") != std::string::npos
+            && list_only.find("\"native_handles\":true") != std::string::npos
+            && list_only.find("\"normal_command_queue\":false") != std::string::npos,
+            ".5 roster remains readable but does not advertise writes");
+    require(run("post_reassign_members 60793795 GER 4 2 0xc00000035 2 0x100000033 0x300000033 1 4 0x400001269 0x0")
+                .find("only the own army roster") != std::string::npos
+            && post_calls == before_roster, ".5 dependency cannot Post army reassignment");
+    roster_only = false;
+
     const int before_delete = post_calls;
     const auto blocked_delete = run("post_delete_army 60793795 GER 4 2 0xc00000035 2 0x100000033 0x300000033");
     require(blocked_delete.find("delete lifecycle remains unvalidated") != std::string::npos && post_calls == before_delete,

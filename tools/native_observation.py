@@ -15,8 +15,9 @@ import re
 
 import native_production_backend as production_backend
 import native_production_active_naval_actions as active_naval
-from native_game import MANAGEMENT_FIELDS, MANAGEMENT_MODULES, management_module, management_payload, management_resources, management_ready, management_action_ready, management_snapshot, validate_management_order, MANAGEMENT_ORDER_CONSTRAINT
-from native_turn import FIELDS, SCHEMA, validate_plan, GROUP_KIND, GROUP_LIMIT, ARMY_KINDS, action_units
+from native_game import BILATERAL_ACTIONS, DIPLOMATIC_RELATION_ACTIONS, MANAGEMENT_FIELDS, MANAGEMENT_MODULES, management_module, management_payload, management_resources, management_ready, management_action_ready, management_snapshot, validate_management_order, MANAGEMENT_ORDER_CONSTRAINT
+import battle_stop_selection as battle_stop
+from native_turn import FIELDS, SCHEMA, validate_plan, GROUP_KIND, GROUP_LIMIT, ARMY_KINDS, STRATEGIC_KIND, action_units
 from showrunner import check_history
 import native_army_receipts as army_receipts
 import native_army_actions as army_org
@@ -27,6 +28,8 @@ import native_trade_actions as trade
 import native_trade_backend as trade_backend
 import native_advisor_actions as advisor
 import native_diplomacy_actions as diplomacy_actions
+
+import player_change_review as change_review
 
 IDENTITY = ("match_id", "turn_id", "country", "date", "observation_id")
 
@@ -206,7 +209,8 @@ def military_projection(tag, snapshots, divisions):
 
 def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
                       map_context=None, history=None, move_limit=2, review_options=(), review_default=None,
-                      force_orders=False, full_stop_candidates=False, enable_management_actions=False):
+                      force_orders=False, full_stop_candidates=False, enable_management_actions=False, maneuver_review=False,
+                      player_change_review=False, own_change_review=None):
     """Build bounded candidates without reading or changing the running game.
 
     `snapshots` contains control, divisions, air, navy, optional goals/diplomacy.
@@ -240,7 +244,10 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
     group_capability = order_capability.get("army_redeploy", {})
     groups_ready = orders_ready and group_capability.get("ready") is True and group_capability.get("kind") == GROUP_KIND and group_capability.get("maximum_units") == GROUP_LIMIT
     trade = trade_backend.for_block(snapshots.get('trade_native', {}))
-    menu = {kind: [] for kind in FIELDS if (kind not in justification.FIELDS or justification.BLOCK in snapshots) and (kind not in access_revoke.FIELDS or access_revoke.BLOCK in snapshots) and (kind not in sea_air.FIELDS or sea_air.domain(kind)['block']in snapshots) and (kind not in diplomacy_actions.FIELDS or diplomacy_actions.enabled(snapshots.get('diplomacy_actions_native',{}),kind)) and (kind not in advisor.FIELDS or 'advisor_native' in snapshots) and (kind not in trade.FIELDS or trade.enabled(snapshots.get('trade_native', {}), kind)) and ((kind == GROUP_KIND and groups_ready) or (kind != GROUP_KIND and (orders_ready or kind not in {"division.stop", "division.replace", "division.transport"})))}
+    menu = {kind: [] for kind in FIELDS if kind != battle_stop.KIND and (kind not in justification.FIELDS or justification.BLOCK in snapshots) and (kind not in DIPLOMATIC_RELATION_ACTIONS or DIPLOMATIC_RELATION_ACTIONS[kind].BLOCK in snapshots) and (kind not in sea_air.FIELDS or sea_air.domain(kind)['block']in snapshots) and (kind not in diplomacy_actions.FIELDS or diplomacy_actions.enabled(snapshots.get('diplomacy_actions_native',{}),kind)) and (kind not in advisor.FIELDS or 'advisor_native' in snapshots) and (kind not in trade.FIELDS or trade.enabled(snapshots.get('trade_native', {}), kind)) and ((kind == GROUP_KIND and groups_ready) or (kind != GROUP_KIND and (orders_ready or kind not in {"division.stop", "division.replace", "division.transport"})))}
+    if (order_capability.get("division_strategic_redeployment") is not True
+            or order_capability.get("strategic_full_route_guard") is not True):
+        menu.pop(STRATEGIC_KIND, None)
 
     if type(enable_management_actions) is not bool: raise ValueError("enable_management_actions must be boolean")
     if enable_management_actions:
@@ -385,10 +392,16 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
     for wing in sorted(air, key=lambda row: row["id"]):
         if not wing.get("region"):
             continue
-        for bit in (1, 2, 4):
+        try:
+            ground = sea_air.ground_command_baseline(snapshots.get(sea_air.AIR_TRANSFER_BLOCK, {}),
+                                                    tag, control['date_raw'], wing['id'])
+        except ValueError:
+            continue
+        offered_bits = sea_air.COMMON_AIR_MISSIONS if ground else (1, 2, 4)
+        for bit in offered_bits:
             if wing["capability_mask"] & bit and not wing["current"] & bit:
                 offer("air.mission", wing_id=wing["id"], expected_mask=wing["current"],
-                      mission_bit=bit, enabled=True)
+                      mission_bit=bit, enabled=True, **ground)
                 break
     for fleet in sorted(navy, key=lambda row: row["id"]):
         if fleet.get("regions"):
@@ -528,8 +541,10 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
             data[block_name]=copy.deepcopy(block)
     if justification.BLOCK in snapshots:
         block=snapshots[justification.BLOCK];justification.state(block,tag,data["date_raw"],control["country_index"]);data[justification.BLOCK]=copy.deepcopy(block)
-    if access_revoke.BLOCK in snapshots:
-        block=snapshots[access_revoke.BLOCK];access_revoke.state(block,tag,data["date_raw"],control["country_index"]);data[access_revoke.BLOCK]=copy.deepcopy(block)
+    for cancellation in dict.fromkeys(DIPLOMATIC_RELATION_ACTIONS.values()):
+        if cancellation.BLOCK in snapshots:
+            block = snapshots[cancellation.BLOCK]
+            data[cancellation.BLOCK] = cancellation.state(block, tag, data["date_raw"], control["country_index"])
     for d in template_edit.DOMAINS:
         if d.BLOCK in snapshots:
             block=snapshots[d.BLOCK];d.state(block,tag,data['date_raw']);data[d.BLOCK]=copy.deepcopy(block)
@@ -560,6 +575,10 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
         data["army"].update(military)
         if "information_context" in snapshots["military"]:
             data["information_context"] = copy.deepcopy(snapshots["military"]["information_context"])
+        from native_air_region_coverage import COLLECTION as AIR_REGION_COVERAGE
+        coverage = (data.get('information_context') or {}).get(AIR_REGION_COVERAGE, [])
+        if coverage:
+            data['unavailable']['regions'] = 'Original reachability is limited to explicitly queried air wings'
         fc = snapshots["military"].get("force_context")
         if fc is not None:
             if fc.get("country") != tag or fc.get("date") != snapshots.get("date"):
@@ -568,7 +587,7 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
             if force_orders:
                 from native_force_context import region_assignment_candidates
                 suggested = region_assignment_candidates(fc, snapshots, context, enabled=True,
-                                                          own_battles=data['army'].get('active_battles') or [])
+                                                          own_battles=data['army'].get('active_battles') or [], air_coverage=coverage)
                 notes = {row['action_id']: row for row in suggested['context']}
                 data['naval_air']['order_context'] = []
                 for kind, choices in suggested['action_options'].items():
@@ -579,8 +598,18 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
         if route_context:
             data["army"]["supply_route_context"] = copy.deepcopy(route_context)
 
+    if maneuver_review and fresh_state and context.get("map"):
+        from maneuver_review import capture_places
+        capture_places(data["army"], menu, data["divisions"], recent, state, context)
     if move_context:
         data["army"]["move_context"] = move_context
+    if player_change_review:
+        data[change_review.OFFER] = change_review.make_offer(
+            data, snapshots.get("military", {}), state if fresh_state else {}, recent, ARMY_KINDS)
+        if own_change_review is not None:
+            if own_change_review.get("country") != tag:
+                raise ValueError("change review outcome belongs to another country")
+            data[change_review.OUTCOME] = copy.deepcopy(own_change_review)
     if review_options:
         data["review_options_hours"] = list(review_options)
     if review_default is not None:
@@ -595,7 +624,7 @@ def build_observation(tag, snapshots, match_id, turn_id, source, state=None,
 def validate_request(request, observed):
     """Only exact published candidates can reach the native executor."""
     required = set(IDENTITY) | {"actions", "reason"}
-    if not isinstance(request, dict) or set(request) - {"review_after_hours"} != required:
+    if not isinstance(request, dict) or set(request) - {"review_after_hours", change_review.FIELD, change_review.POLICY} != required:
         raise ValueError("Request requires exactly identity, actions and reason")
     if "review_after_hours" in request and (type(request["review_after_hours"]) is not int
             or request["review_after_hours"] not in observed.get("review_options_hours", [])):
@@ -608,6 +637,9 @@ def validate_request(request, observed):
     candidate = dict(observed); claimed = candidate.pop("observation_id")
     if _digest(candidate) != claimed:
         raise ValueError("Observation content changed after identity was frozen")
+    change_review.review_policy(request, observed)
+    if change_review.FIELD in request:
+        change_review.seal(request, observed)
     actions = request["actions"]
     if not isinstance(actions, list) or len(actions) > 6 or not isinstance(request["reason"], str):
         raise ValueError("Request permits a reason and zero to six actions")
@@ -617,7 +649,8 @@ def validate_request(request, observed):
             raise ValueError("Action requires exactly id, type and args")
         kind = action["type"]
         if (not isinstance(kind, str) or kind not in {**FIELDS, **MANAGEMENT_FIELDS}
-                or _digest(action) not in {_digest(row) for row in observed["action_options"].get(kind, [])}):
+                or not (battle_stop.is_bound(action, observed) if kind == battle_stop.KIND else
+                        _digest(action) in {_digest(row) for row in observed["action_options"].get(kind, [])})):
             raise ValueError("Action is not an exact observed native candidate")
         args = action["args"]
         identity = args.get("unit_id", args.get("wing_id", args.get("task_force_id", args.get("recipient"))))
@@ -627,7 +660,7 @@ def validate_request(request, observed):
         if kind in trade.FIELDS: affected = trade.resources(kind, args)
         if kind in sea_air.FIELDS:affected=sea_air.resources(kind,args)
         if kind in justification.FIELDS:affected=justification.resources(kind,args)
-        if kind in access_revoke.FIELDS:affected=access_revoke.resources(kind,args)
+        if kind in DIPLOMATIC_RELATION_ACTIONS:affected=DIPLOMATIC_RELATION_ACTIONS[kind].resources(kind,args)
         if kind in template_edit.FIELDS:affected=template_edit.resources(kind,args)
         if kind in templates.FIELDS:affected=templates.resources(kind,args)
         if kind in recruitment.FIELDS:affected=recruitment.resources(kind,args)
@@ -639,7 +672,7 @@ def validate_request(request, observed):
         if kind == 'army.create':
             from native_organization_actions import resources
             affected=resources(args)
-        if kind.startswith("air.") and kind not in sea_air.FIELDS and observed.get("proposal_revision"):
+        if kind in sea_air.GROUND_COMMANDS and (observed.get("proposal_revision") or sea_air.GROUND_BASELINE in args):
             affected = [("air.command", args["wing_id"])]
         elif kind.startswith("navy.") and kind not in sea_air.FIELDS and observed.get("proposal_revision"):
             affected = [("navy.command", args["task_force_id"])]
@@ -653,6 +686,12 @@ def validate_request(request, observed):
             raise ValueError("Duplicate action or guarded native field")
         guards.update(affected); identifiers.add(action["id"])
     validate_management_order([action["type"] for action in actions])
+    sea_air.validate_navy_mutation_batch(action["type"] for action in actions)
+    sea_air.validate_air_training_batch(action["type"] for action in actions)
+    sea_air.validate_construction_queue_batch(action["type"] for action in actions)
+    sea_air.validate_army_inventory_batch(action["type"] for action in actions)
+    sea_air.validate_production_inventory_batch(action["type"] for action in actions)
+    sea_air.validate_scientist_focus_batch(action["type"] for action in actions)
     return actions
 
 
@@ -684,8 +723,8 @@ def merge_proposal_candidates(observed, proposal_record):
         candidate = row.get("candidate")
         receipt = row.get("build_receipt")
         if (not isinstance(candidate, dict) or set(candidate) != {"id", "type", "args"}
-                or not isinstance(receipt, dict) or (not army_receipts.build_ready(receipt,candidate.get("type"),candidate.get("args",{}),units=(proposal_record.get("native_snapshot") or {}).get("divisions",{}).get("units")) if candidate.get("type") in army_receipts.KINDS else not justification.build_ready(receipt,candidate.get("args",{}),country=tag,kind=candidate.get("type")) if candidate.get("type") in justification.FIELDS else not access_revoke.build_ready(receipt,candidate.get("args",{}),country=tag) if candidate.get("type") in access_revoke.FIELDS else not diplomacy_actions.build_ready(receipt,candidate.get("args",{}),country=tag) if candidate.get("type") in diplomacy_actions.FIELDS else not template_edit.build_ready(receipt,candidate.get("type"),candidate.get("args",{})) if candidate.get("type") in template_edit.FIELDS else not logistics.build_ready(receipt,candidate.get("type"),candidate.get("args",{})) if candidate.get("type") in logistics.FIELDS else not recruitment.build_ready(receipt,candidate.get("type"),candidate.get("args",{})) if candidate.get("type") in recruitment.FIELDS else not templates.build_ready(receipt,candidate.get("type"),candidate.get("args",{})) if candidate.get("type") in templates.FIELDS else not army_ef.build_ready(receipt,candidate.get("type"),candidate.get("args",{})) if candidate.get("type")in army_ef.QUALIFIED_FIELDS else receipt.get("constructed_verified") is not True)
-                or (False if candidate.get("type") in army_receipts.KINDS else not diplomacy_actions.build_ready(receipt,candidate.get("args",{}),country=tag) if candidate.get("type") in diplomacy_actions.FIELDS else not advisor.build_ready(receipt, candidate.get("args", {}), country=tag) if candidate.get("type") in advisor.FIELDS else not trade.build_ready(receipt, candidate.get("args", {})) if candidate.get("type") in trade.FIELDS else receipt.get("can_execute") is not True) or (receipt.get("post_attempted") if candidate.get("type") in access_revoke.FIELDS else receipt.get("posted")) is not False):
+                or not isinstance(receipt, dict) or (not army_receipts.build_ready(receipt,candidate.get("type"),candidate.get("args",{}),units=(proposal_record.get("native_snapshot") or {}).get("divisions",{}).get("units")) if candidate.get("type") in army_receipts.KINDS else not justification.build_ready(receipt,candidate.get("args",{}),country=tag,kind=candidate.get("type")) if candidate.get("type") in justification.FIELDS else not DIPLOMATIC_RELATION_ACTIONS[candidate["type"]].build_ready(receipt,candidate.get("args",{}),country=tag) if candidate.get("type") in DIPLOMATIC_RELATION_ACTIONS else not diplomacy_actions.build_ready(receipt,candidate.get("args",{}),country=tag) if candidate.get("type") in diplomacy_actions.FIELDS else not template_edit.build_ready(receipt,candidate.get("type"),candidate.get("args",{})) if candidate.get("type") in template_edit.FIELDS else not logistics.build_ready(receipt,candidate.get("type"),candidate.get("args",{})) if candidate.get("type") in logistics.FIELDS else not recruitment.build_ready(receipt,candidate.get("type"),candidate.get("args",{})) if candidate.get("type") in recruitment.FIELDS else not templates.build_ready(receipt,candidate.get("type"),candidate.get("args",{})) if candidate.get("type") in templates.FIELDS else not army_ef.build_ready(receipt,candidate.get("type"),candidate.get("args",{})) if candidate.get("type")in army_ef.QUALIFIED_FIELDS else not BILATERAL_ACTIONS[candidate["type"]].matches_receipt(candidate["type"], candidate["args"], receipt, posted=False) if candidate.get("type") in BILATERAL_ACTIONS else receipt.get("constructed_verified") is not True)
+                or (False if candidate.get("type") in army_receipts.KINDS or candidate.get("type") in DIPLOMATIC_RELATION_ACTIONS else not diplomacy_actions.build_ready(receipt,candidate.get("args",{}),country=tag) if candidate.get("type") in diplomacy_actions.FIELDS else not advisor.build_ready(receipt, candidate.get("args", {}), country=tag) if candidate.get("type") in advisor.FIELDS else not trade.build_ready(receipt, candidate.get("args", {})) if candidate.get("type") in trade.FIELDS else receipt.get("can_execute") is not True) or (receipt.get("post_attempted") if candidate.get("type") in DIPLOMATIC_RELATION_ACTIONS else receipt.get("posted")) is not False):
             raise ValueError("proposal record contains a build without a verified non-posted receipt")
         built.append(candidate)
     accepted = proposal_record.get("accepted_candidates", [])
@@ -701,11 +740,14 @@ def merge_proposal_candidates(observed, proposal_record):
     native_region_ids = set(proposal_record.get("native_region_ids", []))
     for candidate in built:
         kind, args = candidate["type"], candidate["args"]
-        if kind not in {**FIELDS, **MANAGEMENT_FIELDS}:
+        if kind == battle_stop.KIND or kind not in {**FIELDS, **MANAGEMENT_FIELDS}:
             raise ValueError("proposal build returned an unsupported action type")
         if not isinstance(candidate["id"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", candidate["id"]):
             raise ValueError("proposal candidate has an invalid action ID")
         expected_fields = (set(MANAGEMENT_FIELDS[kind]) if kind in MANAGEMENT_FIELDS else set(FIELDS[kind]))
+        transfer_block = native_snapshot.get(sea_air.AIR_TRANSFER_BLOCK, {})
+        if kind in sea_air.GROUND_COMMANDS and transfer_block.get(sea_air.GROUND_VERSION) == 1:
+            expected_fields.add(sea_air.GROUND_BASELINE)
         if not isinstance(args, dict) or set(args) != expected_fields:
             raise ValueError("proposal candidate fields do not match the native action contract")
         sealed_action = {"id": candidate["id"], "kind": kind, **args}
@@ -716,7 +758,7 @@ def merge_proposal_candidates(observed, proposal_record):
             shape["enable_management_actions"] = True
         if kind in sea_air.FIELDS:shape[sea_air.domain(kind)['flag']]=True
         if kind in justification.FIELDS:shape[justification.FLAG]=True
-        if kind in access_revoke.FIELDS:shape[access_revoke.FLAG]=True
+        if kind in DIPLOMATIC_RELATION_ACTIONS:shape[DIPLOMATIC_RELATION_ACTIONS[kind].FLAG]=True
         if kind in template_edit.FIELDS:shape[template_edit.domain(kind)['flag']]=True
         if kind in templates.FIELDS:shape[templates.FLAG]=True
         if kind in recruitment.FIELDS:shape[recruitment.FLAG]=True
@@ -774,10 +816,17 @@ def merge_proposal_candidates(observed, proposal_record):
             block_name=sea_air.domain(kind)['block'];block=observed.get(block_name,{})
             if block!=native_snapshot.get(block_name)or not sea_air.ready(block.get('capabilities'),kind):raise ValueError('sea/air candidate lacks frozen state')
             sea_air.baseline(kind,args,sea_air.state(block['state'],tag,date_raw))
-            if kind==sea_air.SUPPLY and sea_air.supply.bind({k:args[k]for k in sea_air.supply.PROPOSAL},block,tag,date_raw)!={k:args[k]for k in sea_air.FIELDS[kind]}:raise ValueError('supply target differs from frozen own active hub inventory')
+            if kind in sea_air.SUPPLY_SETTINGS:
+                proposed = {key: args[key] for key in sea_air.PROPOSALS[kind]}
+                if sea_air.bind(kind, proposed, block, tag, date_raw) != {key: args[key] for key in sea_air.FIELDS[kind]}:
+                    raise ValueError('supply target differs from frozen own node inventory')
             if kind==sea_air.HOME and sea_air.home.bind({k:args[k]for k in sea_air.home.PROPOSAL},block,tag,date_raw)!={k:args[k]for k in sea_air.FIELDS[kind]}:raise ValueError('home target differs from frozen controlled port catalog')
             if kind==sea_air.TRANSFER and sea_air.transfer.bind({k:args[k]for k in sea_air.transfer.PROPOSAL},block,tag,date_raw)!={k:args[k]for k in sea_air.FIELDS[kind]}:raise ValueError('transfer target differs from frozen own base catalog')
             if kind in sea_air.LIFECYCLE and args['private_evidence']!=block.get('private_evidence'):raise ValueError('sea/air private evidence differs from capture')
+            if kind in (sea_air.DEPLOY,sea_air.transfer_cancel.KIND) or kind in sea_air.attachment.FIELDS:
+                target={key:args[key] for key in sea_air.PROPOSALS[kind]}
+                if sea_air.bind(kind,target,block,tag,date_raw)!={key:args[key] for key in sea_air.FIELDS[kind]}:
+                    raise ValueError('air inventory or target differs from capture')
         elif kind in justification.FIELDS:
             block=observed.get(justification.BLOCK,{})
             if block!=native_snapshot.get(justification.BLOCK):raise ValueError("justification candidate lacks captured own baseline")
@@ -786,15 +835,19 @@ def merge_proposal_candidates(observed, proposal_record):
             block=justification.revise_result(block,matches[0],args['recipient'])
             target={k:args[k]for k in justification.PROPOSALS[kind]}
             if justification.bind(kind,target,block,country=tag,date_raw=date_raw,own_index=block['country_index'])!=args:raise ValueError("justification candidate guards differ")
-        elif kind in access_revoke.FIELDS:
-            block=observed.get(access_revoke.BLOCK,{})
-            if block!=native_snapshot.get(access_revoke.BLOCK):raise ValueError("renounce candidate lacks frozen state")
-            matching=[r for r in proposal_record['results'] if r.get('candidate')==candidate]
-            if len(matching)!=1:raise ValueError("renounce proposal record missing or ambiguous")
-            extra=matching[0].get('renounce_target_baseline')
-            if extra is not None:block=access_revoke.extend_target(block,args['recipient'],extra)
-            target={k:args[k] for k in access_revoke.PROPOSALS[kind]}
-            if access_revoke.bind(kind,target,block,country=tag,date_raw=date_raw,own_index=block["country_index"])!=args:raise ValueError("renounce candidate guards differ")
+        elif cancellation := DIPLOMATIC_RELATION_ACTIONS.get(kind):
+            block = observed.get(cancellation.BLOCK, {})
+            if block != native_snapshot.get(cancellation.BLOCK):
+                raise ValueError("military access candidate lacks frozen state")
+            matching = [record for record in proposal_record['results'] if record.get('candidate') == candidate]
+            if len(matching) != 1:
+                raise ValueError("military access candidate lacks build record")
+            extra = matching[0].get('renounce_target_baseline')
+            if cancellation is access_revoke and extra is not None:
+                block = access_revoke.extend_target(block, args['recipient'], extra)
+            target = {key: args[key] for key in cancellation.PROPOSALS[kind]}
+            if cancellation.bind(kind, target, block, country=tag, date_raw=date_raw, own_index=block["country_index"]) != args:
+                raise ValueError("military access candidate guards differ")
         elif kind in template_edit.FIELDS:
             block=observed.get(template_edit.domain(kind)['block'],{})
             if block!=native_snapshot.get(template_edit.domain(kind)['block']) or not template_edit.enabled(block):raise ValueError("template candidate lacks explicit frozen own state")
@@ -824,6 +877,15 @@ def merge_proposal_candidates(observed, proposal_record):
             d=army_ef.domain(kind);block=observed.get(d['block'],{})
             if block!=native_snapshot.get(d['block']) or not army_ef.ready(block.get('capabilities'),kind):raise ValueError('army E/F candidate lacks frozen native state')
             army_ef.baseline(kind,args,army_ef.state(kind,block,tag,date_raw))
+            if kind == army_ef.ability.KIND:
+                matches=[r for r in proposal_record['results'] if r.get('candidate')==candidate]
+                if len(matches)!=1 or matches[0].get('quote_receipt')!=args['quote']:
+                    raise ValueError('army ability quote source differs from the original build record')
+                block={**block,'quote':args['quote']}
+            if d['module'] in (army_ef.paradrop, army_ef.template_assignment, army_ef.amphibious, army_ef.fallback, army_ef.ability):
+                selected = {key: args[key] for key in army_ef.PROPOSALS[kind]}
+                if army_ef.bind(kind,selected,block,tag,date_raw) != args:
+                    raise ValueError('selected army action differs from the sealed observation')
         elif kind in army_tree.FIELDS:
             block=observed.get('army_tree_native',{})
             if block!=native_snapshot.get('army_tree_native') or not army_tree.ready(block.get('capabilities')):raise ValueError('ArmyGroup candidate lacks frozen native state')
@@ -861,6 +923,10 @@ def merge_proposal_candidates(observed, proposal_record):
                 selected = [row for row in raw["units"] if row.get("id") == args.get(identity_key)]
                 if len(selected) != 1:
                     raise ValueError("force proposal unit is absent or ambiguous in its native snapshot")
+                if kind in sea_air.GROUND_COMMANDS:
+                    ground = sea_air.ground_command_baseline(transfer_block, tag, date_raw, args['wing_id'])
+                    if ground and ground[sea_air.GROUND_BASELINE] != args[sea_air.GROUND_BASELINE]:
+                        raise ValueError('air proposal current base differs from its frozen own wing')
                 NativeTurn.check_baseline({"id": candidate["id"], "kind": kind, **args}, selected[0])
                 if kind == "air.region" and args["target_region"] not in native_region_ids:
                     raise ValueError("air proposal target is absent from its recorded native region index")
@@ -889,7 +955,8 @@ def merge_proposal_candidates(observed, proposal_record):
             if extra is not None:
                 result['diplomacy_actions_native']=diplomacy_actions.extend_sender_target(
                     result['diplomacy_actions_native'],candidate['args']['recipient'],extra)
-    if any(candidate["type"].startswith("construction.") for candidate in built):
+    if any(candidate["type"] in {"construction.priority", "construction.remove", "construction.enqueue_state"}
+           for candidate in built):
         from native_game import CONSTRUCTION_ORDER_CONSTRAINT
         constraints = result.setdefault("management_order_constraints", [copy.deepcopy(MANAGEMENT_ORDER_CONSTRAINT)])
         if CONSTRUCTION_ORDER_CONSTRAINT not in constraints:
@@ -913,7 +980,7 @@ def merge_proposal_candidates(observed, proposal_record):
     return result
 
 
-def to_native_plan(requests, observations, *, step_hours=24, label="native-model-turn", save_basename=None):
+def to_native_plan(requests, observations, *, step_hours=24, label="native-model-turn", save_basename=None, shared_players=None):
     """Translate validated sealed requests; ordering follows observations."""
     if set(requests) != set(observations):
         raise ValueError("Requests and observations must cover the same countries")
@@ -930,6 +997,8 @@ def to_native_plan(requests, observations, *, step_hours=24, label="native-model
         if observed["country"] != tag:
             raise ValueError("Observation key does not match country")
         actions = validate_request(requests[tag], observed)
+        if shared_players is None and requests[tag].get(change_review.POLICY, "timed") != "timed":
+            raise ValueError("an untimed review needs the private clock")
         countries.append({"tag": tag, "actions": [{"id": row["id"], "kind": row["type"], **row["args"]} for row in actions]})
     if review_options:
         defaults = {row.get("review_default_hours", review_options[0]) for row in observations.values()}
@@ -937,7 +1006,16 @@ def to_native_plan(requests, observations, *, step_hours=24, label="native-model
             raise ValueError("Countries must share a valid default review window")
         default = next(iter(defaults))
         step_hours = min(request.get("review_after_hours", default) for request in requests.values())
+    if shared_players is not None:
+        if not set(observations) <= set(shared_players):
+            raise ValueError("A private decision must be from a participant")
+        by_tag = {row["tag"]: row for row in countries}
+        countries = [by_tag.get(tag, {"tag": tag, "actions": []}) for tag in shared_players]
     plan = {"schema": SCHEMA, "label": label, "step_hours": step_hours, "disable_ai": True, "countries": countries}
+    conditions = {tag: change_review.seal(requests[tag], observed)
+                  for tag, observed in observations.items() if change_review.FIELD in requests[tag]}
+    if conditions:
+        plan[change_review.PLAN] = conditions
     if save_basename is not None:
         plan["save_basename"] = save_basename
     if any(action["kind"] in MANAGEMENT_FIELDS for country in countries for action in country["actions"]): plan["enable_management_actions"] = True
@@ -961,7 +1039,7 @@ def to_native_plan(requests, observations, *, step_hours=24, label="native-model
     for country in countries:
         for action in country['actions']:
             if action['kind']in justification.FIELDS:plan[justification.FLAG]=True
-            if action['kind']in access_revoke.FIELDS:plan[access_revoke.FLAG]=True
+            if action['kind'] in DIPLOMATIC_RELATION_ACTIONS:plan[DIPLOMATIC_RELATION_ACTIONS[action['kind']].FLAG]=True
             if action['kind']in template_edit.FIELDS:plan[template_edit.domain(action['kind'])['flag']]=True
             if action['kind']in templates.FIELDS:plan[templates.FLAG]=True
             if action['kind']in recruitment.FIELDS:plan[recruitment.FLAG]=True

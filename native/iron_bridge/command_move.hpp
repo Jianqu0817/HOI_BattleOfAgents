@@ -9,4 +9,5 @@ namespace iron {
 std::string command_move(std::uintptr_t module_base, std::string_view payload);
 }
 
-namespace iron { std::string command_army(std::uintptr_t module_base, std::string_view payload); }
+namespace iron { std::string command_army(std::uintptr_t module_base, std::string_view payload, bool allow_transport = true,
+                        bool allow_strategic = false, bool guard_transport = false); }

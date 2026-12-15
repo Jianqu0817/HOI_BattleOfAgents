@@ -11,6 +11,7 @@ extern void* IronProductionLifecycleTestFunction(std::uintptr_t);
 #define NOMINMAX
 #include <windows.h>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "sidecar_pins.hpp"
 #include <array>
 #include <cstring>
@@ -685,8 +686,13 @@ DWORD WINAPI initialize(void*) {
         GetProcAddress(bridge, "IronRegisterOperation")) : nullptr;
     if (!register_operation) return 11;
     wchar_t path[32768]{};
-    if (!GetModuleFileNameW(nullptr, path, 32768) ||
-        iron::sidecar::hash_file(path) != "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037") return 12;
+    if (!GetModuleFileNameW(nullptr, path, 32768)) return 12;
+    const auto build = iron::game_build::identify(iron::sidecar::hash_file(path));
+#if IRON_PRODUCTION_LIFECYCLE_VERSION == 8
+    if (build != &iron::game_build::v1_19_4_2 && build != &iron::game_build::v1_19_5_0) return 12;
+#else
+    if (build != &iron::game_build::v1_19_4_2) return 12;
+#endif
     if (!iron::sidecar::pin(image, 0x1168ae0, "40534883ec50488bd9488d4c2430e8dd") ||
         !iron::sidecar::pin(image, 0x11cd270, "48895c241848894c2408574883ec30498bf9488bd9c64108") ||
         !iron::sidecar::pin(image, 0x11d1550, "48895c241848894c2408574883ec30498bf8488bd9c64108") ||
@@ -746,6 +752,23 @@ DWORD WINAPI initialize(void*) {
        !iron::sidecar::pin(image,0x1fdc5a2,"e8693c1fff") ||
        !iron::sidecar::pin(image,0xff33f4,"8b911801000085d27e27488b") ||
        !iron::sidecar::pin(image,0xff3416,"e855c5d6ff"))return 21;
+#endif
+#if IRON_PRODUCTION_LIFECYCLE_VERSION == 8
+    if (build == &iron::game_build::v1_19_5_0) {
+        // Confirm the actual Add/Set/Remove dispatch, not only nearby function bytes.
+        constexpr Address tables[][4] = {
+            {0x2a0fbc8, 0xe22190, 0x11edb10, 0x11dc130},
+            {0x2a0ff88, 0xe220f0, 0x11f2c30, 0x11e6be0},
+            {0x2a10048, 0x244930, 0x11f18b0, 0x11e3260},
+        };
+        for (const auto& table : tables) {
+            Address destroy{}, can{}, execute{};
+            if (!read(image + table[0], destroy) || destroy != image + table[1]
+                    || !read(image + table[0] + 9 * sizeof(Address), can) || can != image + table[2]
+                    || !read(image + table[0] + 10 * sizeof(Address), execute) || execute != image + table[3])
+                return 22;
+        }
+    }
 #endif
     return register_operation(IRON_PRODUCTION_LIFECYCLE_OPERATION, callback);
 }

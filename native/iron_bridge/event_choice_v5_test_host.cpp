@@ -231,6 +231,18 @@ void run() {
 
     setup();
     auto read_count = [&] { return get<int>(fake_state + 0x56c); };
+    registered_windows_only = true;
+    const auto windows_status = command("status");
+    require(windows_status.find("\"live_validated\":true") != std::string::npos &&
+            windows_status.find("\"registered_choices\":{\"availability\":\"ready\",\"ready\":true") != std::string::npos,
+            "the registered-only profile reports the verified window choice scope");
+    require(windows_status.find("\"no_window_country_scope_choices\":{\"availability\":\"unavailable\"") !=
+            std::string::npos, "the registered-only profile advertises no record choices");
+    const auto blocked_record = invoke(payload("select_record"));
+    require(blocked_record.find("only registered event windows") != std::string::npos &&
+            constructors == 0 && posts == 0 && read_count() == 1,
+            "the registered-only profile refuses valid record identity before constructing or posting");
+    registered_windows_only = false;
     const int before_inspect_allocations = allocations;
     const auto inspection = invoke(payload("inspect_record"));
     require(inspection.find("\"registered_window\":false") != std::string::npos &&

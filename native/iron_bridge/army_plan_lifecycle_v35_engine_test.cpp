@@ -88,7 +88,11 @@ void require(bool yes,const char* text) { if (!yes) {std::cerr<<text<<'\n';std::
 std::string call(const char* wire) { return callback(image,wire); }
 }
 std::unordered_map<int,A> orders;
-void* find_order(void* group,int id){if(reinterpret_cast<A>(group)!=first)return nullptr;const auto found=orders.find(id);return found==orders.end()?nullptr:reinterpret_cast<void*>(found->second);}
+void* find_order(void* group, int id) {
+    const auto found = orders.find(id);
+    return found == orders.end() || *reinterpret_cast<A*>(found->second + 0x38) != reinterpret_cast<A>(group)
+        ? nullptr : reinterpret_cast<void*>(found->second);
+}
 
 
 void* root_ctor(void* command,void* target,const std::uint64_t* front,int section,std::int64_t from,std::int64_t to,const HandleArray* input,unsigned char flag){
@@ -138,7 +142,47 @@ int main(){
  const char* partial_delete_post="post_delete_root 60793797 GER 2 4 0xb00000035 6 0x100000042 1 25000 75000 2 0x100000033 0x200000033";
  auto partial_built=call(partial_delete_build);require(partial_built.find("\"normal_constructor_verified\":true")!=partial_built.npos&&partial_built.find("\"can_execute\":true")!=partial_built.npos&&partial_before==read_run("list GER")&&post_calls==partial_posts,"partial stopped type2 exact-range Delete build unchanged");
  auto partial_deleted=call(partial_delete_post);require(partial_deleted.find("\"effect_verified\":true")!=partial_deleted.npos&&before==read_run("list GER"),"partial type2 exact source range Delete restores full graph");
+ // Attach the same ordinary army; an unrelated marshal order must remain untouched.
+ put(first + 0x1b8, parent);
+ vector(parent, 0x230, {first, second});
+ const A marshal_order = alloc(0x400);
+ put(marshal_order, image + 0x2a026e8);
+ put(marshal_order + 0x38, parent);
+ put(marshal_order + 0x244, 17);
+ put(marshal_order + 0x30, 2);
+ orders[17] = marshal_order;
+ vector(parent, 0x98, {marshal_order});
+ const auto child_before = read_run("list GER");
+ const std::string parent_suffix = " 0xe00000035";
+ const auto child_create = "post_new_root_child" + std::string(post).substr(std::string_view("post_new_root").size()) + parent_suffix;
+ const auto child_remove = "post_delete_root_child" + std::string(delete_wire).substr(std::string_view("post_delete_root").size()) + parent_suffix;
+ const auto child_posts = post_calls;
+ const auto child_allocations = command_allocations;
+ require(call(post).find("requires exact ordinary army, parent") != std::string::npos,
+         "legacy creation cannot target a newly parented army");
+ auto stale_child = child_create;
+ stale_child.replace(stale_child.size() - parent_suffix.size(), parent_suffix.size(), " 0xc00000035");
+ require(call(stale_child.c_str()).find("requires exact ordinary army, parent") != std::string::npos &&
+         post_calls == child_posts && command_allocations == child_allocations,
+         "stale parent rejected before command allocation");
+ put(marshal_order + 0x378, first);
+ require(call(child_create.c_str()).find("shares a marshal route") != std::string::npos &&
+         post_calls == child_posts && command_allocations == child_allocations,
+         "marshal route rejected before command allocation even with no common units");
+ put(marshal_order + 0x378, A{});
+ hook(0x22c4250, root_post);
+ require(call(child_create.c_str()).find("\"effect_verified\":true") != std::string::npos,
+         "child creation uses stock flag zero and keeps unrelated marshal order");
+ vector(marshal_order, 0x210, {unit + 0xb8});
+ require(call(child_remove.c_str()).find("shares a marshal route") != std::string::npos &&
+         post_calls == child_posts + 1,
+         "deletion leaves shared assignments alone");
+ vector(marshal_order, 0x210, {});
+ hook(0x22c4250, delete_post);
+ require(call(child_remove.c_str()).find("\"effect_verified\":true") != std::string::npos &&
+         post_calls == child_posts + 2 && child_before == read_run("list GER"),
+         "exact child removal restores all groups without rewiring the parent");
  require(run("status").find("\"type5_live_validated\":false")!=std::string::npos,"type5 remains closed despite old synthetic coverage");
- std::cout<<"{\"included_sidecar\":true,\"normal_new_root_constructor\":true,\"gui_unit_gates\":true,\"complete_geometry_guard\":true,\"queue_vs_effect\":true,\"no_existing_plan_overwrite\":true,\"partial_delete_exact_source_range\":true,\"wrong_range_rejected_before_allocation\":true}\n";
+ std::cout<<"{\"included_sidecar\":true,\"normal_new_root_constructor\":true,\"gui_unit_gates\":true,\"complete_geometry_guard\":true,\"queue_vs_effect\":true,\"no_existing_plan_overwrite\":true,\"partial_delete_exact_source_range\":true,\"wrong_range_rejected_before_allocation\":true,\"direct_subordinate_front_lifecycle\":true,\"shared_marshal_plan_rejected\":true}\n";
  for(A ptr:allocated)std::free(reinterpret_cast<void*>(ptr));VirtualFree(reinterpret_cast<void*>(image),0,MEM_RELEASE);
 }

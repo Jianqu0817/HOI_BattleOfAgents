@@ -105,10 +105,18 @@ class TooltipRecordingTests(unittest.TestCase):
     def test_restore_failure_is_explicit(self):
         game = FakeTooltipGame()
         game.fail_restore = True
-        with self.assertRaisesRegex(RuntimeError, 'restoration to enabled=True'):
+        with self.assertRaisesRegex(RuntimeError, 'enabled=True as unknown'):
             with self.scope(game):
                 pass
         self.assertFalse(game.state['tooltip_enabled'])
+
+    def test_restore_failure_does_not_mask_recording_error(self):
+        game = FakeTooltipGame()
+        game.fail_restore = True
+        with self.assertRaisesRegex(RuntimeError, 'campaign failed') as caught:
+            with self.scope(game):
+                raise RuntimeError('campaign failed')
+        self.assertIn('restore', str(caught.exception.__cause__))
 
     def test_unpaused_failure_requires_native_reconciliation_not_fallback(self):
         game = FakeTooltipGame()

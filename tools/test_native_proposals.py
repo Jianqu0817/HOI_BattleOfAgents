@@ -29,28 +29,19 @@ def management_block(tag="AUS", date=100, *, native_construction=False):
                      "laws": [{"id": "old_law", "slot": "economy", "owned": True},
                               {"id": "new_law", "slot": "economy", "owned": False}]}}
     result = {}
-    modules = dict(MANAGEMENT_MODULES)
-    modules.pop('decisions', None)
-    modules.pop('progression', None)
-    modules.pop('construction_add', None)
-    modules.pop('research_replace', None)
-    modules.pop('production_lifecycle', None)
-    modules.pop('production_active_naval',None)
-    if not native_construction:
-        modules.pop("construction", None)
-    else:
+    if native_construction:
         states["construction"] = {"country": tag, "date_raw": date, "paused": True,
             "lines": [{"handle": "0x300000010", "id": 16, "type": 1, "kind": "building_construction",
                        "priority": 1, "amount_raw": 3},
                       {"handle": "0x300000011", "id": 17, "type": 1, "kind": "building_construction",
                        "priority": 2, "amount_raw": 4}]}
-    for module, operation in modules.items():
-        capability = {"operation": operation, "ready": True, "abi_ready": True,
+    for module, state in states.items():
+        capability = {"operation": MANAGEMENT_MODULES[module], "ready": True, "abi_ready": True,
                       "live_validated": True, "normal_command_queue": True,
                       "research_select": True, "focus_select": True,
                       "factories_delta": True, "queue_priority": True, "law_replace": True}
         if module == "construction": capability.update(construction_priority=True, construction_remove=True)
-        result[module] = {"capabilities": capability, "state": states[module], "candidates": [],
+        result[module] = {"capabilities": capability, "state": state, "candidates": [],
                           "coverage": {"mode": "explicit_proposal_subset", "exhaustive": False,
                                        "proposed": 0, "build_attempted": 0, "accepted": 0}}
     return result
@@ -433,6 +424,52 @@ class NativeProposalTests(unittest.TestCase):
             request = {**{key: proposed[key] for key in IDENTITY}, "actions": [mission, regions], "reason": "同时调度舰队与覆盖地区"}
             with self.assertRaisesRegex(ValueError, "guarded"):
                 validate_request(request, proposed)
+
+    def test_air_assignment_rechecks_the_landed_wing_before_build(self):
+        own, raw = proposal_observation()
+        wing_handle, base_handle = '0x300000045', '0x100000041'
+        op = 'native_air_operations_v6'
+        landed = dict(ok=True, operation=op, country='AUS', date_raw=100, paused=True, played=True,
+                      wings=[dict(handle=wing_handle, base_handle=base_handle, destination_handle='0x0',
+                                  daynight=2, intensity=1, aircraft_count=24)])
+        block = dict(state=landed, ground_operations_version=1,
+                     bases=[dict(base_handle=base_handle, state_id=1, country='AUS', owner='AUS',
+                                 date_raw=100, healthy_levels=1)],
+                     wing_labels={wing_handle: dict(wing_id=3, base_state=1, aircraft_count=24,
+                                                   destination_state=None)})
+        own['air_transfer_native'] = raw['air_transfer_native'] = block
+        own['observation_id'] = _digest({k: v for k, v in own.items() if k != 'observation_id'})
+        map_context = copy.deepcopy(MAP)
+        map_context['map']['regions'] = {'21': {}, '42': {}}
+        targets = [{'type': 'air.region', 'args': {'wing_id': 3, 'target_region': 42}}]
+
+        class GroundGame(ProposalGame):
+            def call(self, operation, payload='', *, request_id):
+                if (operation, payload) == (op, 'list AUS'):
+                    self.calls.append((operation, payload, request_id))
+                    return self.live
+                return super().call(operation, payload, request_id=request_id)
+
+        for departed in (False, True):
+            with self.subTest(departed=departed), tempfile.TemporaryDirectory() as folder:
+                game = GroundGame(Path(folder) / 'journal')
+                game.live = copy.deepcopy(landed)
+                if departed:
+                    game.live['wings'][0]['destination_handle'] = '0x200000041'
+                record = build_player_proposals(game, Path(folder) / 'trial', 'AUS', targets, own,
+                    request_prefix='prop.t001.AUS',
+                    audit_context={'base_observation': own, 'native_snapshot': raw, 'map_context': map_context})
+                self.assertEqual(len(game.calls), 1 if departed else 2)
+                self.assertEqual(game.calls[0][:2], (op, 'list AUS'))
+                self.assertEqual(game.posts, [])
+                if departed:
+                    self.assertEqual(record['results'][0]['status'], 'rejected')
+                    self.assertIn('arrive', record['results'][0]['reason'])
+                else:
+                    revised = merge_proposal_candidates(own, record)
+                    args = revised['action_options']['air.region'][0]['args']
+                    self.assertEqual(args['target_region'], 42)
+                    self.assertEqual(args['expected_ground_wing']['base_handle'], base_handle)
 
     def test_v6_query_proposal_final_decision_preserves_both_model_records(self):
         own, raw = proposal_observation()

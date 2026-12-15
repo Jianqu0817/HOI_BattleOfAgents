@@ -54,6 +54,64 @@ def split_checks(before, after, country, source_id):
             'equipment_after': dict(_equipment(a)+_equipment(b))}
 
 
+def _wing_settings(row):
+    """Save reload may clear the engine's current sortie marker, not the assigned mission."""
+    wing = row['wing']
+    mission = wing.get('mission')
+    if not isinstance(mission, dict) or 'executing_mission' not in mission:
+        return row
+    return {**row, 'wing': {**wing, 'mission': {key: value for key, value in mission.items()
+                                                 if key != 'executing_mission'}}}
+
+
+def deploy_checks(before, after, country, state_id, wing_definition):
+    original, current = material(before, country), material(after, country)
+    added = set(current['wings']) - set(original['wings'])
+    checks = {
+        'same_date': original['date'] == current['date'],
+        'exactly_one_new_wing': len(added) == 1,
+        'original_wings_unchanged': all(i in current['wings'] and _wing_settings(current['wings'][i]) == _wing_settings(v)
+                                        for i, v in original['wings'].items()),
+        'stock_policy_unchanged': original['stock'].get('allow_zero_entries') == current['stock'].get('allow_zero_entries'),
+    }
+    if len(added) != 1:
+        return {'verified': False, 'checks': checks, 'created_wing_ids': sorted(added)}
+    new_id, = added
+    row = current['wings'][new_id]
+    consumed = _equipment(row['wing'])
+    old_stock = _equipment({'equipment': original['stock']})
+    new_stock = _equipment({'equipment': current['stock']})
+    checks.update(
+        target_base=row['base_state'] == state_id,
+        target_wing_definition=row['definition'] == wing_definition,
+        nonempty_aircraft_count=sum(consumed.values()) == row['wing']['count'] > 0,
+        selected_equipment_taken_from_stock=old_stock == new_stock + consumed,
+    )
+    return {'verified': all(checks.values()), 'checks': checks,
+            'created_wing_ids': [new_id], 'consumed_equipment': dict(consumed)}
+
+
+def disband_checks(before, after, country, source_id):
+    original, current = material(before, country), material(after, country)
+    source = original['wings'].get(source_id)
+    if source is None:
+        raise ValueError('disbanded wing was not in original inventory')
+    returned = _equipment(source['wing'])
+    old_stock = _equipment({'equipment': original['stock']})
+    new_stock = _equipment({'equipment': current['stock']})
+    remaining = {wing_id: row for wing_id, row in original['wings'].items() if wing_id != source_id}
+    checks = {
+        'same_date': original['date'] == current['date'],
+        'exact_wing_removed': (set(current['wings']) == set(remaining)
+                               and all(_wing_settings(current['wings'][i]) == _wing_settings(v)
+                                       for i, v in remaining.items())),
+        'selected_equipment_returned_to_stock': new_stock == old_stock + returned,
+        'stock_policy_unchanged': original['stock'].get('allow_zero_entries') == current['stock'].get('allow_zero_entries'),
+    }
+    return {'verified': all(checks.values()), 'checks': checks,
+            'disbanded_wing_id': source_id, 'returned_equipment': dict(returned)}
+
+
 def restored_checks(before, after, country):
     x,y=material(before,country),material(after,country)
     checks={'same_date':x['date']==y['date'], 'exact_own_air_restored':x['air']==y['air'],

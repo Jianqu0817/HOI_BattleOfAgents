@@ -17,7 +17,7 @@ def _write(path,value):
 
 
 
-def run_fixture(game,output,tags,proposal,matching_save,save_dir,*,step_hours=1,map_context=None,matching_parsed_save=None, _active19=False):
+def run_fixture(game,output,tags,proposal,matching_save,save_dir,*,step_hours=1,map_context=None,matching_parsed_save=None, _active19=False, legacy8=False):
     from native_capture import capture
     from native_proposals import build_player_proposals
     from native_observation import IDENTITY,merge_proposal_candidates,validate_request,to_native_plan
@@ -27,12 +27,18 @@ def run_fixture(game,output,tags,proposal,matching_save,save_dir,*,step_hours=1,
     from verify_native_campaign import audit_native_execution
     from verify_campaign import Audit
     import native_production_actions_v17 as a
+    if legacy8 and _active19:
+        raise ValueError('ordinary military and active naval acceptance require distinct backends')
+    if legacy8:import native_production_actions as a
     if _active19:import native_production_active_naval_actions as a
-    fixture_id="manual-production19" if _active19 else "manual-production17"
+    fixture_id="manual-production19" if _active19 else "manual-production8" if legacy8 else "manual-production17"
     output=Path(output)
     if output.exists():raise ValueError('acceptance output already exists; reconcile its original journals instead of replaying')
-    if not isinstance(proposal,dict)or set(proposal)!={'country','type','args'}or proposal['type']not in a.FIELDS or proposal['country']not in tags:raise ValueError('explicit country/type/args production17 target required')
-    output.mkdir(parents=True);kind=proposal['type'];tag=proposal['country'];flags={'enable_management_actions':True,('native_production_active_naval' if _active19 else 'native_production_extended'):True}
+    kinds=set(a.FIELDS) | ({'production.factories'} if legacy8 else set())
+    if not isinstance(proposal,dict)or set(proposal)!={'country','type','args'}or proposal['type']not in kinds or proposal['country']not in tags:raise ValueError('explicit country/type/args production target required')
+    output.mkdir(parents=True);kind=proposal['type'];tag=proposal['country']
+    flag='native_production_active_naval' if _active19 else 'native_production_lifecycle' if legacy8 else 'native_production_extended'
+    flags={'enable_management_actions':True,flag:True}
     capture_args={'map_context':map_context,**flags}
     before=capture(game,tags,output/'capture',fixture_id,1,matching_save_path=matching_save,matching_parsed_save=matching_parsed_save,**capture_args)
     own=before['observations'][tag];raw=before['snapshots'][tag];target={'type':kind,'args':proposal['args']}

@@ -98,6 +98,18 @@ class StoryChannelTests(unittest.TestCase):
         self.assertNotEqual(assign_public_message_ids(public, "other-game", 2)[0]["id"], public[0]["id"])
         self.assertEqual(build_public_events({}, {}, TAGS, {"before": 10, "after": 20}), [])
 
+    def test_war_end_requires_positive_prior_and_explicit_negative_after(self):
+        pair = {"first": "AUS", "second": "GER"}
+        before = {"public_wars": [pair]}
+        dates = {"before": 10, "after": 20}
+        self.assertEqual(build_public_events(before, {"public_wars": []}, TAGS, dates), [])
+        after = {"public_wars": [], "public_wars_confirmed_absent": [["AUS", "GER"]]}
+        rows = build_public_events(before, after, TAGS, dates)
+        self.assertEqual([(row["kind"], row["facts"]) for row in rows],
+                         [("war_ended", {"countries": ["AUS", "GER"]})])
+        self.assertEqual(build_public_events(after, after, TAGS, dates), [])
+        self.assertEqual(build_public_events(before, {**after, "public_wars": [pair]}, TAGS, dates), [])
+
     def test_global_judge_prose_never_becomes_private_feedback(self):
         review = {"country": "AUS", "approved": True, "request_sha256": "sealed",
                   "reason": "OTHER_COUNTRY_SECRET", "concerns": ["OTHER_LETTER"]}

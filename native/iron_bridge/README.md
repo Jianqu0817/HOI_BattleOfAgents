@@ -1,12 +1,15 @@
 # IRON native bridge
 
-This Windows x64 DLL calls the game's ordinary command queue from its window
-tick thread. It does not open the console or send keyboard/mouse input.
+This Windows x64 DLL calls the game's ordinary command queue from the game's
+main thread. It does not open the console or send keyboard/mouse input.
 
-The production DLL accepts only HOI4 `6ae9f874_35ea878`, executable SHA-256
-`bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037`.
-It checks the unmodified tick prologue before installing its MinHook detour at
-RVA `0xBDB570`. A different executable or an existing detour is refused.
+The bridge selects an exact executable profile from [game_build.hpp](game_build.hpp).
+HOI4 1.19.4.2 (`6ae9f874_35ea878`) retains its window tick.
+HOI4 1.19.5.0 (`6aec984b_35ea878`) dispatches through the active
+gameplay idler: the old window tick has matching bytes but does not pump requests
+in the loaded 1.19.5.0 game. The bridge checks the idler slot and function bytes
+before installing the detour. An unknown executable or an existing detour is
+refused. Each sidecar still opts into its own verified builds.
 
 Run `./native/iron_bridge/setup-dependency.ps1` to fetch the pinned MinHook
 source, then `./native/iron_bridge/build.ps1`. Default build output is
@@ -220,6 +223,27 @@ request IDs after reading the current state. As with other sidecars, do not
 unload or overwrite an already-loaded DLL.
 
 Use `tools/native_campaign.py` for campaign execution. The legacy desktop executor has been removed.
+
+### Map modes with the full HUD
+
+Build with `build-map-view.ps1`, then load `iron_map_view_v1.dll` into the
+verified private session. Use `tools/native_view.py map_status` to read the
+current mode, controller and paused hour. Use `map_mode default supply DATE COUNTRY`
+with those exact values; the CLI requires a fresh readback after the engine request.
+
+A native-rendered London sample shows the supply rails, hubs and routes appearing
+while the date, division counters and army composition remain visible.
+[Default frame](../../runs/api_completion_20261126/recording_view/stock_frame_probe/london_default.json) ·
+[Supply frame](../../runs/api_completion_20261126/recording_view/stock_frame_probe/london_supply.json).
+To remove tooltips while keeping the HUD, use the existing recording option
+`--suppress-tooltips`. Selective HUD layer hiding is not available.
+
+For the owned province panel, build `build-map-view.ps1 -ProvincePanel` and load
+`iron_map_view_v2.dll`. Read `province_panel_status`, then call
+`show_province OLD_OR_DASH NEW DATE_RAW COUNTRY_INDEX` on the paused default map.
+The native report reads the actual province and state in the opened panel.
+It does not move the camera or hide the HUD. The Padua sample verified that panel
+and the troops/date in one [stock-rendered frame](../../runs/api_completion_20261126/event_deadline_scope/reload_news/userdata/Screenshots/hoi4_2.png).
 
 ## Native advisor lifecycle
 

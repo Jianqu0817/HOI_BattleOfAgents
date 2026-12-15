@@ -41,7 +41,11 @@ def notes(directory):
     path = directory / "observer_notes.jsonl"
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    # The writer appends under NOTE_LOCK; read under the same lock so a
+    # concurrent append is never observed as a half-written line.
+    with NOTE_LOCK:
+        text = path.read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
 def public_event(event, turn):

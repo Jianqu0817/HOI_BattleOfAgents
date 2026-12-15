@@ -84,9 +84,9 @@ def audit_proposal_revision(audit, trial, observed, snapshot, journals, identity
         return observed
 
 
-def audit_derived_record(audit, label, record, calls, base, prefix):
+def audit_derived_record(audit, label, record, calls, base, prefix, *, maneuver_review=False, show=None):
     """Validate explicitly local projections before excluding them from API totals."""
-    from native_information import query_bundle
+    from native_information import native_request_queries
     tag = record.get('country')
     source_label = 'native_request_' + str(tag)
     source = calls.get(source_label, {})
@@ -107,7 +107,8 @@ def audit_derived_record(audit, label, record, calls, base, prefix):
                  and record.get('phase') == 'frozen_query'
                  and record.get('source_model_call') == source_label
                  and record.get('queries') == queries
-                 and record.get('query_results') == query_bundle(base, queries)
+                 and record.get('query_results') == native_request_queries(
+                     base, queries, show if show is not None else {'maneuver_review': maneuver_review})
                  and record.get('identity') == record.get('query_results', {}).get('identity'))
     else:
         valid = False

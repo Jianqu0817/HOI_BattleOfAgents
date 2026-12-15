@@ -6,10 +6,10 @@
 #include <cstring>
 #include <unordered_map>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "control.hpp"
 #include "sidecar_pins.hpp"
 namespace {
-constexpr char hash_pin[] = "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037";
 std::uintptr_t image{};
 struct NativeString { union { char small[16]; const char* pointer; } data{}; std::uint64_t size{}, capacity = 15; };
 struct Vector { const NativeString* data; int capacity, count; std::uintptr_t allocator; };
@@ -107,7 +107,7 @@ DWORD WINAPI initialize(void*) {
     if (marker && marker() == 0x49524f4e) api = {nullptr, fake_read, fake_tag, fake_ai, fake_save};
     else {
         wchar_t path[32768]{};
-        if (!GetModuleFileNameW(nullptr, path, 32768) || iron::sidecar::hash_file(path) != hash_pin) return 12;
+        if (!GetModuleFileNameW(nullptr, path, 32768) || !iron::game_build::identify(iron::sidecar::hash_file(path))) return 12;
         if (!iron::sidecar::pin(image,0x1339360,"48895c2408488974241848897c2420554154415541564157") ||
             !iron::sidecar::pin(image,0x2A9630,"488bc4488958184889501048894808555657415441554156") ||
             !iron::sidecar::pin(image,0x297C90,"488bc4488958184889702048894808555741544155415748") ||

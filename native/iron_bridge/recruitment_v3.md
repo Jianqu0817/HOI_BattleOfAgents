@@ -51,6 +51,8 @@ D:/conda/python.exe tools/native_recruitment_acceptance.py --proposal-file <prop
 
 不带 `--execute` 仅预览；postprocessing 已有 completed `native_result.json` 后失败时，可用同入口 `--resume-postprocessing`，不重发动作或 clock。运行权限仅由 Root 持有。
 
+1.19.5.0 已用正式 v3 复用这条玩家链：[普通模板创建训练线、选点、取消](../../runs/recruitment1195_live_wTs5ZB/full_ledger/completed.json)。随后同一普通局用真实可部署的意大利现有征募队列，在省份 3657 生成三支陆师。原生与同小时正常存档都核实身份、模板和位置，逐型号装备总账守恒，推进保存后保留同三支师。见[部署结果](../../runs/deploy1195_WFc9NL/completed.json)。
+
 
 2026-11-13 域合同修正：GER 实际受控师 `0xbda00000033`／`0xbd800000033` 的 saved primary 均为 `822:52`，本国模板池之外；保留原生 null，不增加第4模块。真实两师回归已加入四动作完整玩家测试；10 项纯域与4项整链测试通过。原失败capture没有build/Post/clock，Root以fresh phase目录继续。
 

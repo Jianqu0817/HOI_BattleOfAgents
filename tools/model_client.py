@@ -58,6 +58,24 @@ def parse_json_content(content):
     """Decode a whole structured response, retaining any provider-format normalization."""
     fenced = re.fullmatch(r"\s*```(?:json)?[ \t]*\r?\n(.*?)\r?\n```[ \t]*\s*", content, re.DOTALL | re.IGNORECASE)
     body = fenced[1] if fenced else content
+    # Some models emit the same JSON object twice back to back; when both decode
+    # to an equal object the duplication carries no information, so take one.
+    try:
+        decoder = json.JSONDecoder()
+        first, split = decoder.raw_decode(body.lstrip())
+        tail = body.lstrip()[split:]
+        if not fenced and isinstance(first, dict) and re.fullmatch(r"[ \t]*\r?\n```[ \t\r\n]*", tail):
+            # A complete JSON object followed only by a dangling closing Markdown fence.
+            return first, {'method': 'json_with_closing_fence.v1', 'raw_content': content}
+        rest = tail.strip()
+        if isinstance(first, dict) and rest:
+            second, _ = decoder.raw_decode(rest)
+            if second == first:
+                value, nested = parse_json_content(body.lstrip()[:split])
+                return value, {'method': 'duplicate_json_object_concatenation.v1',
+                               'raw_content': content, 'json_normalization': nested}
+    except ValueError:
+        pass
     repeated = re.fullmatch(r'\s*(<invoke[\s\S]*</invoke>)\s*Wait(?:, |—)I must output only (?:a|the) JSON object\.\s*(\{[\s\S]*\})\s*', body)
     if repeated:
         first, _ = parse_json_content(repeated[1])

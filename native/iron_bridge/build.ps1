@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$VisualStudioDir = '', [string]$OutputDirectory = '')
+param([string]$VisualStudioDir = '', [string]$OutputDirectory = '', [switch]$FrontendPump)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $root 'runs/native-build' }
@@ -33,6 +33,7 @@ try {
     }
     $sources = @((Join-Path $PSScriptRoot 'bridge.cpp'))
     $defines = @()
+    if ($FrontendPump) { $defines += '/DIRON_FRONTEND_PUMP' }
     if (Test-Path (Join-Path $PSScriptRoot 'command_move.cpp')) { $sources += Join-Path $PSScriptRoot 'command_move.cpp'; $defines += '/DIRON_HAS_NATIVE_MOVE' }
     & cl.exe @common /LD @defines ('/I' + (Join-Path $minhook 'include')) @sources @objects /link bcrypt.lib /OUT:iron_bridge.dll
     if ($LASTEXITCODE) { throw 'Bridge compile failed' }

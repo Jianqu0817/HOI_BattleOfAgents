@@ -1,0 +1,46 @@
+{
+  "execution_backend": "native",
+  "countries": ["GER", "ITA"],
+  "model_config": "configs/model.cast.glm.json",
+  "player_model_configs": {
+    "GER": "configs/model.cast.gpt.json",
+    "ITA": "configs/model.cast.claude.json"
+  },
+  "step_hours": 24,
+  "turn_limit": 2,
+  "communication_rounds": 1,
+  "action_limit": 1,
+  "model_commentary": false,
+  "audience_timing": "postmatch",
+  "scoring": {"mode": "exhibition"},
+  "show": {
+    "enabled": true,
+    "native_projection_version": "iron.native-brief.v6",
+    "command_review_version": "v2",
+    "maneuver_review": true,
+    "player_change_review": true,
+    "private_player_reviews": true,
+    "private_review_scope": "maneuver",
+    "strict_public_context": true,
+    "default_war_review_hours": 12,
+    "intents": true,
+    "operation_window_hours": 24,
+    "optional_public_speech": true,
+    "meeting_prompt_version": "interest_v1",
+    "private_replies": false,
+    "public_opening": "德国与意大利各自指挥本国。一国的战术提醒不用拉另一国上桌。",
+    "profiles": {
+      "GER": {"name": "白龙酱", "scenario_goal": "由你判断本国战局的重点，决定维持还是调整军令。"},
+      "ITA": {"name": "克莱德", "scenario_goal": "你独立负责意大利，根据本国局势决定是否改变部署。"}
+    },
+    "common_rules": "已有军令继续生效。可以保持不动；由你选择下次要盯的变化与最晚复核时间。",
+    "move_candidate_limit": 24,
+    "full_stop_candidates": true,
+    "battle_stop_selection": true
+  },
+  "clock_policy": {"peace_hours": 24, "war_hours": 24, "critical_hours": 6, "maximum_hours": 24, "chunk_hours": 6, "province_change_interrupt": false},
+  "native_army_orders": true,
+  "native_army_groups": true,
+  "observer_countries": ["FRA","POL","ENG"],
+  "performance": {"enabled": false}
+}

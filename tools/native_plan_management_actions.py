@@ -1,4 +1,4 @@
-"""Formal normal leaf-front assignment and bounded offensive graph execution40."""
+"""Assign a stopped independent front, or execute an ordinary army’s own front/offensive graph."""
 import copy,json
 import native_plan_actions as plans
 from native_army_organization import _tag,_handle
@@ -19,11 +19,37 @@ def _one(rows,key,value):
     return matches[0]
 def _graph(current,group_id,root_id,*,leaf_only):
     if type(root_id)is not int or root_id<=0:raise ValueError('positive source root logical ID required')
-    g=_one(current['army']['hierarchy']['groups'],'army_handle',group_id);graph=_one(current['orders']['groups'],'army_handle',group_id);p=_one(graph['orders'],'order_id',root_id)
-    if g['kind']!='army'or g['parent_army_group_handle']is not None or not g['member_handles']or graph['root_ids_98']!=[root_id]or graph['root_ids_b0']or graph['root_ids_c8']or p['order_type_raw']!=2 or p['is_auxiliary']or p['parent_order_ids']or p['auxiliary_parent_ids']:raise ValueError('requires own unparented ordinary sole source front')
+    groups = current['army']['hierarchy']['groups']
+    group = _one(groups, 'army_handle', group_id)
+    own_graphs = current['orders']['groups']
+    graph = _one(own_graphs, 'army_handle', group_id)
+    p = _one(graph['orders'], 'order_id', root_id)
+    if (group['kind'] != 'army' or group['child_handles'] or not group['member_handles']
+        or graph['root_ids_98'] != [root_id] or graph['root_ids_b0'] or graph['root_ids_c8']
+        or p['order_type_raw'] != 2 or p['is_auxiliary'] or p['parent_order_ids'] or p['auxiliary_parent_ids']):
+        raise ValueError('Requires one primary front belonging to an ordinary army')
+    parent_handle = group['parent_army_group_handle']
+    if parent_handle is not None:
+        if leaf_only:
+            raise ValueError('Front assignment still requires an independent army')
+        parent = _one(groups, 'army_handle', parent_handle)
+        if (parent['kind'] != 'army_group' or parent['parent_army_group_handle'] is not None
+            or parent['theatre_handle'] != group['theatre_handle'] or parent['child_handles'].count(group_id) != 1):
+            raise ValueError('Execution requires the recorded direct own army-group parent in the same theatre')
+        members = set(group['member_handles'])
+        for other_graph in own_graphs:
+            for order in other_graph['orders']:
+                assigned = set(order['assigned_unit_handles'])
+                if other_graph is graph:
+                    shared = not assigned <= members
+                else:
+                    shared = bool(assigned & members)
+                if shared:
+                    raise ValueError('Selected army shares plan assignments with another group')
     for n in graph['orders']:
         if n['special']or n['mode_flags']!=[0,0]:raise ValueError('special mode unsupported')
-    if len(graph['orders'])==1 and not p['child_order_ids']and not p['secondary_child_order_ids']:return g,graph,[p]
+    if len(graph['orders']) == 1 and not p['child_order_ids'] and not p['secondary_child_order_ids']:
+        return group, graph, [p]
     if leaf_only or len(graph['orders'])!=4 or len(p['child_order_ids'])!=1 or len(p['secondary_child_order_ids'])!=1:raise ValueError('assignment slice requires sole stopped leaf; execution supports real bounded offensive graph')
     arrow=_one(graph['orders'],'order_id',p['child_order_ids'][0]);aux=_one(graph['orders'],'order_id',p['secondary_child_order_ids'][0])
     if len(arrow['child_order_ids'])!=1:raise ValueError('one ordinary offensive endpoint required')
@@ -32,7 +58,7 @@ def _graph(current,group_id,root_id,*,leaf_only):
     for n in (arrow,endpoint,aux):
         if n['secondary_child_order_ids']:raise ValueError('extra secondary branch')
     if arrow['auxiliary_parent_ids']or endpoint['auxiliary_parent_ids']:raise ValueError('extra source links')
-    return g,graph,[p,arrow,endpoint]
+    return group, graph, [p, arrow, endpoint]
 
 TOP=('ok','operation','country','date_raw','paused','source','front_reference_and_range_known','groups')
 GROUP=('army_handle','root_ids_98','root_ids_b0','root_ids_c8','orders')
@@ -47,7 +73,14 @@ def source_wire(raw):
 
 def bind(kind,target,block,tag,date):
     if kind not in FIELDS or set(target)!=PROPOSALS[kind]or not ready(block.get('capabilities')):raise ValueError('formal40 backend/target required')
-    args={'expected_date':date,**copy.deepcopy(target),'before':state(block,tag,date)};payload(tag,kind,args,build=True);return args
+    current = state(block, tag, date)
+    selected = _one(current['army']['hierarchy']['groups'], 'army_handle', target['group_handle'])
+    if (selected['parent_army_group_handle'] is not None
+        and kind == EXECUTE and block['capabilities'].get('direct_subordinate_execution') is not True):
+        raise ValueError('Loaded plan backend does not support subordinate execution')
+    args = {'expected_date': date, **copy.deepcopy(target), 'before': current}
+    payload(tag, kind, args, build=True)
+    return args
 
 def payload(tag,kind,args,*,build=False):
     if kind not in FIELDS or set(args)!=FIELDS[kind]:raise ValueError('wrong plan management fields')
@@ -63,8 +96,19 @@ def payload(tag,kind,args,*,build=False):
         mode='assign'if args['assigned']else'unassign';wanted=0
     else:
         if type(args['enabled'])is not bool or all(n['executing']==args['enabled']for n in nodes):raise ValueError('execution already matches or not boolean')
-        mode='execute';units=[];wanted=int(args['enabled'])
-    h=current['army']['hierarchy'];wire=' '.join(map(str,['post_manage'if not build else'build_manage',args['expected_date'],_tag(tag),h['unit_count'],len(h['groups']),g['army_handle'],mode,args['root_order_id'],wanted,len(units),*units,source_wire(raw)]))
+        mode = 'execute'
+        units = []
+        wanted = int(args['enabled'])
+    parent_guard = []
+    if kind == EXECUTE and g['parent_army_group_handle'] is not None:
+        mode = 'execute_child'
+        parent_guard = [hex(_handle(g['parent_army_group_handle'], 'direct army-group parent'))]
+    hierarchy = current['army']['hierarchy']
+    wire = ' '.join(map(str, [
+        'build_manage' if build else 'post_manage', args['expected_date'], _tag(tag),
+        hierarchy['unit_count'], len(hierarchy['groups']), g['army_handle'], mode,
+        args['root_order_id'], wanted, len(units), *units, *parent_guard, source_wire(raw),
+    ]))
     if len(wire.encode('ascii'))+len(OPERATION)+68>65536:raise ValueError('complete source guard exceeds bridge packet; no truncated guard allowed')
     return OPERATION,wire
 
@@ -103,7 +147,7 @@ def receipt_ready(receipt,kind,*,posted):
 
 def build_ready(receipt,kind):return receipt_ready(receipt,kind,posted=False)
 
-def targets(current):
+def targets(current, *, direct_subordinate_execution=False):
     """Frozen structural intents, not pre-Can native qualification or an affordability quote."""
     rows=[]
     for graph in current['orders']['groups']:
@@ -111,11 +155,16 @@ def targets(current):
         root=graph['root_ids_98'][0];group=graph['army_handle']
         try:g,own,nodes=_graph(current,group,root,leaf_only=False)
         except (ValueError,KeyError,TypeError):continue
-        row=dict(id=group+':'+str(root),group_handle=group,root_order_id=root,
-            executable_order_ids=[n['order_id']for n in nodes],
-            execution_enabled_choices=[value for value in (False,True)if not all(n['executing']==value for n in nodes)],
-            normal_qualification='native_constructor_and_can_required',assignment_scope='stopped_sole_leaf_only')
-        if len(own['orders'])==1 and nodes[0]['executing']is False:
+        parent_handle = g['parent_army_group_handle']
+        if parent_handle is not None and not direct_subordinate_execution:
+            continue
+        row = dict(id=group+':'+str(root), group_handle=group, root_order_id=root,
+            executable_order_ids=[n['order_id'] for n in nodes],
+            execution_enabled_choices=[value for value in (False, True) if not all(n['executing'] == value for n in nodes)],
+            normal_qualification='native_constructor_and_can_required', assignment_scope='stopped_sole_leaf_only')
+        if parent_handle is not None:
+            row.update(parent_army_group_handle=parent_handle, assignment_scope='unavailable_for_subordinate_army')
+        if parent_handle is None and len(own['orders']) == 1 and nodes[0]['executing'] is False:
             present=set(nodes[0]['assigned_unit_handles']);row['assignment_candidates']=[dict(unit_handle=h,currently_assigned=h in present)for h in g['member_handles']]
         else:row['assignment_candidates']=[]
         rows.append(row)
@@ -126,7 +175,9 @@ def collections(block,tag,date):
     # Enforce the complete fixed source schema, including activation dates, before publishing.
     source_wire(current['orders'])
     return {'native_army_plan_management':[dict(copy.deepcopy(g),id=g['army_handle'])for g in current['orders']['groups']],
-        'native_army_plan_management_targets':targets(current)}
+        'native_army_plan_management_targets': targets(
+            current, direct_subordinate_execution=block.get('capabilities', {}).get('direct_subordinate_execution') is True,
+        )}
 
 def retention_target(kind,args):
     """Deterministic same-instance target used by clock/audit; creates no IDs."""

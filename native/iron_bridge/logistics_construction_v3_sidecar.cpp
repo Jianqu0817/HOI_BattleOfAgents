@@ -169,4 +169,7 @@ DWORD WINAPI formal_initialize(void*){image=reinterpret_cast<A>(GetModuleHandleW
  if(!iron::sidecar::pin(image,0x11d00f0,"48895c241048894c2408574883ec30418bf8")||!iron::sidecar::pin(image,0x11f17c0,"4883ec284883c128e863b0ffff84c00f95c0")||!iron::sidecar::pin(image,0x145b650,"40534883ec30c74108ffffffff488d05cc305901")||!iron::sidecar::pin(image,0x11cd870,"48895c241048896c2418488974242048894c240857415641574883ec30")||!iron::sidecar::pin(image,0x11cdba0,"48895c241048894c2408574883ec30418bf8"))return 13;
  return add(formal_operation,formal_callback);}
 }
-BOOL WINAPI DllMain(HINSTANCE m,DWORD r,LPVOID){if(r==DLL_PROCESS_ATTACH){DisableThreadLibraryCalls(m);auto t=CreateThread(nullptr,0,formal_initialize,nullptr,0,nullptr);if(!t)return FALSE;CloseHandle(t);}return TRUE;}
+#ifndef IRON_LOGISTICS_V3_ENTRY
+#define IRON_LOGISTICS_V3_ENTRY DllMain
+#endif
+BOOL WINAPI IRON_LOGISTICS_V3_ENTRY(HINSTANCE m,DWORD r,LPVOID){if(r==DLL_PROCESS_ATTACH){DisableThreadLibraryCalls(m);auto t=CreateThread(nullptr,0,formal_initialize,nullptr,0,nullptr);if(!t)return FALSE;CloseHandle(t);}return TRUE;}

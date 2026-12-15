@@ -14,9 +14,19 @@ from native_turn import NativeTurn,validate_plan
 from native_information import frozen_query
 
 class ManagementGame(EFGame):
-    def __init__(self,kind,desired=False):
-        super().__init__(kind);self.desired=desired;self.assigned_subset=not(kind==a.ASSIGN and desired);self.enabled=kind==a.EXECUTE and not desired;self.epoch=90 if self.enabled else a.UNSET_ACTIVATION_DATE_RAW
-    def caps(self):return block()['capabilities']
+    def __init__(self, kind, desired=False, *, subordinate=False):
+        super().__init__(kind)
+        self.desired = desired
+        self.assigned_subset = not (kind == a.ASSIGN and desired)
+        self.enabled = kind == a.EXECUTE and not desired
+        self.epoch = 90 if self.enabled else a.UNSET_ACTIVATION_DATE_RAW
+        self.subordinate = subordinate
+        if subordinate:
+            self.parents = {'0x100000035': '0x300000035', '0x200000035': '0x300000035'}
+            self.tree_parents = {'0x300000035': list(self.parents)}
+
+    def caps(self):
+        return dict(block()['capabilities'], direct_subordinate_execution=self.subordinate)
     def domain_raw(self,tag):
         groups=[]
         for i,g in enumerate(self.hierarchy(tag)['groups']):
@@ -30,7 +40,15 @@ class ManagementGame(EFGame):
                     aux['execution_activation_date_raw']=a.UNSET_ACTIVATION_DATE_RAW
                     for n in (endpoint,arrow):n.update(executing=self.enabled,execution_activation_date_raw=self.epoch)
                     orders.extend([aux,endpoint,arrow])
-            groups.append(dict(army_handle=g['army_handle'],root_ids_98=[3]if i==0 else[],root_ids_b0=[],root_ids_c8=[],orders=orders))
+            elif self.subordinate:
+                # A sibling and the marshal both have an unrelated ordinary root.
+                unrelated = row(200 + i, 2, assigned=copy.deepcopy(g['member_handles']))
+                unrelated.update(executing=i == 2, execution_activation_date_raw=90)
+                orders = [unrelated]
+            groups.append(dict(
+                army_handle=g['army_handle'], root_ids_98=[orders[0]['order_id']] if orders else [],
+                root_ids_b0=[], root_ids_c8=[], orders=orders,
+            ))
         return dict(ok=True,operation=a.OPERATION,country=tag,date_raw=self.date,paused=True,source='own_registered_group_arrays_98_b0_c8_then_order_children_1f8_2d0',front_reference_and_range_known=True,groups=groups)
     def ef_block(self,tag):return dict(capabilities=self.caps(),state=self.domain_raw(tag),army_state=dict(membership=self.raw(tag),hierarchy=self.hierarchy(tag)),units=self.movement(tag))
     def call(self,op,payload='',*,request_id):
@@ -41,22 +59,37 @@ class ManagementGame(EFGame):
         assert w[-1]==a.source_wire(self.domain_raw(w[2])),'native full source guard mismatch'
         post=w[0]=='post_manage'
         if post:
-            if w[6]=='execute':
+            if w[6] in ('execute', 'execute_child'):
+                if self.subordinate:
+                    assert w[6] == 'execute_child' and w[10] == self.parents[w[5]]
                 self.enabled=bool(int(w[8]))
                 if self.enabled and self.epoch==a.UNSET_ACTIVATION_DATE_RAW:self.epoch=int(w[1])
             else:self.assigned_subset=w[6]=='assign'
         return dict(ok=True,operation=a.OPERATION,experimental=False,constructed_verified=True,normal_gui_selection_verified=True,can_execute=True,posted=post,queue_accepted=post,effect_verified=False)
 
 class ManagementExecutionTests(unittest.TestCase):
-    def test_four_fresh_player_phases_revision_seal_clock_and_both_audits(self):
+    def test_fresh_player_phases_revision_seal_clock_and_both_audits(self):
         from native_proposal_audit import audit_proposal_revision
         from verify_native_campaign import audit_native_execution
         from verify_campaign import Audit
-        for kind,desired in ((a.ASSIGN,False),(a.ASSIGN,True),(a.EXECUTE,True),(a.EXECUTE,False)):
-            with self.subTest(kind=kind,desired=desired),tempfile.TemporaryDirectory()as f:
-                root=Path(f);g=ManagementGame(kind,desired);g.journal=root/'journal';raw=snapshot(g,'AUS');own=observe(snapshots=raw)
+        cases = [(a.ASSIGN, False, False), (a.ASSIGN, True, False),
+                 (a.EXECUTE, True, False), (a.EXECUTE, False, False),
+                 (a.EXECUTE, True, True), (a.EXECUTE, False, True)]
+        for kind, desired, subordinate in cases:
+            with self.subTest(kind=kind, desired=desired, subordinate=subordinate), tempfile.TemporaryDirectory() as f:
+                root = Path(f)
+                g = ManagementGame(kind, desired, subordinate=subordinate)
+                g.journal = root/'journal'
+                raw = snapshot(g, 'AUS')
+                own = observe(snapshots=raw)
+                opening_unrelated = g.domain_raw('AUS')['groups'][1:]
                 for collection in ('native_army_plan_management','native_army_plan_management_targets'):
                     self.assertGreater(frozen_query(own,{k:own[k]for k in IDENTITY},dict(collection=collection,limit=50))['total'],0)
+                if subordinate:
+                    rows = a.collections(g.ef_block('AUS'), 'AUS', 100)['native_army_plan_management_targets']
+                    target_row = next(row for row in rows if row['group_handle'] == '0x100000035')
+                    self.assertEqual(target_row['parent_army_group_handle'], '0x300000035')
+                    self.assertEqual(target_row['assignment_candidates'], [])
                 target=dict(group_handle='0x100000035',root_order_id=3)
                 target.update(dict(unit_handles=['0x700000033'],assigned=desired)if kind==a.ASSIGN else dict(enabled=desired))
                 proposals=[dict(type=kind,args=target)];record=build_player_proposals(g,root,'AUS',proposals,own,request_prefix='manage.fake',audit_context=dict(base_observation=own,native_snapshot=raw))
@@ -73,6 +106,7 @@ class ManagementExecutionTests(unittest.TestCase):
                 plan=to_native_plan(dict(AUS=request,ITA=empty),dict(AUS=revised,ITA=other),step_hours=1);self.assertTrue(plan['native_army_plan_management']);closed=copy.deepcopy(plan);closed.pop('native_army_plan_management')
                 with self.assertRaises(ValueError):validate_plan(closed)
                 result=NativeTurn(g,plan,root/'turn',poll_interval=0).run();self.assertEqual(result['status'],'completed');effect=result['effects'][0];self.assertTrue(effect['effect_observed_after_clock'])
+                self.assertEqual(g.domain_raw('AUS')['groups'][1:], opening_unrelated)
                 facts=[json.loads(line)for line in(root/'turn/audience_facts.jsonl').read_text(encoding='utf8').splitlines()];immediate=next(r for r in facts if r['event']=='action_effect');self.assertTrue(immediate['effect_verified'])
                 expected=a.retention_target(kind,plan['countries'][0]['actions'][0]);self.assertEqual(effect['verified_plan_management_target'],expected);self.assertEqual(immediate['verified_plan_management_target'],expected)
                 if kind==a.EXECUTE:self.assertEqual({n['execution_activation_date_raw']for n in expected['orders']if not n['is_auxiliary']},{100 if desired else 90})
@@ -84,6 +118,30 @@ class ManagementExecutionTests(unittest.TestCase):
                 audit=Audit(root);audit_native_execution(audit,root,root/'turn',plan,tampered,compat,journals,identity,'manage',skip_save_bytes=True);self.assertTrue(any(c['status']=='failed'for c in audit.checks))
                 post=next(r for r in intents if r['payload'].startswith('post_manage'));bad=copy.deepcopy(journals);bad[post['request_id']]['receipt']['result']['normal_gui_selection_verified']=False
                 audit=Audit(root);audit_native_execution(audit,root,root/'turn',plan,audited,compat,bad,identity,'manage',skip_save_bytes=True);self.assertTrue(any(c['status']=='failed'for c in audit.checks))
+    def test_subordinate_guards_leave_old_capability_and_other_hierarchy_unchanged(self):
+        game = ManagementGame(a.EXECUTE, True, subordinate=True)
+        block = game.ef_block('AUS')
+        target = {'group_handle': '0x100000035', 'root_order_id': 3, 'enabled': True}
+        baseline = a.bind(a.EXECUTE, target, block, 'AUS', 100)
+        for fault in ('old_module', 'no_backlink', 'sibling_member_assignment'):
+            with self.subTest(fault=fault):
+                modified = copy.deepcopy(block)
+                if fault == 'old_module':
+                    modified['capabilities'].pop('direct_subordinate_execution')
+                elif fault == 'no_backlink':
+                    modified['army_state']['hierarchy']['groups'][2]['child_handles'].remove('0x100000035')
+                else:
+                    modified['state']['groups'][1]['orders'][0]['assigned_unit_handles'].append('0x700000033')
+                with self.assertRaises(ValueError):
+                    a.bind(a.EXECUTE, target, modified, 'AUS', 100)
+                options = a.collections(modified, 'AUS', 100)['native_army_plan_management_targets']
+                self.assertNotIn('0x100000035', [row['group_handle'] for row in options])
+        observed = copy.deepcopy(baseline['before'])
+        observed['orders']['groups'][0]['orders'] = a.retention_target(a.EXECUTE, baseline)['orders']
+        self.assertTrue(a.effect(a.EXECUTE, baseline, observed))
+        observed['orders']['groups'][1]['orders'][0]['executing'] = True
+        self.assertFalse(a.effect(a.EXECUTE, baseline, observed))
+
     def test_optin_capture_needs_only40_7_8_and_base_not_old_flags(self):
         from native_capture import capture
         from test_native_capture import NativeCaptureTests

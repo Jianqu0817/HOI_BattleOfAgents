@@ -52,6 +52,19 @@ class FakeGame:
 
 
 class NativeTurnTests(unittest.TestCase):
+    def test_strategic_move_requires_original_mode_and_final_path_target(self):
+        action={"kind":"division.strategic_redeploy","unit_id":7,"source":10,"target":13}
+        first={"ok":True,"kind":"native_army_strategic_state","unit_id":7,"handle":"0x700000033",
+               "province":10,"path":[11],"strategic_redeployment":True}
+        self.assertFalse(NativeTurn.effect(action,first))
+        routed={**first,"path":[11,12,13]}
+        self.assertTrue(NativeTurn.effect(action,routed,before=first))
+        self.assertFalse(NativeTurn.effect(action,{**routed,"path":[13,12,11]}))
+        self.assertFalse(NativeTurn.effect(action,{**routed,"strategic_redeployment":False},after_clock=True))
+        arrived={**routed,"province":13,"path":[],"strategic_redeployment":False}
+        self.assertTrue(NativeTurn.effect(action,arrived,before=first,after_clock=True))
+        self.assertFalse(NativeTurn.effect(action,{**arrived,"handle":"0x700001269"},before=first,after_clock=True))
+
     def test_optional_province_boundary_keeps_events_and_spends_full_budget(self):
         for policy, expected in (({}, 6), ({"province_change_interrupt": False}, 24)):
             with self.subTest(policy=policy):
@@ -90,6 +103,59 @@ class NativeTurnTests(unittest.TestCase):
                     self.assertEqual(result["step_hours"], 6)
                 else:
                     self.assertEqual(result["clock_interruption"]["reason"], "pending_decision")
+
+    def test_recover_finalization_after_save_never_repeats_order_clock_or_save(self):
+        from unittest.mock import patch
+        game, candidate = FakeGame(), plan()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run"
+            runner = NativeTurn(game, candidate, path, poll_interval=0)
+            with patch.object(runner, "_write_result", side_effect=OSError("simulated result commit failure")):
+                with self.assertRaisesRegex(OSError, "result commit"):
+                    runner.run()
+            self.assertFalse((path / "result.json").exists())
+            original_calls = len(game.calls)
+            result = NativeTurn(game, candidate, path, poll_interval=0).resume_interrupted()
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(result["date_raw"], game.date)
+            self.assertEqual(len(result["effects"]), 1)
+            self.assertEqual(result["save"]["basename"], "iron_turn_" + result["run_id"])
+            self.assertFalse(any(payload.startswith(("step ", "post_", "save ", "tag "))
+                                 for _, payload, _ in game.calls[original_calls:]))
+            self.assertEqual(json.loads((path / "result.json").read_text()), result)
+
+    def test_recovery_rechecks_file_after_acknowledgement_without_resaving(self):
+        from unittest.mock import patch
+        game, candidate = FakeGame(), plan()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run"
+            runner = NativeTurn(game, candidate, path, poll_interval=0)
+            with patch.object(runner, "observe_save", side_effect=OSError("file verification interrupted")):
+                with self.assertRaisesRegex(OSError, "file verification"):
+                    runner.run()
+            before = len(game.calls)
+            final = NativeTurn(game, candidate, path, poll_interval=0).resume_interrupted()
+            self.assertEqual(final["status"], "completed")
+            self.assertFalse(any(payload.startswith(("step ", "post_", "save ", "tag "))
+                                 for _, payload, _ in game.calls[before:]))
+
+    def test_terminal_recovery_does_not_reissue_unacknowledged_save(self):
+        game, candidate = FakeGame(), plan()
+        original = game.call
+        def fail_save(op, payload="", *, request_id):
+            if payload.startswith("save "):
+                raise NativeRpcError("unknown", request_id=request_id, outcome="unknown")
+            return original(op, payload, request_id=request_id)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run"
+            game.call = fail_save
+            with self.assertRaises(NativeRpcError):
+                NativeTurn(game, candidate, path, poll_interval=0).run()
+            game.call = original
+            count = len(game.calls)
+            with self.assertRaisesRegex(RuntimeError, "unknown native outcome"):
+                NativeTurn(game, candidate, path, poll_interval=0).resume_interrupted()
+            self.assertEqual(len(game.calls), count)
 
     def test_monthly_peace_budget_uses_only_qualified_six_hour_steps(self):
         game, candidate = FakeGame(), plan()
@@ -132,6 +198,54 @@ class NativeTurnTests(unittest.TestCase):
             with self.assertRaises(ValueError): validate_plan(candidate)
         candidate = plan(); candidate["countries"][0]["actions"] = [dict(candidate["countries"][0]["actions"][0], id=f"m{i}", unit_id=i+1) for i in range(7)]
         with self.assertRaises(ValueError): validate_plan(candidate)
+
+    def test_navy_settings_apply_to_the_right_task_force_or_parent_fleet(self):
+        roster = {
+            "10": {"fleet_id": 5, "current": 1, "regions": [11]},
+            "20": {"fleet_id": 5, "current": 1, "regions": [11]},
+            "30": {"fleet_id": 6, "current": 1, "regions": [12]},
+        }
+        before = {"navy_setting_roster": roster}
+        observed_roster = copy.deepcopy(roster)
+        after = {"navy_setting_roster": observed_roster}
+        region = {"kind": "navy.regions", "task_force_id": 10, "target_regions": [11, 13]}
+        observed_roster["10"]["regions"] = [11, 13]
+        self.assertFalse(NativeTurn.effect(region, after, before=before))
+        observed_roster["20"]["regions"] = [11, 13]
+        self.assertTrue(NativeTurn.effect(region, after, before=before))
+        observed_roster["30"]["regions"] = [99]
+        self.assertFalse(NativeTurn.effect(region, after, before=before))
+        self.assertTrue(NativeTurn.effect(region, after, before=before, after_clock=True))
+        del observed_roster["20"]
+        self.assertFalse(NativeTurn.effect(region, after, before=before, after_clock=True))
+
+        mission = {"kind": "navy.mission", "task_force_id": 10, "mission_type": 2}
+        observed_roster = copy.deepcopy(roster)
+        after = {"navy_setting_roster": observed_roster}
+        observed_roster["10"]["current"] = 2
+        self.assertTrue(NativeTurn.effect(mission, after, before=before))
+        observed_roster["20"]["current"] = 2
+        self.assertFalse(NativeTurn.effect(mission, after, before=before))
+
+    def test_ground_air_order_binds_its_wing_and_shares_one_order_slot(self):
+        mission = {'id': 'air-mission', 'kind': 'air.mission', 'wing_id': 105,
+                   'expected_mask': 0, 'mission_bit': 1, 'enabled': True,
+                   'expected_ground_wing': {'date_raw': 60762746, 'wing_handle': '0x6900000045',
+                                            'base_handle': '0x9c00000041'}}
+        region = {'id': 'air-region', 'kind': 'air.region', 'wing_id': 105,
+                  'expected_region': 0, 'target_region': 23}
+        candidate = plan()
+        candidate['countries'][0]['actions'] = [mission]
+        self.assertIs(validate_plan(candidate), candidate)
+        candidate['countries'][0]['actions'].append(region)
+        with self.assertRaisesRegex(ValueError, 'same guarded field'):
+            validate_plan(candidate)
+        candidate['countries'][0]['actions'] = [dict(mission, wing_id=106)]
+        with self.assertRaisesRegex(ValueError, 'ground-wing identity'):
+            validate_plan(candidate)
+        candidate['countries'][0]['actions'] = [
+            {key: value for key, value in mission.items() if key != 'expected_ground_wing'}, region]
+        self.assertIs(validate_plan(candidate), candidate)
 
     def test_two_country_turn_executes_restores_controller_and_leaves_spectator_ai_on(self):
         game, candidate = FakeGame(), plan()
@@ -274,6 +388,36 @@ class NativeTurnTests(unittest.TestCase):
         self.assertEqual(result["clock_interruption"]["clock"]["remaining_hours"], 4)
         self.assertEqual(sum(p.startswith("step ") for _, p, _ in game.calls), 1)
         self.assertFalse(any(p.startswith("save ") for _, p, _ in game.calls))
+
+    def test_watchdog_bounds_each_chunk_and_a_settled_chunk_survives_expiry(self):
+        game, candidate = FakeGame(), plan()
+        candidate["step_hours"] = 13
+        with tempfile.TemporaryDirectory() as directory:
+            result = NativeTurn(game, candidate, Path(directory) / "run", timeout=0, poll_interval=0).run()
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual([int(payload.split()[1]) for op, payload, _ in game.calls
+                          if op == "native_clock_v1" and payload.startswith("step ")], [6, 6, 1])
+
+    def test_unsettled_watchdog_expiry_records_stopped_and_writes_no_result(self):
+        class RunningGame(FakeGame):
+            def call(self, op, payload="", **kwargs):
+                if op == "native_control_v1" and payload.startswith("status") and any(
+                        op2 == "native_clock_v1" and payload2.startswith("step ") for op2, payload2, _ in self.calls):
+                    state = super().call(op, payload, **kwargs)["state"]
+                    state["paused"] = False
+                    return {"ok": True, "state": state}
+                return super().call(op, payload, **kwargs)
+        game, candidate = RunningGame(), plan()
+        candidate["step_hours"] = 13
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "run"
+            with self.assertRaises(TimeoutError):
+                NativeTurn(game, candidate, output, timeout=0, poll_interval=0).run()
+            self.assertFalse((output / "result.json").exists())
+            events = [json.loads(row) for row in (output / "audience_facts.jsonl").read_text(encoding="utf-8").splitlines() if row]
+            stopped = [row for row in events if row["event"] == "stopped"]
+            self.assertEqual(len(stopped), 1)
+            self.assertTrue(stopped[0]["reconcile_required"])
 
     def test_pending_event_stops_at_boundary_without_another_step(self):
         game, candidate = FakeGame(), plan()

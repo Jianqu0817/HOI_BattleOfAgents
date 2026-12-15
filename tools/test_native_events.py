@@ -45,6 +45,8 @@ class NativeEventsTests(unittest.TestCase):
         memory.put(records, "i", 430)
         memory.put(records + 8, "Q", event)
         memory.put(records + 0x18, "i", 7)
+        memory.put(records + 0x28, "i", 60764601)
+        memory.put(window + 0x13E0, "Qi", base + 0x27963D0, 60764601)
         for address, value in ((event + 0x20, b"test.1"), (event + 0x40, b"aux"), (option + 0x178, b"test.1.a")):
             memory.put(address, "16sQQ", value, len(value), 15)
         memory.put(event + 0x368, "Qii", options, 1, 1)
@@ -64,6 +66,86 @@ class NativeEventsTests(unittest.TestCase):
         self.assertEqual(result["pending"][0]["options"][0]["native_key"], "test.1.a")
         self.assertFalse(result["pending"][0]["options"][0]["actionable"])
         self.assertEqual(result["choice_api"]["availability"], "unavailable")
+        self.assertIsNone(result["pending"][0]["title"])
+        # Independently materialized CContainerWindow maps and CInstantTextBox
+        # values are used only in a private query for the actual current owner.
+        root, top, middle, title, description = (0x28100000, 0x28200000, 0x28300000,
+                                                   0x28400000, 0x28500000)
+
+        def put_child(container, offset, slots, name, child, child_type):
+            memory.put(container, "Q", base + 0x2BBAE40)
+            memory.put(container + offset + 0x20, "Q", slots)
+            memory.put(container + offset + 0x2C, "iB", 31, 0)
+            hashed = 0x811C9DC5
+            for character in name.lower():
+                hashed = ((hashed ^ character) * 0x1000193) & 0xFFFFFFFF
+            entry = slots + (hashed & 31) * 0x30
+            memory.put(entry + 4, "B", 1)
+            memory.put(entry + 8, "16sQQQ", name, len(name), 15, child)
+            memory.put(child, "Q", base + child_type)
+
+        put_child(root, 0x1508, 0x28600000, b"top_Window", top, 0x2BBAE40)
+        put_child(root, 0x1508, 0x28600000, b"midsection", middle, 0x2BBAE40)
+        put_child(top, 0x1380, 0x28700000, b"Title", title, 0x2BBC3C8)
+        put_child(middle, 0x1380, 0x28800000, b"Description", description, 0x2BBC3C8)
+        description_text = "真实本国窗口正文已经由引擎展开"
+        description_bytes = description_text.encode()
+        memory.put(title + 0x110, "16sQQ", "本国新闻".encode(), 12, 15)
+        memory.put(description + 0x110, "QQQQ", 0x28900000, 0, len(description_bytes), 63)
+        memory.put(0x28900000, f"{len(description_bytes)}s", description_bytes)
+        memory.put(window + 0x50, "Q", root)
+        memory.put(window + 0x338, "B", 1)
+        grid, entries, entry, option_row, button, caption = (0x29000000, 0x29100000, 0x29200000,
+                                                              0x29300000, 0x29400000, 0x29500000)
+        memory.put(window + 0x1400, "Q", grid)
+        memory.put(grid, "Q", base + 0x2BBBD58)
+        memory.put(grid + 0x1A0, "Qii", entries, 8, 1)
+        memory.put(entries, "Q", entry)
+        memory.put(entry, "Q", base + 0x2BBBA20)
+        memory.put(entry + 0x10, "Q", option_row)
+        memory.put(option_row + 0x1258, "Qii", 0x29600000, 8, 1)
+        memory.put(0x29600000, "Q", button)
+        memory.put(button, "QQ", base + 0x2BC1FE8, option)
+        put_child(option_row, 0x1380, 0x29700000, b"Name", caption, 0x2BBC3C8)
+        memory.put(caption + 0x110, "16sQQ", "同意".encode(), 6, 15)
+        with patch("native_events.process_creation_time", return_value=7):
+            memory.put(state + 0x520, "i", 11)
+            own_display = read_pending(Game(), main, controls, reader_factory=lambda _: memory,
+                                       include_display_text=True)["pending"][0]
+            memory.put(state + 0x520, "i", 7)
+            foreign_display = read_pending(Game(), main, controls, reader_factory=lambda _: memory,
+                                           include_display_text=True)["pending"][0]
+        self.assertEqual(own_display["title"], "本国新闻")
+        self.assertEqual(own_display["description"], description_text)
+        self.assertEqual(own_display["localization_source"], "native_visible_event_window")
+        self.assertEqual(own_display["options"][0]["display_text"], "同意")
+        self.assertIsNone(foreign_display["title"])
+        self.assertIsNone(foreign_display["description"])
+        self.assertNotIn("display_text", foreign_display["options"][0])
+        with patch("native_events.process_creation_time", return_value=7):
+            memory.put(state + 0x520, "i", 11)
+            memory.put(button + 8, "Q", option + 0x10)
+            wrong_option = read_pending(Game(), main, controls, reader_factory=lambda _: memory,
+                                        include_display_text=True)["pending"][0]
+        self.assertNotIn("display_text", wrong_option["options"][0])
+        self.assertEqual(result["pending"][0]["deadline"],
+                         {"kind": "stock_window_auto_selection_cutoff", "date_raw": 60764601,
+                          "hours_remaining": 6, "reached": False, "witness": "pending_record_and_window"})
+        with patch("native_events.process_creation_time", return_value=7):
+            for now in (60764601, 60764602):
+                with self.subTest(now=now):
+                    memory.put(state + 0x468, "i", now)
+                    controls["AUS"]["date_raw"] = now
+                    pending = read_pending(Game(), main, controls, reader_factory=lambda _: memory)["pending"][0]
+                    self.assertTrue(pending["decision_required"])
+                    self.assertTrue(pending["deadline"]["reached"])
+                    self.assertEqual(pending["deadline"]["hours_remaining"], 0)
+                    with self.assertRaisesRegex(ValueError, "cutoff reached"):
+                        select_registered_choice(Game(), pending, pending["options"][0], date_raw=now,
+                                                 played_index=11, post=True, request_id="test")
+            memory.put(window + 0x13E8, "i", 60764603)
+            unpaired = read_pending(Game(), main, controls, reader_factory=lambda _: memory)
+            self.assertEqual(unpaired["pending"][0]["deadline"], "unknown")
         # Native selection can resolve the record before the window closes.
         memory.put(state + 0x56C, "i", 0)
         with patch("native_events.process_creation_time", return_value=7):
@@ -84,7 +166,7 @@ class NativeEventsTests(unittest.TestCase):
     def test_generic_choice_api_binds_event_pending_instance_and_option_key(self):
         class Game:
             def __init__(self): self.calls = []
-            def call(self, operation, payload, *, request_id):
+            def call(self, operation, payload, *, request_id, allow_pending_replay=True):
                 self.calls.append((operation, payload, request_id))
                 return {"ok": True}
 
@@ -121,7 +203,7 @@ class NativeEventsTests(unittest.TestCase):
     def test_explicit_v5_backend_keeps_registered_event_and_option_binding(self):
         class Game:
             def __init__(self): self.calls = []
-            def call(self, operation, payload, *, request_id):
+            def call(self, operation, payload, *, request_id, allow_pending_replay=True):
                 self.calls.append((operation,payload,request_id)); return {"ok":True}
         game=Game()
         event={"native_key":"news.12","event_handle":"0x1ae4c4c00000032",
@@ -152,7 +234,7 @@ class NativeEventsTests(unittest.TestCase):
 
         class StatusGame:
             def __init__(self): self.calls = []
-            def call(self, operation, payload, *, request_id):
+            def call(self, operation, payload, *, request_id, allow_pending_replay=True):
                 self.calls.append((operation, payload, request_id))
                 return {"ok": True, "abi_ready": True, "ready": False}
         status_game = StatusGame()
@@ -178,7 +260,7 @@ class NativeEventsTests(unittest.TestCase):
         class Game:
             pid, creation_time = 123, 7
             def __init__(self): self.calls = []
-            def call(self, operation, payload, *, request_id):
+            def call(self, operation, payload, *, request_id, allow_pending_replay=True):
                 self.calls.append((operation, payload, request_id))
                 return {"ok": True}
 
@@ -242,7 +324,10 @@ class NativeEventsTests(unittest.TestCase):
         self.assertFalse(captured["no_window_scope_capture"]["all_country_queues"])
         self.assertFalse(captured["no_window_scope_capture"]["ready"])
         self.assertEqual(captured["no_window_scope_capture"]["audience"], "admin_native_debug")
-        self.assertEqual(captured["no_window_scope_capture"]["record_date_semantics"], "unknown")
+        self.assertEqual(captured["no_window_scope_capture"]["record_date_semantics"],
+                         "stock_window_auto_selection_cutoff")
+        self.assertEqual(row["deadline"], {"kind": "stock_window_auto_selection_cutoff", "date_raw": date,
+                         "hours_remaining": 0, "reached": True, "witness": "pending_record_only"})
 
         inspect_no_window_choices(game, row, date_raw=date, played_index=11,
                                   request_id="inspect-v5")
@@ -285,7 +370,7 @@ class NativeEventsTests(unittest.TestCase):
         self.assertFalse(contract["queueCompleteness"]["no_window"])
         class StatusGame:
             def __init__(self): self.calls = []
-            def call(self, operation, payload, *, request_id):
+            def call(self, operation, payload, *, request_id, allow_pending_replay=True):
                 self.calls.append((operation, payload, request_id))
                 return {"ok": True, "abi_ready": True, "ready": False}
         status_game = StatusGame()

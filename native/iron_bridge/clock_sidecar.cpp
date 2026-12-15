@@ -9,9 +9,9 @@
 #include <iomanip>
 #include <sstream>
 #include "bridge_api.h"
+#include "game_build.hpp"
 #include "clock.hpp"
 namespace {
-constexpr char hash_pin[] = "bccc62909b6a1ec2c1d5a46ef18608e4d0c7cdc89ad341b7402a23c40f7a8037";
 struct NativeContext { std::uintptr_t image{}, state{}, idler{}, queue{}, name{}; } context;
 template<class T> bool read(std::uintptr_t address, T& value) {
     SIZE_T received{};
@@ -119,7 +119,7 @@ DWORD WINAPI initialize(void*) {
     if (test) api = {nullptr, fake_read, fake_arm, fake_pause};
     else {
         wchar_t path[32768]{};
-        if (!GetModuleFileNameW(nullptr, path, 32768) || hash_file(path) != hash_pin) return 12;
+        if (!GetModuleFileNameW(nullptr, path, 32768) || !iron::game_build::identify(hash_file(path))) return 12;
         if (!pin(0x204770,"48895c2408574883ec20488bd98bfa488b0d82931d034883") ||
             !pin(0xE52520,"48895c2410488974241848894c2408574883ec20410fb6f1") ||
             !pin(0xE52A30,"48895c2408574883ec20488d05cf43b9018bfa488901488b") ||

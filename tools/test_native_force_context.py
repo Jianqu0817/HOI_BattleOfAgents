@@ -110,6 +110,19 @@ class RegionCandidateTests(unittest.TestCase):
         self.assertEqual(meta['affected_task_force_ids'], [7,8])
         self.assertFalse(meta['mission_change'])
 
+    def test_original_coverage_replaces_geography_for_the_queried_wing(self):
+        for wing in self.native['air']['units']:
+            wing['handle'] = hex(wing['id'] << 32 | 69)
+        known = {'id': 3, 'country': 'ITA', 'availability': 'available', 'wing_handle': '0x300000045',
+                 'current_region': 0, 'mission_mask': 0,
+                 'regions': [{'region_id': 5, 'covered_provinces': 1, 'total_provinces': 2}]}
+        blocked = {'id': 1, 'availability': 'stock_blocked'}
+        result = self.candidates(enabled=True, air_coverage=[known, blocked])
+        choices = result['action_options']['air.region']
+        self.assertEqual(choices[0]['args'], {'wing_id': 3, 'expected_region': 0, 'target_region': 5})
+        self.assertNotIn(1, [option['args']['wing_id'] for option in choices])
+        self.assertEqual(result['context'][0]['range_coverage'], known['regions'][0])
+
     def test_no_duplicate_assignments_or_distant_ocean_and_stale_country_rejected(self):
         for wing in self.native['air']['units']:
             wing['region'] = 1

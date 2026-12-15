@@ -321,6 +321,9 @@ def model_usage(trial):
     records.extend(record for path in (trial / 'native_event_reviews').glob('*/*/model.json')
                    if (record := read(path)).get('mode') == 'owner_model'
                    and ('response' in record or 'error' in record))
+    records.extend({**record, 'mode': 'owner_model'}
+                   for path in (trial / 'native_peace_reviews').glob('*/choices/*.json')
+                   if 'response' in (record := read(path)) or 'error' in record)
     # Historical records have no marker and retain their original count. V6
     # derived decision/query projections explicitly declare that they are not
     # provider calls, even when they carry source metadata for audit.

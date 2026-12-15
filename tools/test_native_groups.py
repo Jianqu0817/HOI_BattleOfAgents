@@ -7,7 +7,7 @@ import unittest
 
 from native_game import NativeGame
 from native_rpc import NativeRpcError
-from native_turn import NativeTurn, GROUP_KIND, action_commands, action_arrival, arrival_status, validate_plan
+from native_turn import NativeTurn, GROUP_KIND, STOP_KIND, action_commands, action_arrival, arrival_status, validate_plan
 from native_observation import build_observation, validate_request
 from test_native_turn import FakeGame, plan
 from test_native_army import CAP
@@ -138,6 +138,11 @@ class GroupTests(unittest.TestCase):
             row=result['actions']['group'];self.assertTrue(row['available'])
             self.assertEqual([x['unit_id'] for x in row['observed']['units']],[7,8])
             self.assertEqual(arrival_status(group(),row['observed'])['pending_unit_ids'],[8])
+            stop = {"id": "stop", "kind": STOP_KIND, "expected_date": controls["AUS"]["date_raw"],
+                    "units": [{"unit_id": uid, "source": 10, "expected_path": [12]} for uid in (7, 8)]}
+            result = read_trajectories(fixture.game, fixture.game.status(), controls,
+                                       [{"tag": "AUS", "actions": [stop]}], reader_factory=lambda _:m)
+            self.assertEqual(result["actions"]["stop"]["observed"], row["observed"])
             self.assertEqual(fixture.game.switches,[])
         finally:fixture.doCleanups()
 
